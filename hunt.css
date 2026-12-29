@@ -150,3 +150,12 @@
 #heroRoster button[aria-pressed=true]{border-color:#e69974;background:#67221d;color:#fff}
 #heroRoster small{display:block;font:12px sans-serif;margin-top:4px;color:#dad5c7}
 #heroRoster p{font:clamp(11px,3.2vmin,15px)/1.6 sans-serif;color:#dad5c7;margin:3vmin 0 0}
+
+/* Keep all five choices in one row inside the rotated landscape stage. */
+#boons:has([data-choice]){gap:1%;width:97%}
+#boons button[data-choice]{width:min(19.2%,222px);padding:4px 1px;height:clamp(138px,calc(var(--v)*54),310px);gap:clamp(3px,calc(var(--v)*1.4),12px)}
+#boons button[data-choice="cooldown"]{background:linear-gradient(#784fa852,#07121791)}
+#boons button[data-choice] span{font-size:clamp(21px,calc(var(--v)*7.5),50px)}
+#boons button[data-choice] b{font-size:clamp(15px,calc(var(--v)*5),22px)}
+#boons button[data-choice] small,#boons button[data-choice] em{font-size:clamp(10px,calc(var(--v)*3.1),13px)}
+#boons strong{font:600 clamp(10px,calc(var(--v)*3.35),15px)/1.25 sans-serif;color:#ffe2ae;overflow-wrap:anywhere}
