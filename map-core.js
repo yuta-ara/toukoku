@@ -1,0 +1,229 @@
+'use strict';
+// Map IDs are permanent. Chapter progression and monster scaling stay in HuntRules.
+const ToukokuMaps=(()=>{
+  const definitions=[
+    ['inunaki','犬鳴村'],['stalingrad','スターリングラード'],['iwojima','硫黄島'],
+    ['jukai','富士の樹海'],['sekigahara','関ヶ原'],['chernobyl','チェルノブイリ'],
+    ['tiananmen','天安門'],['railway-memory','アウシュビッツ収容所'],['hill203','二〇三高地'],
+    ['yomi','黄泉'],['shurakai','修羅界']
+  ].map(([id,name],i)=>Object.freeze({id,name,chapter:i===10?null:i,size:i===10?250:100}));
+  const catalog=Object.freeze(definitions);
+  const builders=new Map();
+  const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+  function definition(id){return catalog.find(d=>d.id===id);}
+  function forChapter(chapter){return catalog[chapter]||catalog[0];}
+  function register(id,builder){
+    if(!definition(id)||typeof builder!=='function'||builders.has(id))throw new Error('Invalid or duplicate map builder: '+id);
+    builders.set(id,builder);
+  }
+  function create(id){
+    const d=definition(id);
+    if(!d||!builders.has(id))return null;
+    const result=builders.get(id)(d);
+    if(!result||!(result.surface instanceof Surface)||result.surface.half*2!==d.size||
+      typeof result.dress!=='function'||!Array.isArray(result.enemies)||!result.enemies.length||
+      ![result.player,result.boss,...result.enemies,...(result.returns||[])].every(p=>p&&
+        Number.isFinite(p.x)&&Number.isFinite(p.z)&&result.surface.contains(p.x,p.z,1)))
+      throw new Error('Invalid map definition: '+id);
+    return {...result,definition:d};
+  }
+
+  // Coordinates used by the design document are measured from the north-west.
+  // Coordinates used by the game are centred, with positive z toward the south.
+  function local(d,x,z){return {x:x-d.size/2,z:z-d.size/2};}
+
+  // A regular, triangulated heightfield. The same interpolation supplies the
+  // ground mesh, actors' feet, projectiles, slopes and navigation.
+  class Surface {
+    constructor(size,height=()=>0,{step=1,mask=()=>true}={}){
+      if(!(size>0&&step>0))throw new Error('Invalid surface dimensions');
+      this.half=size/2;this.n=Math.ceil(size/step);this.step=size/this.n;
+      this.heights=new Float32Array((this.n+1)**2);
+      this.mask=mask;
+      for(let z=0;z<=this.n;z++)for(let x=0;x<=this.n;x++){
+        const h=height(x*this.step-this.half,z*this.step-this.half);
+        if(!Number.isFinite(h))throw new Error('Invalid terrain height');
+        this.heights[z*(this.n+1)+x]=h;
+      }
+    }
+    contains(x,z,pad=0){
+      return Math.abs(x)<=this.half-pad&&Math.abs(z)<=this.half-pad&&this.mask(x,z,pad);
+    }
+    heightAt(x,z){
+      const gx=clamp((x+this.half)/this.step,0,this.n),gz=clamp((z+this.half)/this.step,0,this.n),
+        i=Math.min(this.n-1,Math.floor(gx)),j=Math.min(this.n-1,Math.floor(gz)),u=gx-i,v=gz-j,
+        k=j*(this.n+1)+i,a=this.heights[k],b=this.heights[k+1],c=this.heights[k+this.n+1],d=this.heights[k+this.n+2];
+      // PlaneGeometry's diagonal is between b and c.
+      return u+v<=1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v);
+    }
+    // A steep terrain edge is a wall to the navigation and movement system.
+    canWalk(x1,z1,x2,z2,pad=0,maxSlope=.60){
+      const distance=Math.hypot(x2-x1,z2-z1);
+      const n=Math.max(1,Math.ceil(distance/(this.step*.45)));
+      let previous=this.heightAt(x1,z1);
+      for(let i=1;i<=n;i++){
+        const x=x1+(x2-x1)*i/n,z=z1+(z2-z1)*i/n;
+        if(!this.contains(x,z,pad))return false;
+        const h=this.heightAt(x,z);
+        if(Math.abs(h-previous)>maxSlope*distance/n+.025)return false;
+        previous=h;
+      }
+      return true;
+    }
+    slopeMultiplier(x,z,dx,dz){
+      const grade=this.heightAt(x+dx,z+dz)-this.heightAt(x,z);
+      return clamp(1-grade*.45,.68,1.12);
+    }
+    // Ray from eye to eye. A crest of terrain can interrupt line of sight.
+    canSee(x1,z1,x2,z2,h1=1.6,h2=1.6){
+      const y1=this.heightAt(x1,z1)+h1,y2=this.heightAt(x2,z2)+h2;
+      const n=Math.max(1,Math.ceil(Math.hypot(x2-x1,z2-z1)/this.step));
+      for(let i=1;i<n;i++){
+        const t=i/n;
+        if(this.contains(x1+(x2-x1)*t,z1+(z2-z1)*t)&&
+          this.heightAt(x1+(x2-x1)*t,z1+(z2-z1)*t)>y1+(y2-y1)*t-.1)return false;
+      }
+      return true;
+    }
+    tiles(THREE,cells=40){
+      const tiles=[];
+      for(let z0=0;z0<this.n;z0+=cells)for(let x0=0;x0<this.n;x0+=cells){
+        const xEnd=Math.min(x0+cells,this.n),zEnd=Math.min(z0+cells,this.n),
+          w=xEnd-x0,d=zEnd-z0,cx=(x0+xEnd)*.5*this.step-this.half,
+          cz=(z0+zEnd)*.5*this.step-this.half;
+        const positions=[],uv=[],indices=[];
+        for(let z=z0;z<=zEnd;z++)for(let x=x0;x<=xEnd;x++){
+          positions.push(x*this.step-this.half-cx,this.heights[z*(this.n+1)+x],z*this.step-this.half-cz);
+          uv.push(x/this.n,1-z/this.n);
+        }
+        for(let z=0;z<d;z++)for(let x=0;x<w;x++){
+          const px=(x0+x+.5)*this.step-this.half,pz=(z0+z+.5)*this.step-this.half;
+          if(!this.mask(px,pz,0))continue;
+          const i=z*(w+1)+x;
+          indices.push(i,i+w+1,i+1,i+w+1,i+w+2,i+1);
+        }
+        if(!indices.length)continue;
+        const g=new THREE.BufferGeometry();
+        g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+        g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        // Use gradients of the full surface; tile edges retain the same normals.
+        const normals=[];
+        for(let z=z0;z<=zEnd;z++)for(let x=x0;x<=xEnd;x++){
+          const X=x*this.step-this.half,Z=z*this.step-this.half;
+          const dx=(this.heightAt(X+this.step,Z)-this.heightAt(X-this.step,Z))/(2*this.step),
+            dz=(this.heightAt(X,Z+this.step)-this.heightAt(X,Z-this.step))/(2*this.step),
+            len=Math.hypot(dx,1,dz);
+          normals.push(-dx/len,1/len,-dz/len);
+        }
+        g.setAttribute('normal',new THREE.Float32BufferAttribute(normals,3));
+        g.setIndex(indices);g.computeBoundingBox();g.computeBoundingSphere();
+        tiles.push({geometry:g,x:cx,z:cz});
+      }
+      return tiles;
+    }
+    geometry(THREE){
+      const g=new THREE.PlaneGeometry(this.half*2,this.half*2,this.n,this.n);
+      g.rotateX(-Math.PI/2);
+      const pos=g.attributes.position;
+      for(let i=0;i<pos.count;i++)pos.setY(i,this.heights[i]);
+      pos.needsUpdate=true;
+      g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();
+      return g;
+    }
+  }
+
+  // A floor network for overlapping surfaces. A floor has a mask, its own
+  // heightfield and collision callback. Links are bidirectional walkable
+  // ramps/stairs, never inferred from two floors sharing x,z.
+  // Returns floor-tagged routes; use the single-floor adapter in game.js
+  // until all combat queries accept a floor ID.
+  class FloorNetwork {
+    constructor(size,step=2){this.size=size;this.step=step;this.layers=new Map();this.links=[];}
+    addLayer(id,surface,blocked=()=>false){
+      if(this.layers.has(id)||!(surface instanceof Surface)||surface.half*2!==this.size)throw new Error('Invalid floor: '+id);
+      this.layers.set(id,{surface,blocked});return this;
+    }
+    sample(p){const layer=this.layers.get(p.layer);return layer&&layer.surface.contains(p.x,p.z)?layer.surface.heightAt(p.x,p.z):null;}
+    free(p,r=.38){
+      const l=this.layers.get(p.layer);
+      return !!l&&l.surface.contains(p.x,p.z,r)&&!l.blocked(p.x,p.z,r);
+    }
+    connect(a,b){
+      if(a.layer===b.layer||!this.free(a)||!this.free(b))throw new Error('Invalid floor link');
+      if(Math.hypot(a.x-b.x,a.z-b.z)>this.step||
+         Math.abs(this.sample(a)-this.sample(b))>.35)throw new Error('Link endpoints must meet on a continuous ramp');
+      this.links.push([{...a},{...b}]);return this;
+    }
+    walk(a,b,r=.38){
+      if(a.layer!==b.layer)return false;
+      const l=this.layers.get(a.layer);
+      if(!l||!l.surface.canWalk(a.x,a.z,b.x,b.z,r))return false;
+      const n=Math.max(1,Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/.5));
+      for(let i=0;i<=n;i++)if(!this.free({layer:a.layer,x:a.x+(b.x-a.x)*i/n,z:a.z+(b.z-a.z)*i/n},r))return false;
+      return true;
+    }
+    // Grid A* with explicit link endpoints as extra nodes. No diagonals
+    // that cross blocked corners. Unreachable goals return null.
+    path(start,end,r=.38,limit=24000){
+      if(!this.free(start,r)||!this.free(end,r))return null;
+      const half=this.size/2,s=this.step,n=Math.floor(this.size/s)+1;
+      const labels=[...this.layers.keys()],layerId=new Map(labels.map((k,i)=>[k,i]));
+      const count=n*n,gridCount=count*labels.length;
+      const extras=[start,end,...this.links.flat()];
+      const point=k=>{
+        if(k>=gridCount)return extras[k-gridCount];
+        const q=k%count;return {layer:labels[Math.floor(k/count)],x:q%n*s-half,z:Math.floor(q/n)*s-half};
+      };
+      const idx=(layer,i,j)=>layerId.get(layer)*count+j*n+i;
+      const around=p=>{
+        const i=Math.round((p.x+half)/s),j=Math.round((p.z+half)/s),out=[];
+        for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+          const x=i+dx,z=j+dz;
+          if(x>=0&&x<n&&z>=0&&z<n)out.push(idx(p.layer,x,z));
+        }
+        return out;
+      };
+      const bridges=new Map();
+      extras.forEach((p,i)=>{
+        for(const k of around(p)){
+          if(!bridges.has(k))bridges.set(k,[]);
+          bridges.get(k).push(gridCount+i);
+        }
+      });
+      const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z,(this.sample(a)??0)-(this.sample(b)??0));
+      const startId=gridCount,endId=gridCount+1,heap=[],cost=new Map([[startId,0]]),parent=new Map(),closed=new Set();
+      const push=(id,f)=>{let k=heap.length;heap.push({id,f});while(k){const p=(k-1)>>1;if(heap[p].f<=f)break;heap[k]=heap[p];k=p;heap[k]={id,f};}};
+      const pop=()=>{const head=heap[0],last=heap.pop();if(heap.length){let k=0;while(k*2+1<heap.length){let c=k*2+1;if(c+1<heap.length&&heap[c+1].f<heap[c].f)c++;if(heap[c].f>=last.f)break;heap[k]=heap[c];k=c;}heap[k]=last;}return head.id;};
+      push(startId,distance(start,end));
+      while(heap.length&&limit-->0){
+        const k=pop();if(closed.has(k))continue;closed.add(k);
+        if(k===endId){const out=[];for(let p=k;p!=null;p=parent.get(p))out.push({...point(p),y:this.sample(point(p))});return out.reverse();}
+        const p=point(k);let next=[];
+        if(k>=gridCount){
+          next=around(p);
+          if(k===startId&&start.layer===end.layer)next.push(endId);
+          if(k>=gridCount+2)next.push(gridCount+2+((k-gridCount-2)^1));
+        }else{
+          const q=k%count,i=q%n,j=Math.floor(q/n);
+          for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+            if(i+dx>=0&&i+dx<n&&j+dz>=0&&j+dz<n)next.push(idx(p.layer,i+dx,j+dz));
+          }
+          next.push(...(bridges.get(k)||[]));
+        }
+        for(const l of next){
+          if(closed.has(l))continue;
+          const q=point(l);
+          const linked=k>=gridCount+2&&l===gridCount+2+((k-gridCount-2)^1);
+          if(linked?!this.free(q,r):!this.walk(p,q,r))continue;
+          const g=cost.get(k)+Math.max(.001,distance(p,q));
+          if(g>=(cost.get(l)??Infinity))continue;
+          cost.set(l,g);parent.set(l,k);push(l,g+distance(q,end));
+        }
+      }
+      return null;
+    }
+  }
+
+  return Object.freeze({catalog,definition,forChapter,register,create,local,Surface,FloorNetwork,
+    has:id=>builders.has(id)});
+})();

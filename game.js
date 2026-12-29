@@ -109,7 +109,7 @@ async function warm(){
      await phase(89+Math.floor(7*j/samples.length),'描画準備')
    }
  }
- await phase(97,'初回描画');renderScene();await phase(100,'犬鳴トンネル');
+ await phase(97,'初回描画');renderScene();await phase(100,W?.mapRuntime?.definition.name||'犬鳴トンネル');
 }
 
 window.addEventListener("error",function(e){
@@ -1416,17 +1416,17 @@ function addCollider(x,z,w,d,o){
     circleR:o.circleR||0,
     tall:o.low?false:(o.tall!==false),
     ghostBlock:o.low?false:(o.ghostBlock!==false),
-    low:!!o.low,step:!!o.step,topY:o.topY||0});
+    low:!!o.low,step:!!o.step,topY:o.topY??Infinity,bottomY:o.bottomY??-Infinity,occlude:!!o.occlude});
 }
 function B(w,h,d,x,z,material,o){
   o=o||{};
   var m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);
-  m.position.set(x,(o.y!=null?o.y:h/2),z);
+  m.position.set(x,(o.y!=null?o.y:groundHeightAt(x,z)+h/2),z);
   if(o.ry)m.rotation.y=o.ry; if(o.rx)m.rotation.x=o.rx; if(o.rz)m.rotation.z=o.rz;
   m.castShadow=o.cast!==false; m.receiveShadow=o.receive!==false;
   W.group.add(m);
   var bottomY=m.position.y-h/2;
-  if(o.ao!==false&&bottomY<0.3&&h>0.45&&w*d>0.5)
+  if(o.ao!==false&&!W.mapRuntime&&bottomY<0.3&&h>0.45&&w*d>0.5)
     contactShadow(x,z,w+0.9,d+0.9,clamp(0.15+h*0.04,0.18,0.37),o.ry?-o.ry:0);
   /* what she can walk under never blocks her feet:
      roofs, lintels and torii beams hang above head
@@ -1434,9 +1434,11 @@ function B(w,h,d,x,z,material,o){
      used to, wider than the walls beneath them).
      What she can step over (top at 0.4m or below)
      is low: no blocking, a small vault instead. */
-  if(o.collide!==false&&bottomY<1.9){
-    o.topY=m.position.y+h/2;
-    if(o.topY<=0.4)o.low=true;
+  const base=groundHeightAt(x,z);
+  if(o.occlude||(o.collide!==false&&(W.mapRuntime||bottomY<1.9))){
+    o.topY=m.position.y+h/2;o.bottomY=bottomY;
+    if(o.topY<=base+0.4)o.low=true;
+    if(o.collide===false){o.ghostBlock=false;o.low=false;o.occlude=true;}
     addCollider(x,z,w,d,o);
   }
   return m;
@@ -1444,16 +1446,17 @@ function B(w,h,d,x,z,material,o){
 function CYL(rt,rb,h,x,z,material,o){
   o=o||{};
   var m=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,o.seg||12),material);
-  m.position.set(x,(o.y!=null?o.y:h/2),z);
+  m.position.set(x,(o.y!=null?o.y:groundHeightAt(x,z)+h/2),z);
   if(o.rx)m.rotation.x=o.rx; if(o.rz)m.rotation.z=o.rz; if(o.ry)m.rotation.y=o.ry;
   m.castShadow=o.cast!==false; m.receiveShadow=true;
   W.group.add(m);
-  if(o.ao!==false&&o.collide&&h>0.9&&Math.max(rt,rb)>0.06)
+  if(o.ao!==false&&!W.mapRuntime&&o.collide&&h>0.9&&Math.max(rt,rb)>0.06)
     contactShadow(x,z,Math.max(rt,rb)*5.2,Math.max(rt,rb)*5.2,0.4);
   if(o.collide){
-    o.topY=m.position.y+h/2;
-    if(o.topY<=0.4)o.low=true;
-    if(m.position.y-h/2<1.9)
+    o.topY=m.position.y+h/2;o.bottomY=m.position.y-h/2;
+    const base=groundHeightAt(x,z);
+    if(o.topY<=base+0.4)o.low=true;
+    if(W.mapRuntime||o.bottomY<1.9)
       addCollider(x,z,0,0,Object.assign({},o,
         {circleR:Math.max(rt,rb)}));
   }
@@ -1483,12 +1486,12 @@ function syncSky(){
   if(W&&W.skyGroup){W.skyGroup.position.x=camera.position.x;
     W.skyGroup.position.z=camera.position.z;}
 }
-function skyExtras(){
+function skyExtras(textureName="storm"){
   /* gradient dome: horizon keeps a breath of blue-grey so roofs
      and the perimeter wall separate from the sky instead of
      merging into one black field. Radius stays inside every
      stage's far plane. */
-  var skyTex=pbrTex("storm","diff",1,1);
+  var skyTex=pbrTex(textureName,"diff",1,1);
   skyTex.wrapT=THREE.ClampToEdgeWrapping;skyTex.repeat.set(2,2.42);skyTex.offset.set(0,-1.06);
   var dome=new THREE.Mesh(new THREE.SphereGeometry(51,48,24),
     new THREE.MeshBasicMaterial({map:skyTex,side:THREE.BackSide,
@@ -1869,12 +1872,35 @@ function challengeSpeedMul(seconds){
 }
 function challengeBound(){
   if(W&&W.town)return 362;
+  if(W?.mapRuntime)return W.mapRuntime.surface.half-4;
   return Math.max(30,((W&&W.worldR)||76)-5);
 }
 /* the world is 228m wide and 276m deep now: the six
    areas, then the arena below them (z 114..162) */
-function clampBoundX(v){return clamp(v,-WORLD_R,WORLD_R);}
-function clampBoundZ(v){return clamp(v,-WORLD_R,WORLD_R);}
+function mapHalf(){return W?.mapRuntime?.surface.half||WORLD_R;}
+function outsideMap(x,z,pad=0){
+  return W?.mapRuntime?!W.mapRuntime.surface.contains(x,z,pad):Math.hypot(x,z)>WORLD_R-pad;
+}
+function clampBoundX(v){return clamp(v,-mapHalf(),mapHalf());}
+function clampBoundZ(v){return clamp(v,-mapHalf(),mapHalf());}
+function terrainStep(x,z,nx,nz,r=0){
+  return !W?.mapRuntime||W.mapRuntime.surface.canWalk(x,z,nx,nz,r);
+}
+function terrainWalkable(x,z,r=0){
+  const f=W?.mapRuntime?.surface;
+  if(!f)return true;
+  if(!f.contains(x,z,r))return false;
+  const d=Math.max(.35,r);
+  return f.canWalk(x,z,x+d,z)&&f.canWalk(x,z,x-d,z)&&
+    f.canWalk(x,z,x,z+d)&&f.canWalk(x,z,x,z-d);
+}
+function activeCollider(c,x,z,forGhost){
+  if(!W?.mapRuntime)return forGhost?c.ghostBlock:!c.low;
+  if(c.occlude)return false;
+  const floor=groundHeightAt(x,z);
+  if(c.bottomY>floor+1.9||c.topY<=floor+.4)return false;
+  return forGhost?c.ghostBlock:!c.low;
+}
 function challengeDashSpeed(){
   /* the Lv1 dash: ghost speed is fixed by area and kind, so
      levelling is what eventually lets her outrun them */
@@ -2083,7 +2109,7 @@ function areaColorHex(idx){
 function showAreaBanner(index){
   var el=$("areaBanner");if(!el)return;
   if(index===ARENA_INDEX){
-    el.textContent="乱戦場";
+    el.textContent=W?.mapRuntime?.definition.name||"乱戦場";
   }else{
     var key=STAGE_ORDER[clamp(index,0,STAGE_ORDER.length-1)];
     el.textContent="第"+(hunt.chapter+1)+"面　"+
@@ -2669,18 +2695,18 @@ function buildNavGrid(){
   var blocked=new Uint8Array(NAV_NX*NAV_NZ);
   for(var gz=0;gz<NAV_NZ;gz++)for(var gx=0;gx<NAV_NX;gx++){
     var x=NAV_O+gx*NAV_STEP,z=NAV_O+gz*NAV_STEP;
-    if(x*x+z*z>(WORLD_R+3)*(WORLD_R+3))
+    if(W.mapRuntime?!terrainWalkable(x,z,NAV_PAD):x*x+z*z>(WORLD_R+3)*(WORLD_R+3))
       blocked[gz*NAV_NX+gx]=1;
   }
   W.colliders.forEach(function(c){
-    if(!c.ghostBlock)return;
+    if(!c.ghostBlock||c.occlude)return;
     var gx1=Math.max(0,Math.floor((c.x1-NAV_PAD-NAV_O)/NAV_STEP));
     var gx2=Math.min(NAV_NX-1,Math.ceil((c.x2+NAV_PAD-NAV_O)/NAV_STEP));
     var gz1=Math.max(0,Math.floor((c.z1-NAV_PAD-NAV_O)/NAV_STEP));
     var gz2=Math.min(NAV_NZ-1,Math.ceil((c.z2+NAV_PAD-NAV_O)/NAV_STEP));
     for(var gz=gz1;gz<=gz2;gz++)for(var gx=gx1;gx<=gx2;gx++){
       var x=NAV_O+gx*NAV_STEP,z=NAV_O+gz*NAV_STEP;
-      if(colliderDist(x,z,c)<NAV_PAD)
+      if(activeCollider(c,x,z,true)&&colliderDist(x,z,c)<NAV_PAD)
         blocked[gz*NAV_NX+gx]=1;
     }
   });
@@ -2778,6 +2804,7 @@ function challengeFindPath(sx,sz,tx,tz){
       if(nx<0||nz<0||nx>=NAV_NX||nz>=NAV_NZ)continue;
       var ni=nz*NAV_NX+nx;
       if(closed[ni]===gen||navGrid[ni])continue;
+      if(W.mapRuntime&&!terrainStep(NAV_O+cx*NAV_STEP,NAV_O+cz*NAV_STEP,NAV_O+nx*NAV_STEP,NAV_O+nz*NAV_STEP,NAV_PAD))continue;
       if(di>=4&&(navGrid[cz*NAV_NX+nx]||navGrid[nz*NAV_NX+cx]))
         continue;
       if(safe){
@@ -3905,7 +3932,7 @@ function setChallengeRender(g,kind,slot){
     /* a pooled body starts where its ghost is, in a neutral
        pose: never at the origin, never still falling from
        the previous ghost it was lent to */
-    slot.obj.position.set(g.x,0.05,g.z);
+    slot.obj.position.set(g.x,groundHeightAt(g.x,g.z)+0.05,g.z);
     slot.obj.rotation.set(0.07,g.ry,0.05);
     if(slot.parts){
       if(slot.parts.armL)slot.parts.armL.rotation.set(-0.34,0,-0.19);
@@ -4226,6 +4253,7 @@ function challengeReachableCells(){
       if(nx<0||nz<0||nx>=NAV_NX||nz>=NAV_NZ)continue;
       var ni=nz*NAV_NX+nx;
       if(seen[ni]||navGrid[ni])continue;
+      if(W.mapRuntime&&!terrainStep(NAV_O+cx*NAV_STEP,NAV_O+cz*NAV_STEP,NAV_O+nx*NAV_STEP,NAV_O+nz*NAV_STEP,NAV_PAD))continue;
       seen[ni]=1;q.push(ni);
     }
   }
@@ -5299,7 +5327,7 @@ function advanceArenaReturn(dt){
   }
   challenge.bossDown=false;challenge.bossKilledNow=false;
   assignChallengeRender();drawMinimap();
-  showBossBanner("乱戦場の主が復活");
+  showBossBanner((W?.mapRuntime?.definition.name||"乱戦場")+"の主が復活");
 }
 function respawnChallengeGhost(g,zone){
   g.respawnT=0;
@@ -5459,6 +5487,7 @@ function stageAttack(kind,base){
   return {...base,...up[kind],area:true};
 }
 function insideStrike(g,def,p){
+ if(W.mapRuntime&&def.type!=="beam"&&Math.abs(groundHeightAt(g.x,g.z)-groundHeightAt(p.x,p.z))>2.8)return false;
  const dx=p.x-g.x,dz=p.z-g.z,range=def.range*(g.isBoss?1.55:1);
  if(def.type==='beam'){
    const fx=Math.sin(g.ry),fz=Math.cos(g.ry),length=dx*fx+dz*fz;
@@ -5766,6 +5795,7 @@ function challengeScream(g){
 }
 function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"){
   if(g.dead||hunt.pending.length||g.areaIdx!==challenge.areaIndex)return false;
+  if(W.mapRuntime&&source==="melee"&&Math.abs(groundHeightAt(player.x,player.z)-groundHeightAt(g.x,g.z))>2.5)return false;
   campPressure(0.06);
   /* taken from behind while she does not know you are there:
      the strike marks her for a few seconds, so a stealth
@@ -6210,7 +6240,7 @@ function animateWallCrowd(crowd,t){
         part.rotation.z=Math.sin(t*1.6+sd)*0.4;}});});
 }
 function updateChallenge(dt){
-  if(challenge.worldMode&&game.mode==="playing"){
+  if(challenge.worldMode&&!W.mapRuntime&&game.mode==="playing"){
     var curArea=areaAtPos(player.x,player.z);
     if(curArea!==challenge.areaIndex){
       let edge=clampToDistrict(challenge.areaIndex,player.x,player.z,.65);
@@ -6323,7 +6353,7 @@ function updateChallenge(dt){
         if(g.obj&&g.renderKind!=="main"){
           var dp=clamp(1-g.deadT/0.8,0,1);
           g.obj.visible=true;
-          g.obj.position.set(g.x,-dp*dp*1.15,g.z);
+          g.obj.position.set(g.x,groundHeightAt(g.x,g.z)-dp*dp*1.15,g.z);
           g.obj.rotation.y=g.ry;
           g.obj.rotation.x=-0.15-dp*0.75;
           g.obj.rotation.z=0.1+dp*0.42;
@@ -6749,7 +6779,7 @@ function updateChallenge(dt){
         var ma=g.ry+offs[oi];
         var nx=g.x+Math.sin(ma)*speed*stepDt;
         var nz=g.z+Math.cos(ma)*speed*stepDt;
-        if(!pointBlocked(nx,nz,0.38,true)){
+        if(terrainStep(g.x,g.z,nx,nz,.38)&&!pointBlocked(nx,nz,0.38,true)){
           g.x=nx;g.z=nz;moved=true;
           if(offs[oi])
             g.ry+=clamp(offs[oi],-stepDt*1.5,stepDt*1.5);
@@ -6758,8 +6788,8 @@ function updateChallenge(dt){
       if(!moved){
         var ax=g.x+Math.sin(g.ry)*speed*stepDt;
         var az=g.z+Math.cos(g.ry)*speed*stepDt;
-        if(!pointBlocked(ax,g.z,0.38,true)){g.x=ax;moved=true;}
-        else if(!pointBlocked(g.x,az,0.38,true)){g.z=az;moved=true;}
+        if(terrainStep(g.x,g.z,ax,g.z,.38)&&!pointBlocked(ax,g.z,0.38,true)){g.x=ax;moved=true;}
+        else if(terrainStep(g.x,g.z,g.x,az,.38)&&!pointBlocked(g.x,az,0.38,true)){g.z=az;moved=true;}
         else g.ry+=stepDt*1.1;
       }
       g.phase+=stepDt*(1.1+speed*1.55);
@@ -8170,7 +8200,7 @@ function advanceShell(p,dt){
     const x=p.x+p.vx*h,z=p.z+p.vz*h;
     p.vy-=10*h;p.y+=p.vy*h;
     const floor=groundHeightAt(x,z);
-    if(Math.hypot(x,z)>WORLD_R||pointBlocked(x,z,.12,false)&&p.y<floor+3.4)return true;
+    if(outsideMap(x,z)||projectileBlocked(x,p.y,z,.12))return true;
     p.x=x;p.z=z;
     if(p.y<=floor+.1)return true;
     for(const g of challenge.ghosts){
@@ -11774,6 +11804,7 @@ function updateShikigami(dt){
     sh.vx+=(wvx-sh.vx)*ease;
     sh.vz+=(wvz-sh.vz)*ease;
     sh.x+=sh.vx*sdt;sh.z+=sh.vz*sdt;
+    if(W.mapRuntime){sh.x=clamp(sh.x,-mapHalf()+1,mapHalf()-1);sh.z=clamp(sh.z,-mapHalf()+1,mapHalf()-1);}
     sh.speedNow=Math.sqrt(sh.vx*sh.vx+sh.vz*sh.vz);
     /* facing: the prey when close, the run otherwise */
     var wantYaw=sh.faceYaw;
@@ -12207,7 +12238,7 @@ function launchRain(yaw,power){
   }
   let x=player.x-distance*Math.sin(yaw),z=player.z-distance*Math.cos(yaw);
   if(best===.34){
-    while(distance>1&&(!hasLOS(player.x,player.z,x,z)||Math.hypot(x,z)>WORLD_R)){
+    while(distance>1&&(!hasLOS(player.x,player.z,x,z)||outsideMap(x,z))){
       distance--;x=player.x+distance*fx;z=player.z+distance*fz;
     }
   }
@@ -12804,7 +12835,7 @@ function updateChallengeGear(dt){
     for(var st=0;st<steps&&!dead;st++){
       p.x+=p.vx*dt/steps;p.y+=p.vy*dt/steps;
       p.z+=p.vz*dt/steps;
-      if(pointBlocked(p.x,p.z,0.12,false)&&p.y<groundHeightAt(p.x,p.z)+3.4){
+      if(projectileBlocked(p.x,p.y,p.z,.12)){
         dead=true;break;
       }
       for(var oi=challengeGear.orbs.length-1;oi>=0&&!dead;oi--){
@@ -12924,7 +12955,7 @@ function updateChallengeGear(dt){
       }
 
     }
-    if(dead||p.x*p.x+p.z*p.z>(WORLD_R+3)**2||p.y<=groundHeightAt(p.x,p.z)+0.1||
+    if(dead||outsideMap(p.x,p.z,-3)||p.y<=groundHeightAt(p.x,p.z)+0.1||
        p.t>(p.life||2.8))
       challengeGear.projectiles.splice(pi,1);
   }
@@ -16576,22 +16607,29 @@ function colliderDist(x,z,c){
 }
 function pointBlocked(x,z,r,forGhost){
   perfCounters.pointBlocked++;
-  if(x*x+z*z>(WORLD_R+2.4-r)*(WORLD_R+2.4-r))
+  if(W.mapRuntime?!terrainWalkable(x,z,r):x*x+z*z>(WORLD_R+2.4-r)*(WORLD_R+2.4-r))
     return true;
   var cand=colCandidates(x-r,z-r,x+r,z+r);
   for(var i=0;i<cand.length;i++){
     var c=cand[i];
-    if(forGhost){ if(!c.ghostBlock)continue; }
-    else { if(c.low)continue; }
+    if(!activeCollider(c,x,z,forGhost))continue;
     if(colliderDist(x,z,c)<r)return true;
   }
+  return false;
+}
+function projectileBlocked(x,y,z,r=.12){
+  if(!W.mapRuntime)return pointBlocked(x,z,r,false)&&y<groundHeightAt(x,z)+3.4;
+  if(outsideMap(x,z,r)||y<=groundHeightAt(x,z)+.05)return true;
+  const list=colCandidates(x-r,z-r,x+r,z+r);
+  for(const c of list)if(y+r>=c.bottomY&&y-r<=c.topY&&colliderDist(x,z,c)<r)return true;
   return false;
 }
 function resolveCollisions(ent,r,forGhost){
   perfCounters.resolveCalls++;
   var er=Math.sqrt(ent.x*ent.x+ent.z*ent.z);
   var eMax=WORLD_R+2.2-r;
-  if(er>eMax&&er>0.01){
+  if(W.mapRuntime){const h=mapHalf()-r;ent.x=clamp(ent.x,-h,h);ent.z=clamp(ent.z,-h,h);}
+  else if(er>eMax&&er>0.01){
     ent.x*=eMax/er;ent.z*=eMax/er;}
   /* margin beyond r: pushOut can move the body into a neighbour
      box, which the old full scan would then also resolve */
@@ -16602,10 +16640,10 @@ function resolveCollisions(ent,r,forGhost){
     var moved=false;
     for(var i=0;i<cand.length;i++){
       var c=cand[i];
-      if(forGhost){ if(!c.ghostBlock)continue; }
-      else if(c.low)continue;
+      if(!activeCollider(c,ent.x,ent.z,forGhost))continue;
       var ox=ent.x,oz=ent.z;
       pushOut(ent,r,c);
+      if(!terrainStep(ox,oz,ent.x,ent.z,r)){ent.x=ox;ent.z=oz;}
       if(ent.x!==ox||ent.z!==oz)moved=true;
     }
     if(!forGhost){
@@ -16695,6 +16733,7 @@ function segHitsBox(x1,z1,x2,z2,c,pad){
 }
 function hasLOS(x1,z1,x2,z2){
   perfCounters.losCalls++;
+  if(W.mapRuntime&&!W.mapRuntime.surface.canSee(x1,z1,x2,z2))return false;
   var loX=Math.min(x1,x2),hiX=Math.max(x1,x2);
   var loZ=Math.min(z1,z2),hiZ=Math.max(z1,z2);
   var cand=colCandidatesSegment(x1,z1,x2,z2);
@@ -16703,7 +16742,16 @@ function hasLOS(x1,z1,x2,z2){
     var c=cand[i];
     if(!c.tall)continue;
     if(c.x2<loX||c.x1>hiX||c.z2<loZ||c.z1>hiZ)continue;
-    if(segHitsBox(x1,z1,x2,z2,c,0))return false;
+    if(segHitsBox(x1,z1,x2,z2,c,0)){
+      if(!W.mapRuntime)return false;
+      const y1=groundHeightAt(x1,z1)+1.6,y2=groundHeightAt(x2,z2)+1.6;
+      // Check intersection against the vertical extent as well.
+      const steps=Math.max(1,Math.ceil(Math.hypot(x2-x1,z2-z1)/.25));
+      for(let j=0;j<=steps;j++){
+        const t=j/steps,y=y1+(y2-y1)*t;
+        if(y>=c.bottomY&&y<=c.topY&&colliderDist(x1+(x2-x1)*t,z1+(z2-z1)*t,c)<.13)return false;
+      }
+    }
   }
   for(var j=0;j<W.doors.length;j++){
     var d=W.doors[j];
@@ -16713,6 +16761,7 @@ function hasLOS(x1,z1,x2,z2){
 }
 function ghostPathClear(x1,z1,x2,z2){
   perfCounters.losCalls++;
+  if(!terrainStep(x1,z1,x2,z2,.32))return false;
   var loX=Math.min(x1,x2)-0.32,hiX=Math.max(x1,x2)+0.32;
   var loZ=Math.min(z1,z2)-0.32,hiZ=Math.max(z1,z2)+0.32;
   var cand=colCandidatesSegment(x1,z1,x2,z2);
@@ -16721,7 +16770,14 @@ function ghostPathClear(x1,z1,x2,z2){
     var c=cand[i];
     if(!c.ghostBlock)continue;
     if(c.x2<loX||c.x1>hiX||c.z2<loZ||c.z1>hiZ)continue;
-    if(segHitsBox(x1,z1,x2,z2,c,0.32))return false;
+    if(segHitsBox(x1,z1,x2,z2,c,0.32)){
+      if(!W.mapRuntime)return false;
+      const steps=Math.max(1,Math.ceil(Math.hypot(x2-x1,z2-z1)/.35));
+      for(let j=0;j<=steps;j++){
+        const t=j/steps,x=x1+(x2-x1)*t,z=z1+(z2-z1)*t;
+        if(activeCollider(c,x,z,true)&&colliderDist(x,z,c)<.32)return false;
+      }
+    }
   }
   return true;
 }
@@ -16818,6 +16874,7 @@ function resolveEnemyBodies(){
   if(!challenge||!challenge.ghosts)return;
   for(const g of challenge.ghosts){
     if(g.dead||g.areaIdx!==challenge.areaIndex)continue;
+    if(W.mapRuntime&&Math.abs(groundHeightAt(player.x,player.z)-groundHeightAt(g.x,g.z))>2.1)continue;
     const bodyR=g.isBoss||g.kind==='god'?1.4:
       g.kind==='tough'?1.0:0.55;
     const minD=PLAYER_R+bodyR;
@@ -16826,7 +16883,9 @@ function resolveEnemyBodies(){
     if(d>=minD)continue;
     if(d<1e-4){dx=1;dz=0;d=1;}
     const nx=dx/d,nz=dz/d;
+    const ox=player.x,oz=player.z;
     player.x=g.x+nx*minD;player.z=g.z+nz*minD;
+    if(!terrainStep(ox,oz,player.x,player.z,PLAYER_R)){player.x=ox;player.z=oz;}
     resolveCollisions(player,PLAYER_R,false);
     const vn=(player.velX||0)*nx+(player.velZ||0)*nz;
     if(vn<0){
@@ -16930,11 +16989,13 @@ function updatePlayer(dt){
     for(var msi=0;msi<subSteps;msi++){
       var beforeX=player.x,beforeZ=player.z;
       player.x+=player.velX*subDt;
+      if(!terrainStep(beforeX,beforeZ,player.x,player.z,PLAYER_R))player.x=beforeX;
       resolveCollisions(player,PLAYER_R,false);
       if(Math.abs(player.x-beforeX)<Math.abs(player.velX*subDt)*0.18&&
          Math.abs(player.velX)>0.2)player.velX*=0.35;
       beforeX=player.x;beforeZ=player.z;
       player.z+=player.velZ*subDt;
+      if(!terrainStep(beforeX,beforeZ,player.x,player.z,PLAYER_R))player.z=beforeZ;
       resolveCollisions(player,PLAYER_R,false);
       if(Math.abs(player.z-beforeZ)<Math.abs(player.velZ*subDt)*0.18&&
          Math.abs(player.velZ)>0.2)player.velZ*=0.35;
@@ -16954,7 +17015,7 @@ function updatePlayer(dt){
         for(var att=0;att<2&&!slid;att++){
           var nx=player.x+tx2*side*step*0.85;
           var nz=player.z+tz2*side*step*0.85;
-          if(!pointBlocked(nx,nz,PLAYER_R,false)){
+          if(terrainStep(player.x,player.z,nx,nz,PLAYER_R)&&!pointBlocked(nx,nz,PLAYER_R,false)){
             player.x=nx;player.z=nz;
             resolveCollisions(player,PLAYER_R,false);slid=true;break;}
           side*=-1;
@@ -16971,7 +17032,7 @@ function updatePlayer(dt){
             if(ndot<0.25)continue;
             var nnx=player.x+ndx*Math.max(step,0.09);
             var nnz=player.z+ndz*Math.max(step,0.09);
-            if(pointBlocked(nnx,nnz,PLAYER_R,false))continue;
+            if(!terrainStep(player.x,player.z,nnx,nnz,PLAYER_R)||pointBlocked(nnx,nnz,PLAYER_R,false))continue;
             if(ndot>bestDot){bestDot=ndot;bestA=[nnx,nnz];}
           }
           if(bestA){player.x=bestA[0];player.z=bestA[1];
@@ -16990,6 +17051,7 @@ function updatePlayer(dt){
       }
     }
   }else resolveCollisions(player,PLAYER_R,false);
+  player.groundH=groundHeightAt(player.x,player.z);
   if(player.hiddenMode)player.breath=player.breathMax;
   else player.breath=Math.min(player.breathMax,player.breath+CFG.breathRegen*dt);
   if(!protectedZone())game.safeStayT=0;
@@ -17228,7 +17290,7 @@ function lampBudgetCount(){
   return qualityProfile().lamps;
 }
 function updateLampBudget(force,nowMs){
-  if(!W||!W.lampLights||!W.lampLights.length)return;
+  if(!W||!W.lampLights||(!W.mapRuntime&&!W.lampLights.length))return;
   var now=(nowMs!=null?nowMs:(perfStats.lastFrameMs||0));
   if(!force&&now-lampBudgetAt<800)return;
   /* re-sorting lamps and walking every stage child four times a
@@ -17458,7 +17520,7 @@ function drawMinimapInner(cv){
   var ctx=cv.getContext("2d");
   var S=cv.width;
   var bound=(W.town?362:Math.max(30,(W.worldR||76)-2));
-  var viewR=48;
+  var viewR=W.mapRuntime?Math.min(48,mapHalf()):48;
   var cx=bound<=88?0:clamp(Math.round(player.x/16)*16,
     -bound+viewR,bound-viewR);
   var cz=bound<=88?0:clamp(Math.round(player.z/16)*16,
@@ -17483,12 +17545,13 @@ function drawMinimapInner(cv){
     /* ground inside the boundary */
     c.fillStyle="rgba(28,40,54,0.9)";
     c.beginPath();
-    c.arc(mx(0),mz(0),WORLD_R*scale,0,Math.PI*2);
+    if(W.mapRuntime)c.rect(mx(-mapHalf()),mz(-mapHalf()),mapHalf()*2*scale,mapHalf()*2*scale);
+    else c.arc(mx(0),mz(0),WORLD_R*scale,0,Math.PI*2);
     c.fill();
     /* walls and buildings: the shape of the place */
     c.fillStyle="rgba(196,210,226,0.78)";
     (W.colliders||[]).forEach(function(col){
-      if(col.low)return;
+      if(col.low||col.occlude)return;
       var w=(col.x2-col.x1)*scale,d=(col.z2-col.z1)*scale;
       if(w<1&&d<1)return;
       if(col.circleR){
@@ -17535,7 +17598,8 @@ function drawMinimapInner(cv){
       "rgba(238,242,246,0.5)";
     c.strokeStyle=bCol;c.lineWidth=4;
     c.beginPath();
-    c.arc(mx(0),mz(0),WORLD_R*scale,0,Math.PI*2);
+    if(W.mapRuntime)c.rect(mx(-mapHalf()),mz(-mapHalf()),mapHalf()*2*scale,mapHalf()*2*scale);
+    else c.arc(mx(0),mz(0),WORLD_R*scale,0,Math.PI*2);
     c.stroke();
     minimapCache={w:W,cx:cx,cz:cz,r:viewR,area:areaKey,canvas:off};
   }
@@ -17777,7 +17841,7 @@ async function mergeStaticStage(){if(!probeGL||!probeGL.texStorage2D)return;
   (W.fogPatches||[]).forEach(function(fp){if(fp.mesh)keep.add(fp.mesh);});
   var groups=new Map();
   W.group.children.slice().forEach(function(o){
-    if(!o.isMesh||o.isInstancedMesh||keep.has(o)||!o.geometry||!o.material)return;
+    if(!o.isMesh||o.isInstancedMesh||o.userData.noMerge||keep.has(o)||!o.geometry||!o.material)return;
     if(Array.isArray(o.material))return;
     var g=o.geometry;
     if(!g.attributes.position||!g.attributes.normal||!g.attributes.uv)return;
@@ -17872,8 +17936,8 @@ function lambertize(root){
    terraces, island stairs, volcanic rock, forest hollows,
    rubble mounds. Player, ghosts, drops and props all ride
    the same surface; uphill is slower, downhill faster. */
-function groundHeightAt(x,z){return 0;}
-function slopeMul(x,z,dx,dz){return 1;}
+function groundHeightAt(x,z){return W?.mapRuntime?.surface.heightAt(x,z)??0;}
+function slopeMul(x,z,dx,dz){return W?.mapRuntime?.surface.slopeMultiplier(x,z,dx,dz)??1;}
 /* displace the ground sheet and lift everything standing on
    it, so walls, props, trees and lights sit on the terrain
    instead of sinking through it */
@@ -17917,6 +17981,7 @@ function districtRect(i){
   return {x1:c.x-62,x2:c.x+62,z1:c.z-62,z2:c.z+62,
     cx:c.x,cz:c.z};}
 function areaAtPos(x,z){
+  if(W?.mapRuntime)return W.mapRuntime.areaIndex;
   var r=Math.sqrt(x*x+z*z);
   if(r<ARENA_R)return ARENA_INDEX;
   var a=Math.atan2(x,-z);
@@ -17924,6 +17989,7 @@ function areaAtPos(x,z){
   return Math.floor((a+Math.PI/6)/(Math.PI/3))%6;}
 function clampToDistrict(i,x,z,pad){
   pad=pad==null?2:pad;
+  if(W?.mapRuntime){const h=mapHalf()-pad;return {x:clamp(x,-h,h),z:clamp(z,-h,h)};}
   var r=Math.sqrt(x*x+z*z);
   if(i===ARENA_INDEX){
     var rr=Math.min(r,ARENA_R-pad);
@@ -18334,10 +18400,55 @@ async function buildWorld(){
 /* ---- the linked challenge ground: all six places joined
    into one walkable map, so the scenery and the way of
    escaping change as you move, without the old town sprawl */
-async function loadMap(key,size){
-  await phase(29,"地形");await buildWorld();
+async function buildIndependentMap(runtime,areaIndex){
+  newWorld();
+  W.mapRuntime={...runtime,areaIndex};W.shape="square";W.worldR=runtime.surface.half+2;
+  const resolvedTextures=new Map();
+  const entries=Object.entries(runtime.textures||{});
+  for(let n=0;n<entries.length;n+=4){
+    await Promise.all(entries.slice(n,n+4).map(async ([name,path])=>{
+      surfacePaths[name]=path;
+      try{await loadSurface(name);resolvedTextures.set(name,name);}
+      catch(err){console.warn('マップ素材を代替表示:',name,err.message);inFlight.delete(name);resolvedTextures.set(name,name===runtime.skyTexture?'storm':'concrete_wall_008');}
+    }));
+    await nextPaint();
+  }
+  const resolve=name=>resolvedTextures.get(name)||name;
+  skyExtras(resolve(runtime.skyTexture||'storm'));
+  const groundMat=pbrMat(resolve(runtime.groundTexture||"concrete_wall_008"),0xaeb8b3,.95,0,runtime.definition.size/6,runtime.definition.size/6);
+  for(const tile of runtime.surface.tiles(THREE)){
+    const ground=new THREE.Mesh(tile.geometry,groundMat);
+    ground.position.set(tile.x,0,tile.z);
+    ground.receiveShadow=true;ground.userData.noMerge=true;W.group.add(ground);
+  }
+  const cityMaterials=new Map();
+  const material=(name,color,rx=1,ry=1)=>{
+    const id=[name,color,rx,ry].join(':');
+    if(!cityMaterials.has(id))cityMaterials.set(id,pbrMat(resolve(name),color,.9,0,rx,ry));
+    return cityMaterials.get(id);
+  };
+  runtime.dress({box:B,cylinder:CYL,sphere:SPH,plane:PLANE,material,world:W,
+    floor:groundHeightAt,collider:addCollider});
+  W.playerSpawns=[{...runtime.player}];
+  W.ghostSpawns=runtime.enemies.map(p=>({...p}));
+  W.arenaReturns=(runtime.returns||[]).map(p=>({...p}));
+}
+async function loadMap(key,size,areaIndex){
+  await phase(29,"地形");
+  const runtime=ToukokuMaps.create(key);
+  if(runtime){
+    await buildIndependentMap(runtime,areaIndex);
+    MAPS[key]={...MAPS.world,...runtime.env,name:runtime.definition.name};
+    game.mapKey=key;
+    NAV_STEP=2;NAV_O=-runtime.surface.half;NAV_NX=NAV_NZ=Math.floor(runtime.definition.size/NAV_STEP)+1;
+  }else{
+    await buildWorld();game.mapKey="world";
+    NAV_O=-176;NAV_STEP=2.2;NAV_NX=161;NAV_NZ=161;
+  }
   game.loadedSize="large";
-  GRID_O=-176;GRID_STEP=3.08;NAV_O=-176;NAV_STEP=2.2;NAV_NX=161;NAV_NZ=161;
+  GRID_O=NAV_O;GRID_STEP=NAV_STEP;
+  navGrid=null;navForColliders=-1;challenge.reachableCells=null;challenge.reachableFor=-1;
+  minimapCache={w:null,cx:0,cz:0,r:0,canvas:null};
   buildSafeVisuals();
   await phase(46,"地形の結合");await mergeStaticStage();await phase(51,"光源");
   lambertize(W.group);
@@ -18359,10 +18470,16 @@ async function loadMap(key,size){
     if(ghostParts.skinMat&&_lambertCache[ghostParts.skinMat.uuid])
       ghostParts.skinMat=_lambertCache[ghostParts.skinMat.uuid];
   }
-  applyEnv("world");
+  applyEnv(game.mapKey);
   W.lampLights.forEach(function(l){l.userData.base=l.intensity;});
   if(typeof applyQualityVisuals==="function")applyQualityVisuals();
   releaseUnusedTextures();
+  const activeTextures=new Set(Object.keys(runtime?.textures||{}));
+  for(const name of Object.keys(surfacePaths)){
+    if(!surfacePaths[name].startsWith('assets/map-textures/')||activeTextures.has(name))continue;
+    if(materialsByName.get(name)?.size)continue;
+    images.delete(name);inFlight.delete(name);delete surfacePaths[name];
+  }
   updateLampBudget(true);
 }
 /* Cached PBR textures from a previous stage stay in GPU memory
@@ -18431,7 +18548,7 @@ function startGame(mapKey,level,opts){
     await phase(Math.max(1,Math.floor(28*finished/31)),"素材");await startup;if(bootError)throw bootError;
     
     if(challenge.active)endChallenge();
-    if(!preparedMap)await loadMap("world");preparedMap=false;
+    if(!preparedMap||W?.mapRuntime)await loadMap("world");preparedMap=false;
     game.safeStepped=[];
     var spawns=pickSpawns();
     player.x=spawns.player.x;player.z=spawns.player.z;
@@ -18454,6 +18571,7 @@ function startGame(mapKey,level,opts){
     ghost.slowTimer=0;ghost.rediscoverTimer=0;
     await initChallenge(opts.density,{
       areaMode:true,worldMode:true,areaIndex:0});
+    if(independentMapId(0)!=="world"){for(const g of challenge.ghosts)releaseChallengeRender(g);await loadDestination(0);assignChallengeRender(true);}
     ghost.stateTimer=rand(8,12);
     stats=freshStats();
     stats.route.push({x:player.x,z:player.z});
@@ -18477,7 +18595,7 @@ function startGame(mapKey,level,opts){
     if(typeof drawMinimap==="function")drawMinimap();
     $("controls").classList.add("on");
     document.body.classList.add("playing");
-    setAmbience(mapKey);await warm();booting=false;
+    setAmbience(game.mapKey);await warm();booting=false;
     $("loading").classList.remove("on");
     game.mode="countdown";
     game.lastCountTime=performance.now();game.countTimer=3.2;game.countShown=4;
@@ -18525,6 +18643,11 @@ function toTitle(){
   weapon.recoil=0;weapon.flashT=0;
   setAmbience("world");
   showScreen("titleScreen");bgmPause();if(AC)AC.suspend();
+  if(W?.mapRuntime&&!booting){
+    booting=true;$("loading").classList.add("on");
+    loadMap("world").then(()=>{preparedMap=true;ghost.x=W.ghostSpawns[0].x;ghost.z=W.ghostSpawns[0].z;})
+      .catch(issue).finally(()=>{booting=false;$("loading").classList.remove("on");});
+  }
 }
 /* every held input is dropped at the pause boundary, both
    ways: a stick, look drag, attack hold or bow draw that
@@ -19859,7 +19982,7 @@ function artVisual(a){
    root.add(m);return m;
  }
  const r=a.def.r;
- root.position.set(a.x,.11,a.z);
+ root.position.set(a.x,groundHeightAt(a.x,a.z)+.11,a.z);
  if(a.line){
    root.rotation.y=Math.atan2(a.dx,a.dz);
    const strip=part(new THREE.PlaneGeometry(2*r,a.len),color,.16);
@@ -20426,6 +20549,7 @@ function clearRoadScene(){
 }
 function setRoadScene(i){
  clearRoadScene();
+ if(W.mapRuntime)return;
  const extra=extraRoad();if(i===6||!extra)return;
  let layer=hunt.layer=new THREE.Group();scene.add(layer);
  hunt.ground=W;hunt.collisionStart=W.colliders.length;hunt.fogColor=scene.fog.color.clone();
@@ -20502,6 +20626,7 @@ function selectRoster(i){
  game.ghostCount=challenge.ghosts.length
 }
 function entryPoint(i){
+ if(W.mapRuntime)return W.playerSpawns[0];
  if(!i)return W.playerSpawns[0];
  let boss=challenge.boss,chosen,quality=-Infinity;
  for(let n=0;n<120;n++){
@@ -20521,7 +20646,77 @@ function atEntry(i){
  player.groundH=groundHeightAt(p.x,p.z);player.yaw=Math.atan2(p.x-dest.x,p.z-dest.z);game.camYawSm=null;
  for(let sh of _shikiList||[]){setShikiTarget(sh,null);sh.x=p.x;sh.z=p.z}
 }
-function travel(i){
+function independentMapId(i){
+  const id=i===ARENA_INDEX?'shurakai':ToukokuMaps.forChapter(hunt.chapter).id;
+  return ToukokuMaps.has(id)?id:'world';
+}
+function placeIndependentRoster(){
+  if(!W.mapRuntime)return;
+  const rt=W.mapRuntime,id=rt.definition.id;
+  const playerPoint=W.playerSpawns[0];
+  const prev={x:player.x,z:player.z};Object.assign(player,playerPoint);
+  challengeReachableCells();
+  const eligible=(x,z,r,min)=>!pointBlocked(x,z,r,true)&&isReachableGround(x,z)&&
+    dist2d(x,z,player.x,player.z)>=min;
+  const boss=challenge.boss;
+  const occupied=[];
+  function assign(g,p){
+    Object.assign(g,{x:p.x,z:p.z,homeX:p.x,homeZ:p.z,tx:p.x,tz:p.z,lastX:p.x,lastZ:p.z,
+      stuckX:p.x,stuckZ:p.z,path:null,pathI:0,pathDone:false,repathT:0,
+      atGate:false,_losAt:null,_mapId:id,speedNow:0,district:rt.definition.name});
+    if(g.isBoss){g.bossHomeX=p.x;g.bossHomeZ=p.z;}
+    occupied.push(p);
+  }
+  if(boss&&(boss._mapId!==id||pointBlocked(boss.x,boss.z,1.2,true))){
+    const p=eligible(rt.boss.x,rt.boss.z,1.2,20)?rt.boss:
+      nearestReachableGround(rt.boss.x,rt.boss.z);
+    if(!p)throw Error('主の出現位置が不正です: '+id);
+    assign(boss,p);
+  }else if(boss)occupied.push(boss);
+  const pool=[];
+  for(let z=0;z<NAV_NZ;z+=2)for(let x=0;x<NAV_NX;x+=2){
+    const p=navCellXY(z*NAV_NX+x);
+    if(eligible(p.x,p.z,.9,20))pool.push(p);
+  }
+  if(!pool.length)throw Error('敵の出現位置が不正です: '+id);
+  for(const g of challenge.ghosts){
+    if(g===boss)continue;
+    if(g._mapId===id&&!pointBlocked(g.x,g.z,.55,true)&&isReachableGround(g.x,g.z)){
+      occupied.push(g);continue;
+    }
+    let best=null,bestScore=-Infinity;
+    for(let t=0;t<64;t++){
+      const a=rt.enemies[(g.index+t)%rt.enemies.length];
+      const p=t<24&&a?{x:a.x+rand(-13,13),z:a.z+rand(-13,13)}:pool[(Math.random()*pool.length)|0];
+      if(!eligible(p.x,p.z,.9,20))continue;
+      let gap=30;
+      for(const v of occupied)gap=Math.min(gap,dist2d(p.x,p.z,v.x,v.z));
+      if(gap>bestScore){bestScore=gap;best=p;}
+    }
+    assign(g,best||pool[g.index%pool.length]);
+  }
+  for(const g of challenge.ghosts){g.path=null;g.pathDone=false;g._losAt=null;g.distNow=dist2d(g.x,g.z,player.x,player.z);if(!g.dead)pickChallengeWanderTarget(g);}
+  Object.assign(player,prev);
+}
+async function loadDestination(i){
+  const id=independentMapId(i);
+  if((W?.mapRuntime?.definition.id||'world')!==id){
+    clearRoadScene();
+    await loadMap(id,"large",i);
+  }
+  game.areaIndex=i;
+  selectRoster(i);setRoadScene(i);
+  if(W.mapRuntime)placeIndependentRoster();
+  else{navGrid=null;navForColliders=-1;challenge.reachableCells=null;challenge.reachableFor=-1;}
+  atEntry(i);challengeReachableCells();
+  game._losAt=null;game.threatX=player.x;game.threatZ=player.z;game.ghostWasVisible=false;
+  setAmbience(game.mapKey);
+}
+async function travel(i){
+ if(booting)return;
+ booting=true;
+ clearHeldInput();$("loading").classList.add("on");
+ try{
  resetSpecialInput();
 
  if(i===6)hunt.enterLv=hero.level;
@@ -20552,11 +20747,13 @@ function travel(i){
      applyKindToGhost(g,g.isBoss?g.kind:g.profile.family,true);
    }
  }
- selectRoster(i);setRoadScene(i);
- atEntry(i);hunt.lastHit=null;challenge.invulnT=2;challenge.killStreak=0;
+ await loadDestination(i);
+ hunt.lastHit=null;challenge.invulnT=Math.max(2,challenge.invulnT||0);challenge.killStreak=0;
  challenge.bossKilledNow=false;challenge.mainGhost=null;
  assignChallengeRender(true);updateKillTally();resumeGame();showAreaBanner(i);
  notifyHunt(i===6?'修行中　ポーズから本街道に戻れる':progress>0?'修行の成果　Lv ＋'+fmtNum(progress):'',3)
+ }catch(err){issue(err);game.mode='paused';showScreen('pauseScreen');}
+ finally{booting=false;$('loading').classList.remove('on');}
 }
 function stageNo(){return 10*(challenge.bossCycle-1)+hunt.chapter+1}
 function roadArea(){return HuntRules.road(hunt.chapter)}
@@ -20566,7 +20763,7 @@ function extraRoad(){return [
  {name:'首吊り峠',kind:'screamer',color:0xbb94ef},
  {name:'深夜操車場',kind:'brute',color:0xff9b35}
 ][hunt.chapter-5]}
-function routeName(){return extraRoad()?.name||MAPS[STAGE_ORDER[roadArea()]].name}
+function routeName(){const d=ToukokuMaps.forChapter(hunt.chapter);return ToukokuMaps.has(d.id)?d.name:extraRoad()?.name||MAPS[STAGE_ORDER[roadArea()]].name}
 function setTrainingRank(delta){
  if(game.mode!=='paused'||challenge.areaIndex!==6)return;
  if(!delta)challenge.rankHold=!challenge.rankHold;
@@ -20647,7 +20844,7 @@ function routeMenu(){
    $('rankUp').onclick=()=>setTrainingRank(1);
    $('rankMode').onclick=()=>setTrainingRank(0);
  }
- $('road').textContent=mid?'第'+(hunt.chapter+1)+'面　'+routeName()+'へ戻る':'修行する　／　乱戦場';
+ $('road').textContent=mid?'第'+(hunt.chapter+1)+'面　'+routeName()+'へ戻る':'修行する　／　修羅界';
  $('road').onclick=()=>travel(mid?roadArea():6);
  const tech=HuntRules.technique(selectedHero,hero.level);
  $('techInfo').textContent=tech?tech.name+'　'+fmtNum(tech.count)+tech.unit+'　／　'+Math.floor(tech.reach)+'m'+(selectedHero==='samurai'?'　刀は10m以内で一対一なら攻撃3倍・被ダメージ60%減（隕石を除く）。弓は上で流星雨、下で直射。':selectedHero==='gun'?'　榴弾は着弾時に半径8mの爆発。':''):'';
@@ -20658,7 +20855,7 @@ function crossroads(){
  let box=$('blessing');box.hidden=false;
  $('districtWin').textContent=challenge.bossCycle+'周目　／　第'+(hunt.chapter+1)+'面　　 現在 Lv '+fmtNum(hero.level);
  box.querySelector('h2').textContent=routeName();
- $('boons').innerHTML='<button data-to="road"><span>進</span><b>本街道</b><small>主の待つ土地</small><em>次の土地へ</em></button><button data-to="side"><span>鍛</span><b>乱戦場</b><small>復活は本編と共有</small><em>経験値を稼ぐ</em></button>';
+ $('boons').innerHTML='<button data-to="road"><span>進</span><b>本街道</b><small>主の待つ土地</small><em>次の土地へ</em></button><button data-to="side"><span>鍛</span><b>修羅界</b><small>復活は本編と共有</small><em>経験値を稼ぐ</em></button>';
  box.querySelector('footer').textContent='修行の敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　／　ポーズからいつでも行き来できます';
  $('boons').onclick=e=>{let b=e.target.closest('button');if(!b||box.hidden)return;box.hidden=true;travel(b.dataset.to==='road'?roadArea():6)}
 }
@@ -20682,7 +20879,7 @@ function offerBlessing(){
  const box=$('blessing');box.hidden=false;
  box.querySelector('h2').textContent='加護を一つ選べ';
  box.querySelector('footer').textContent=(training?'選択から3秒後に主と倒れた敵が復活':'選択後に体力全快')+'　／　累積値は拾った加護を含む選択前の効果';
- $('districtWin').textContent=training?'乱戦場　／　主を撃破':routeName()+'　制圧';
+ $('districtWin').textContent=training?'修羅界　／　主を撃破':routeName()+'　制圧';
  $('boons').innerHTML=BOONS.map(({key,name,mark,stat,desc})=>
    '<button data-choice="'+key+'"><span>'+mark+'</span><b>'+name+'</b><small>'+desc+
    '</small><em>取得 '+hunt[key]+' 回</em><strong>'+stat+' '+boonTotal(key)+'</strong></button>').join('');
@@ -20731,7 +20928,7 @@ function syncHunt(){
    signal.classList.toggle('now',danger.atkT<=.31)
  }
  const chain=challenge.killStreak||0;
- let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':chain>=2?chain+'連撃　威力 ＋'+Math.min(6,chain-1)*3.5+'%':t<6?'赤い予兆を見たら横に移動':t<11?'ポーズから乱戦場で鍛えられる':'';
+ let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':chain>=2?chain+'連撃　威力 ＋'+Math.min(6,chain-1)*3.5+'%':t<6?'赤い予兆を見たら横に移動':t<11?'ポーズから修羅界で鍛えられる':'';
  if(b&&!mid&&stageNo()>1&&hero.level<b.recommended*.88&&t>=hunt.noticeUntil&&!danger)tip='格上　与ダメージ '+Math.round(100*HuntRules.resolve(hero.level,b.recommended))+'%　／　ポーズで修行';
  if(b&&!mid&&!b.dead&&b.distNow<27&&t>=hunt.noticeUntil&&!danger){
    tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<b.recommended*.8?'主が硬い　ポーズで修行':'大技をかわして反撃'
