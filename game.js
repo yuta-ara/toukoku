@@ -4148,17 +4148,13 @@ function pickChallengeWanderTarget(g){
       g.path=null;g.pathDone=false;
       g.repathT=Math.min(g.repathT||0,0.4);
       return true;}}
-  /* half of every random walk heads to the player's side:
-     no clue needed, the field itself drifts toward you.
-     Hiding or protection breaks the drift — she cannot
-     home on someone she has no way to sense. */
-  var canToward=!playerProtected()&&!player.hiddenMode;
-  var toward=canToward&&Math.random()<0.5;
+  /* 30% of every random walk heads to the player's side:
+     no clue needed, the field itself drifts toward you,
+     and hiding does not break the drift. */
+  var toward=Math.random()<0.3;
   challenge.wanderPicks=(challenge.wanderPicks||0)+1;
-  if(canToward){
-    challenge.wanderChoices++;
-    if(toward)challenge.wanderTowardChoices++;
-  }
+  challenge.wanderChoices++;
+  if(toward)challenge.wanderTowardChoices++;
   g.wanderT=rand(16,28);
   g.wanderToward=toward;
   g.path=null;g.pathDone=false;g.repathT=Math.min(g.repathT||0,0.4);
@@ -4910,44 +4906,23 @@ function spawnSupplyDrop(x,z,type){
   grp.position.set(x,0,z);
   scene.add(grp);
   challenge.drops.push({x:x,z:z,type:type,obj:grp,ring:ring,
-    t:rand(0,6),life:60});
+    t:rand(0,6),life:type==="heal"?30:60});
   challenge.dropsSpawned++;
 }
 function spawnEnemyDrop(x,z,god){
   /* a god always drops: half heal, half a boon (10% each
      of the five). Anyone else's drop is 99% heal, 1% boon.
-     It lies on the ground to be picked up -- by the hero,
-     and for a boon also by a shikigami or shadow clone
-     stepping on it. Healing is the hero's alone. */
+     A boon is taken automatically the moment it drops;
+     healing lies on the ground for the hero alone and
+     vanishes after 30 seconds. */
   const roll=Math.random(),heal=god?0.5:0.99;
-  spawnSupplyDrop(x,z,roll<heal?'heal':
-    BOONS[Math.min(BOONS.length-1,
-      Math.floor((roll-heal)/((1-heal)/BOONS.length)))].key);
-}
-function allyOnDrop(dr){
-  /* a shikigami stepping on a boon takes it: look only
-     at the near-grid cells around the drop */
-  if(typeof _shikiList!=="undefined"&&_shikiList.length){
-    if(typeof _shikiNearGrid!=="undefined"&&_shikiNearGrid){
-      const gx=Math.floor(dr.x/8)+48,gz=Math.floor(dr.z/8)+48;
-      for(let cz=gz-1;cz<=gz+1;cz++)for(let cx=gx-1;cx<=gx+1;cx++){
-        if(cx<0||cx>95||cz<0||cz>95)continue;
-        for(const sh of _shikiNearGrid[cz*96+cx])
-          if(!sh.gone&&sh.hp>0&&
-             dist2d(sh.x,sh.z,dr.x,dr.z)<1.8)return true;
-      }
-    }else for(const sh of _shikiList)
-      if(!sh.gone&&sh.hp>0&&
-         dist2d(sh.x,sh.z,dr.x,dr.z)<1.8)return true;
-  }
-  /* and so does a visible shadow clone (the turrets of
-     the ranger do not) */
-  if(typeof retinue!=="undefined"&&weapon.kind==="ninja")
-    for(const u of retinue.slots)
-      if(u.life>0&&u.body.visible&&
-         dist2d(u.body.position.x,u.body.position.z,dr.x,dr.z)<1.8)
-        return true;
-  return false;
+  if(roll<heal){spawnSupplyDrop(x,z,'heal');return;}
+  const key=BOONS[Math.min(BOONS.length-1,
+    Math.floor((roll-heal)/((1-heal)/BOONS.length)))].key;
+  takeSupply(key);
+  challenge.dropsPicked++;
+  sndChime();
+  spawnHitBurst(x,0.7,z,14);
 }
 function supplyWanted(type){
   return type!=='heal'||challenge.life<challenge.lifeMax;
@@ -4968,6 +4943,7 @@ function updateHealDrops(dt){
   for(var i=challenge.drops.length-1;i>=0;i--){
     var dr=challenge.drops[i];
     dr.t+=dt;dr.life-=dt;
+    dr.obj.visible=dr.life>5||Math.floor(dr.t*6)%2===0;
     dr.obj.position.y=groundHeightAt(dr.x,dr.z)+0.12+Math.sin(dr.t*2.6)*0.09;
     dr.obj.rotation.y=dr.t*1.8;
     var rs=1+Math.sin(dr.t*3.4)*0.16;
@@ -4975,9 +4951,8 @@ function updateHealDrops(dt){
     var gone=dr.life<=0;
     if(!gone&&game.mode==="playing"&&
        supplyWanted(dr.type||"heal")&&
-       ((!player.hiddenMode&&
-         dist2d(player.x,player.z,dr.x,dr.z)<1.8)||
-        ((dr.type||"heal")!=="heal"&&allyOnDrop(dr)))){
+       (!player.hiddenMode&&
+         dist2d(player.x,player.z,dr.x,dr.z)<1.8)){
       takeSupply(dr.type||"heal");
       challenge.dropsPicked++;
       sndChime();
@@ -6672,12 +6647,6 @@ function updateChallenge(dt){
       }
     }else{
       speed=(kd.chaseSpeed||3.2)*0.4;
-      /* hidden unseen: even a target chosen toward a clue
-         before you hid is re-rolled inside her territory */
-      if(player.hiddenMode&&player.hiddenEffective&&g.wanderToward){
-        pickChallengeWanderTarget(g);
-        tx=g.tx;tz=g.tz;
-      }
       if(g.patrolPauseT>0){
         g.patrolPauseT-=stepDt;speed=0;
         g.ry+=Math.sin(game.elapsed*0.7+g.index*2.3)*stepDt*0.4;
@@ -17731,6 +17700,20 @@ function drawMinimap(time){}
    redrawn when the place or the view window changes;
    barriers and the boss move, so they draw every frame. */
 var minimapCache={w:null,cx:0,cz:0,r:0,canvas:null};
+var minimapZoom=false;
+(function(){
+  var cv=document.getElementById("minimap");
+  if(!cv)return;
+  cv.addEventListener("pointerdown",function(e){
+    e.preventDefault();e.stopPropagation();
+    minimapZoom=!minimapZoom;
+    cv.classList.toggle("zoom",minimapZoom);
+    document.body.classList.toggle("minimapZoom",minimapZoom);
+    cv.width=cv.height=minimapZoom?336:168;
+    minimapCache={w:null,cx:0,cz:0,r:0,canvas:null};
+    if(typeof drawMinimap==="function")drawMinimap();
+  });
+})();
 /* the HUD is not left to whichever transition last touched
    it: while a run is on screen (playing, countdown, pause,
    caught) this re-asserts the map, tally, life, level and
@@ -17792,10 +17775,12 @@ function drawMinimapInner(cv){
   var ctx=cv.getContext("2d");
   var S=cv.width;
   var bound=(W.town?362:Math.max(30,(W.worldR||76)-2));
-  var viewR=W.mapRuntime?Math.min(48,mapHalf()):48;
-  var cx=bound<=88?0:clamp(Math.round(player.x/16)*16,
+  /* tap toggles between the close view and the whole map */
+  var viewR=minimapZoom?(W.mapRuntime?mapHalf():bound)
+    :(W.mapRuntime?Math.min(48,mapHalf()):48);
+  var cx=minimapZoom||bound<=88?0:clamp(Math.round(player.x/16)*16,
     -bound+viewR,bound-viewR);
-  var cz=bound<=88?0:clamp(Math.round(player.z/16)*16,
+  var cz=minimapZoom||bound<=88?0:clamp(Math.round(player.z/16)*16,
     -bound+viewR,bound-viewR);
   var scale=(S/2-6)/viewR;
   function mx(x){return S/2+(x-cx)*scale;}
@@ -17807,7 +17792,7 @@ function drawMinimapInner(cv){
     cv.style.borderColor=areaKey>=0?AREA_CSS[areaKey]:"";
   if(minimapCache.w!==W||minimapCache.cx!==cx||
      minimapCache.cz!==cz||minimapCache.r!==viewR||
-     minimapCache.area!==areaKey||
+     minimapCache.area!==areaKey||minimapCache.s!==S||
      !minimapCache.canvas){
     var off=document.createElement("canvas");
     off.width=S;off.height=S;
@@ -17873,7 +17858,7 @@ function drawMinimapInner(cv){
     if(W.mapRuntime)c.rect(mx(-mapHalf()),mz(-mapHalf()),mapHalf()*2*scale,mapHalf()*2*scale);
     else c.arc(mx(0),mz(0),WORLD_R*scale,0,Math.PI*2);
     c.stroke();
-    minimapCache={w:W,cx:cx,cz:cz,r:viewR,area:areaKey,canvas:off};
+    minimapCache={w:W,cx:cx,cz:cz,r:viewR,area:areaKey,s:S,canvas:off};
   }
   ctx.fillStyle="#0a1018";
   ctx.fillRect(0,0,S,S);
@@ -17881,6 +17866,8 @@ function drawMinimapInner(cv){
   /* supplies */
   if(typeof challenge!=="undefined"&&challenge.active&&challenge.drops){
     challenge.drops.forEach(function(dr){
+      if(dr.life!=null&&dr.life<=5&&
+         Math.floor(((typeof game!=="undefined"&&game.elapsed)||0)*6)%2)return;
       ctx.fillStyle=dr.type==='heal'?'#8ce6a0':'#'+SUPPLY_STYLE[dr.type].ring.toString(16).padStart(6,'0');
       var x=mx(dr.x),y=mz(dr.z);
       if(x<0||y<0||x>S||y>S)return;
@@ -17907,7 +17894,7 @@ function drawMinimapInner(cv){
   if(typeof challenge!=="undefined"&&challenge.active&&challenge.ghosts){
     challenge.ghosts.forEach(function(g){
       if(g.dead||g.isBoss)return;
-      if(g.distNow!=null&&g.distNow>96)return;
+      if(!minimapZoom&&g.distNow!=null&&g.distNow>96)return;
       var x=mx(g.x),y=mz(g.z);
       if(x<6||y<6||x>S-6||y>S-6)return;
       var rk=Math.min(4,powerRank(g));
