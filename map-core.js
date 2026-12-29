@@ -20,12 +20,27 @@ const ToukokuMaps=(()=>{
     const d=definition(id);
     if(!d||!builders.has(id))return null;
     const result=builders.get(id)(d);
-    if(!result||!(result.surface instanceof Surface)||result.surface.half*2!==d.size||
-      typeof result.dress!=='function'||!Array.isArray(result.enemies)||!result.enemies.length||
-      ![result.player,result.boss,...result.enemies,...(result.returns||[])].every(p=>p&&
-        Number.isFinite(p.x)&&Number.isFinite(p.z)&&result.surface.contains(p.x,p.z,1)))
+    // Optional overlapping floors: layers:[{id,surface,groundTexture}],
+    // links:[{a:{layer,x,z},b:{layer,x,z}}]. A plain surface is the
+    // 'ground' layer, so older builders keep working unchanged.
+    const layers=result&&result.layers?result.layers:
+      (result&&result.surface?[{id:'ground',surface:result.surface}]:[]);
+    if(!result||!layers.length||layers.some(l=>!l.id||!(l.surface instanceof Surface)||l.surface.half*2!==d.size)||
+      new Set(layers.map(l=>l.id)).size!==layers.length||
+      typeof result.dress!=='function'||!Array.isArray(result.enemies)||!result.enemies.length)
       throw new Error('Invalid map definition: '+id);
-    return {...result,definition:d};
+    const surface=(layers.find(l=>l.id==='ground')||layers[0]).surface;
+    const layerOf=p=>layers.find(l=>l.id===(p.layer||'ground'))||layers[0];
+    if(![result.player,result.boss,...result.enemies,...(result.returns||[])].every(p=>p&&
+        Number.isFinite(p.x)&&Number.isFinite(p.z)&&layerOf(p).surface.contains(p.x,p.z,1)))
+      throw new Error('Invalid map definition: '+id);
+    let network=null;
+    if(layers.length>1||(result.links&&result.links.length)){
+      network=new FloorNetwork(d.size,2);
+      for(const l of layers)network.addLayer(l.id,l.surface,l.blocked);
+      for(const link of result.links||[])network.connect(link.a,link.b);
+    }
+    return {...result,surface,layers,links:result.links||[],network,definition:d};
   }
 
   // Coordinates used by the design document are measured from the north-west.
@@ -224,6 +239,34 @@ const ToukokuMaps=(()=>{
     }
   }
 
-  return Object.freeze({catalog,definition,forChapter,register,create,local,Surface,FloorNetwork,
+  // Small shared helpers for chapter builders. Coordinates here are
+  // design coordinates (north-west origin) unless noted.
+  const util=Object.freeze({
+    clamp,
+    smooth:(v,a,b)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t);},
+    segDist(x,z,x1,z1,x2,z2){
+      const dx=x2-x1,dz=z2-z1,len2=dx*dx+dz*dz||1;
+      const t=clamp(((x-x1)*dx+(z-z1)*dz)/len2,0,1);
+      return Math.hypot(x-(x1+dx*t),z-(z1+dz*t));
+    },
+    pathDist(x,z,points){
+      let best=Infinity;
+      for(let i=0;i<points.length-1;i++)
+        best=Math.min(best,util.segDist(x,z,points[i][0],points[i][1],points[i+1][0],points[i+1][1]));
+      return best;
+    },
+    // Carve a channel of half-width w along a polyline: full depth
+    // inside, smooth bank between w and w+bank.
+    channel(x,z,points,w,bank=2){
+      const dist=util.pathDist(x,z,points);
+      return 1-util.smooth(dist,w,w+bank);
+    },
+    rect(x,z,cx,cz,w,d,soft=0){
+      const dx=Math.abs(x-cx)-w/2,dz=Math.abs(z-cz)-d/2;
+      if(soft<=0)return dx<=0&&dz<=0?1:0;
+      return 1-util.smooth(Math.max(dx,dz),0,soft);
+    }
+  });
+  return Object.freeze({catalog,definition,forChapter,register,create,local,Surface,FloorNetwork,util,
     has:id=>builders.has(id)});
 })();

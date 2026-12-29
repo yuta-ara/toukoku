@@ -1883,21 +1883,21 @@ function outsideMap(x,z,pad=0){
 }
 function clampBoundX(v){return clamp(v,-mapHalf(),mapHalf());}
 function clampBoundZ(v){return clamp(v,-mapHalf(),mapHalf());}
-function terrainStep(x,z,nx,nz,r=0){
-  return !W?.mapRuntime||W.mapRuntime.surface.canWalk(x,z,nx,nz,r);
+function terrainStep(x,z,nx,nz,r=0,layer){
+  return !W?.mapRuntime||layerSurface(layer).canWalk(x,z,nx,nz,r);
 }
-function terrainWalkable(x,z,r=0){
-  const f=W?.mapRuntime?.surface;
+function terrainWalkable(x,z,r=0,layer){
+  const f=layerSurface(layer);
   if(!f)return true;
   if(!f.contains(x,z,r))return false;
   const d=Math.max(.35,r);
   return f.canWalk(x,z,x+d,z)&&f.canWalk(x,z,x-d,z)&&
     f.canWalk(x,z,x,z+d)&&f.canWalk(x,z,x,z-d);
 }
-function activeCollider(c,x,z,forGhost){
+function activeCollider(c,x,z,forGhost,layer){
   if(!W?.mapRuntime)return forGhost?c.ghostBlock:!c.low;
   if(c.occlude)return false;
-  const floor=groundHeightAt(x,z);
+  const floor=groundHeightAt(x,z,layer);
   if(c.bottomY>floor+1.9||c.topY<=floor+.4)return false;
   return forGhost?c.ghostBlock:!c.low;
 }
@@ -16733,14 +16733,14 @@ function colliderDist(x,z,c){
   var ax=ox>0?ox:0,az=oz>0?oz:0;
   return Math.sqrt(ax*ax+az*az);
 }
-function pointBlocked(x,z,r,forGhost){
+function pointBlocked(x,z,r,forGhost,layer){
   perfCounters.pointBlocked++;
-  if(W.mapRuntime?!terrainWalkable(x,z,r):x*x+z*z>(WORLD_R+2.4-r)*(WORLD_R+2.4-r))
+  if(W.mapRuntime?!terrainWalkable(x,z,r,layer):x*x+z*z>(WORLD_R+2.4-r)*(WORLD_R+2.4-r))
     return true;
   var cand=colCandidates(x-r,z-r,x+r,z+r);
   for(var i=0;i<cand.length;i++){
     var c=cand[i];
-    if(!activeCollider(c,x,z,forGhost))continue;
+    if(!activeCollider(c,x,z,forGhost,layer))continue;
     if(colliderDist(x,z,c)<r)return true;
   }
   return false;
@@ -16768,10 +16768,10 @@ function resolveCollisions(ent,r,forGhost){
     var moved=false;
     for(var i=0;i<cand.length;i++){
       var c=cand[i];
-      if(!activeCollider(c,ent.x,ent.z,forGhost))continue;
+      if(!activeCollider(c,ent.x,ent.z,forGhost,ent.layer))continue;
       var ox=ent.x,oz=ent.z;
       pushOut(ent,r,c);
-      if(!terrainStep(ox,oz,ent.x,ent.z,r)){ent.x=ox;ent.z=oz;}
+      if(!terrainStep(ox,oz,ent.x,ent.z,r,ent.layer)){ent.x=ox;ent.z=oz;}
       if(ent.x!==ox||ent.z!==oz)moved=true;
     }
     if(!forGhost){
@@ -18064,8 +18064,23 @@ function lambertize(root){
    terraces, island stairs, volcanic rock, forest hollows,
    rubble mounds. Player, ghosts, drops and props all ride
    the same surface; uphill is slower, downhill faster. */
-function groundHeightAt(x,z){return W?.mapRuntime?.surface.heightAt(x,z)??0;}
-function slopeMul(x,z,dx,dz){return W?.mapRuntime?.surface.slopeMultiplier(x,z,dx,dz)??1;}
+function layerSurface(layer){
+  const rt=W?.mapRuntime;if(!rt)return null;
+  if(layer&&rt.layers){const l=rt.layers.find(v=>v.id===layer);if(l)return l.surface;}
+  return rt.surface;
+}
+function groundHeightAt(x,z,layer){return layerSurface(layer)?.heightAt(x,z)??0;}
+function slopeMul(x,z,dx,dz,layer){return layerSurface(layer)?.slopeMultiplier(x,z,dx,dz)??1;}
+function adoptLinkLayer(ent){
+  const rt=W?.mapRuntime;
+  if(!rt||!rt.links||!rt.links.length)return;
+  for(const link of rt.links)for(const end of [link.a,link.b]){
+    if(Math.hypot(ent.x-end.x,ent.z-end.z)<1.2&&
+       Math.abs(groundHeightAt(ent.x,ent.z,end.layer)-groundHeightAt(ent.x,ent.z,ent.layer))<.6){
+      ent.layer=end.layer;return;
+    }
+  }
+}
 /* displace the ground sheet and lift everything standing on
    it, so walls, props, trees and lights sit on the terrain
    instead of sinking through it */
@@ -18548,6 +18563,16 @@ async function buildIndependentMap(runtime,areaIndex){
     const ground=new THREE.Mesh(tile.geometry,groundMat);
     ground.position.set(tile.x,0,tile.z);
     ground.receiveShadow=true;ground.userData.noMerge=true;W.group.add(ground);
+  }
+  for(const layer of runtime.layers||[]){
+    if(layer.surface===runtime.surface)continue;
+    const mat=pbrMat(resolve(layer.groundTexture||runtime.groundTexture||"concrete_wall_008"),
+      0xaeb8b3,.95,0,runtime.definition.size/6,runtime.definition.size/6);
+    for(const tile of layer.surface.tiles(THREE)){
+      const mesh=new THREE.Mesh(tile.geometry,mat);
+      mesh.position.set(tile.x,0,tile.z);
+      mesh.receiveShadow=true;mesh.userData.noMerge=true;W.group.add(mesh);
+    }
   }
   const cityMaterials=new Map();
   const material=(name,color,rx=1,ry=1)=>{
@@ -20775,9 +20800,9 @@ function entryPoint(i){
 }
 function atEntry(i){
  const p=entryPoint(i),dest=challenge.boss||{x:0,z:0};
- player.x=p.x;player.z=p.z;player.velX=player.velZ=0;player.pitch=settings.levelLook?0:.025;
+ player.x=p.x;player.z=p.z;player.layer=p.layer||'ground';player.velX=player.velZ=0;player.pitch=settings.levelLook?0:.025;
  player.groundH=groundHeightAt(p.x,p.z);player.yaw=Math.atan2(p.x-dest.x,p.z-dest.z);game.camYawSm=null;
- for(let sh of _shikiList||[]){setShikiTarget(sh,null);sh.x=p.x;sh.z=p.z}
+ for(let sh of _shikiList||[]){setShikiTarget(sh,null);sh.x=p.x;sh.z=p.z;sh.layer=player.layer}
 }
 function independentMapId(i){
   const id=i===ARENA_INDEX?'shurakai':ToukokuMaps.forChapter(hunt.chapter).id;
@@ -20794,7 +20819,7 @@ function placeIndependentRoster(){
   const boss=challenge.boss;
   const occupied=[];
   function assign(g,p){
-    Object.assign(g,{x:p.x,z:p.z,homeX:p.x,homeZ:p.z,tx:p.x,tz:p.z,lastX:p.x,lastZ:p.z,
+    Object.assign(g,{x:p.x,z:p.z,layer:p.layer||'ground',homeX:p.x,homeZ:p.z,tx:p.x,tz:p.z,lastX:p.x,lastZ:p.z,
       stuckX:p.x,stuckZ:p.z,path:null,pathI:0,pathDone:false,repathT:0,
       atGate:false,_losAt:null,_mapId:id,speedNow:0,district:rt.definition.name});
     if(g.isBoss){g.bossHomeX=p.x;g.bossHomeZ=p.z;}
