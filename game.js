@@ -5196,7 +5196,11 @@ function updateCampPressure(dt){
   if((player.speedNow||0)>2.2)
     challenge.campHeat=Math.max(0,challenge.campHeat-dt*0.12);
   challenge.campCallT-=dt;
+  /* a quiet player draws nobody: the camp call only
+     answers a camp that has been loud in the last
+     few seconds, never mere stillness */
   if(challenge.campHeat>=1&&challenge.campCallT<=0&&
+     game.elapsed-(challenge.lastLoudAt||-99)<8&&
      !player.hiddenEffective&&!playerProtected()){
     challenge.campCallT=rand(6,9);
     challenge.campCalls=(challenge.campCalls||0)+1;
@@ -5257,6 +5261,7 @@ function forgetNoise(g){
    No live tracking, and never the whole map at once. */
 function challengeNoise(x,z,radius,power){
   challenge.noiseEvents++;
+  challenge.lastLoudAt=game.elapsed;
   if(!(W&&W.town))radius*=0.78;
   var cands=[];
   challenge.ghosts.forEach(function(g){
