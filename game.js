@@ -4148,10 +4148,12 @@ function pickChallengeWanderTarget(g){
       g.path=null;g.pathDone=false;
       g.repathT=Math.min(g.repathT||0,0.4);
       return true;}}
-  /* 30% of every random walk heads to the player's side:
+  /* 10% of every random walk heads to the player's side:
      no clue needed, the field itself drifts toward you,
-     and hiding does not break the drift. */
-  var toward=Math.random()<0.3;
+     and hiding does not break the drift. At 30% the arena's
+     300 bodies arrived as one wave; 10% keeps the pressure
+     without the flood. */
+  var toward=Math.random()<0.1;
   challenge.wanderPicks=(challenge.wanderPicks||0)+1;
   challenge.wanderChoices++;
   if(toward)challenge.wanderTowardChoices++;
@@ -5999,6 +6001,11 @@ function resetAfterFall(){
   challenge.life=challenge.lifeMax;
   challenge.invulnT=3;
   atEntry(challenge.areaIndex);
+  /* reviving in the arena is a fresh start at the west
+     edge: clear the same 100m around it, so the wave
+     that killed her is not standing on the spawn */
+  if(challenge.areaIndex===ARENA_INDEX&&W.mapRuntime)
+    placeIndependentRoster();
   player.crouch=false;player.hiddenMode=false;
   player.hiddenEffective=false;player.hideZoneRef=null;
   player.lookBack=false;player.hurtBoostT=0;
@@ -20945,6 +20952,11 @@ function placeIndependentRoster(){
   const playerPoint=W.playerSpawns[0];
   const prev={x:player.x,z:player.z};Object.assign(player,playerPoint);
   challengeReachableCells();
+  /* the arena opens empty around the hero: she starts at
+     the west edge and no enemy, boss included, stands
+     within 100m of that start. Story chapters keep the
+     old 20m clearance. */
+  const clearR=id==='shurakai'?100:20;
   const eligible=(x,z,r,min)=>!pointBlocked(x,z,r,true)&&isReachableGround(x,z)&&
     dist2d(x,z,player.x,player.z)>=min;
   const boss=challenge.boss;
@@ -20956,8 +20968,9 @@ function placeIndependentRoster(){
     if(g.isBoss){g.bossHomeX=p.x;g.bossHomeZ=p.z;}
     occupied.push(p);
   }
-  if(boss&&(boss._mapId!==id||pointBlocked(boss.x,boss.z,1.2,true))){
-    const p=eligible(rt.boss.x,rt.boss.z,1.2,20)?rt.boss:
+  if(boss&&(boss._mapId!==id||pointBlocked(boss.x,boss.z,1.2,true)||
+     dist2d(boss.x,boss.z,player.x,player.z)<clearR)){
+    const p=eligible(rt.boss.x,rt.boss.z,1.2,clearR)?rt.boss:
       nearestReachableGround(rt.boss.x,rt.boss.z);
     if(!p)throw Error('主の出現位置が不正です: '+id);
     assign(boss,p);
@@ -20965,19 +20978,23 @@ function placeIndependentRoster(){
   const pool=[];
   for(let z=0;z<NAV_NZ;z+=2)for(let x=0;x<NAV_NX;x+=2){
     const p=navCellXY(z*NAV_NX+x);
-    if(eligible(p.x,p.z,.9,20))pool.push(p);
+    if(eligible(p.x,p.z,.9,clearR))pool.push(p);
   }
   if(!pool.length)throw Error('敵の出現位置が不正です: '+id);
   for(const g of challenge.ghosts){
     if(g===boss)continue;
-    if(g._mapId===id&&!pointBlocked(g.x,g.z,.55,true)&&isReachableGround(g.x,g.z)){
+    /* a body already on this map keeps its ground, unless
+       it stands inside the cleared radius around the
+       start: re-entering the arena never opens surrounded */
+    if(g._mapId===id&&!pointBlocked(g.x,g.z,.55,true)&&isReachableGround(g.x,g.z)&&
+       dist2d(g.x,g.z,player.x,player.z)>=clearR){
       occupied.push(g);continue;
     }
     let best=null,bestScore=-Infinity;
     for(let t=0;t<64;t++){
       const a=rt.enemies[(g.index+t)%rt.enemies.length];
       const p=t<24&&a?{x:a.x+rand(-13,13),z:a.z+rand(-13,13)}:pool[(Math.random()*pool.length)|0];
-      if(!eligible(p.x,p.z,.9,20))continue;
+      if(!eligible(p.x,p.z,.9,clearR))continue;
       let gap=30;
       for(const v of occupied)gap=Math.min(gap,dist2d(p.x,p.z,v.x,v.z));
       if(gap>bestScore){bestScore=gap;best=p;}

@@ -45,7 +45,11 @@ ToukokuMaps.register('shurakai',d=>{
     env:{weather:'clear',fog:[0x3e5260,45,115],bg:0x1f2f3e,
       hemiSky:0xb4d8de,hemiGround:0x5a5950,hemiInt:2.1,
       moon:0xdce8f4,moonInt:2.2,floor:'concrete',toward:.5,kinds:{}},
-    player:p(125,199),boss:p(125,125),
+    // The hero starts at the west edge, centre height, and
+    // the roster placement keeps every enemy at least 100m
+    // from this point, so the arena never opens surrounded.
+    // The boss at the centre is 109m away.
+    player:p(16,125),boss:p(125,125),
     enemies:[[50,76],[107,43],[199,60],[214,151],[182,211],[72,193],
       [43,139],[151,84]].map(a=>p(...a)),
     returns:[[125,45],[212,125],[125,215],[38,125]].map(a=>({...p(...a),r:10})),
@@ -188,11 +192,13 @@ ToukokuMaps.register('shurakai',d=>{
       box(12,.25,12,191,192,roadMat,{y:-2.9,collide:false});
       box(4,1.6,2,191,192,standing,{ry:.2});
 
-      // South start garden: gravel, gate pillars at both ends.
-      {const q=p(125,199);api.plane(64,32,q.x,q.z,gravel,{y:.03});}
-      for(const x of [93,157]){
-        box(2,4.6,2,x,199,torii,{});
-        box(3,.7,2.8,x,199,torii,{y:4.9,collide:false});
+      // West start garden: gravel, gate pillars at both
+      // ends, matching the hero's west-edge start. The old
+      // south departure garden moved here with the start.
+      {const q=p(16,125);api.plane(24,64,q.x,q.z,gravel,{y:.03});}
+      for(const z of [93,157]){
+        box(2,4.6,2,16,z,torii,{});
+        box(2.8,.7,3,16,z,torii,{y:4.9,collide:false});
       }
       // Standing stones marking the circle's cardinal entries.
       for(const [x,z] of [[80,112],[170,112],[80,138],[170,138]])
