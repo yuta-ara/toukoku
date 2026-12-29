@@ -5313,7 +5313,7 @@ var ATTACK_DEF={
   normal:{type:"fan",range:2.7,angle:100,windup:0.45,
     cd:1.7,dmg:1.0,trig:2.9},
   swift:{type:"charge",range:9,angle:0,windup:0.42,
-    cd:2.3,dmg:0.9,trig:9.5,trigMin:2.6,dashSpeed:11,
+    cd:4.0,dmg:0.9,trig:9.5,trigMin:2.6,dashSpeed:11,
     dashTime:0.55,hitR:1.15},
   brute:{type:"fan",range:3.4,angle:75,windup:0.8,
     cd:2.7,dmg:1.45,trig:3.6},
@@ -5615,13 +5615,11 @@ function updateGhostAttack(g,stepDt,d,sees){
       hurtGhostAttackTarget(g,def);
     }
     if(g.atkT<=0||g.staggerT>0||!tp2){
-      /* a boss charge that misses leaves her exposed,
-         and does not come again for about four seconds */
+      /* a boss charge that misses leaves her exposed */
       if(g.atkT<=0&&g.isBoss&&!g.atkHitDone&&!g.atkTargetSh)
         expose(g,1.45);
       g.atkPhase=0;g.atkTargetSh=null;
-      g.atkCdT=g.isBoss?4*rand(0.9,1.15):
-        def.cd*rand(0.9,1.15);
+      g.atkCdT=def.cd*(g.isBoss?(bossEnraged(g)?.49:.64):1)*rand(0.9,1.15);
     }
     return;
   }
