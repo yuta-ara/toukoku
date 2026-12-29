@@ -36,17 +36,40 @@ const HuntRules=(()=>{
  ].map(([family,name,stage,hp,atk,speed,art,skill,pattern,unlock],id)=>{
    return {id,family,name,stage,hp,atk,speed,art,skill,pattern,unlock}
  });
+ // God family: arena-only, five ranks mirroring the still
+ // family's stage/unlock progression. Base stats run about
+ // GOD_SCALE times the strongest ordinary family (still:
+ // avg HP121 atk59); tune the whole family with GOD_SCALE.
+ const GOD_SCALE=2.5;
+ const godRows=[
+  // name, stage, hp, atk, speed, art, skill, pattern, unlock, xp
+  // xp is explicit: extrapolating the deviation formula to
+  // god stats would give 30-421 (ordinary max is 5.17).
+  ['神使',1,300,180,3.9,'bind','神縛','single',7,8],
+  ['荒神',3,340,200,4.0,'wave','神威','fan',3,10],
+  ['禍津神',6,400,230,4.1,'spikes','禍津','ring',6,13],
+  ['大御神',8,470,260,4.2,'meteor','天罰','row',8,17],
+  ['始源神',10,550,300,4.3,'meteor','原初の光','giant',10,22]
+ ];
+ for(const [name,stage,hp,atk,speed,art,skill,pattern,unlock,xp] of godRows)
+   enemies.push({id:enemies.length,family:'god',name,stage,
+     hp:Math.round(hp*GOD_SCALE/2.5),atk:Math.round(atk*GOD_SCALE/2.5),
+     speed,art,skill,pattern,unlock,arenaOnly:true,givenXp:xp});
  // Fixed population, not just the monsters currently unlocked or alive.
+ // Gods are excluded from the population statistics so the
+ // original thirty keep their exact deviation/xp values; a
+ // god's own deviation is extrapolated from the same mean/sigma.
  const weights={hp:.4,atk:.4,speed:.2};
+ const population=enemies.filter(e=>!e.arenaOnly);
  for(const e of enemies)e.deviation={};
  for(const field of Object.keys(weights)){
-   const mean=enemies.reduce((sum,e)=>sum+e[field],0)/enemies.length;
-   const sigma=Math.sqrt(enemies.reduce((sum,e)=>sum+(e[field]-mean)**2,0)/enemies.length);
+   const mean=population.reduce((sum,e)=>sum+e[field],0)/population.length;
+   const sigma=Math.sqrt(population.reduce((sum,e)=>sum+(e[field]-mean)**2,0)/population.length);
    for(const e of enemies)e.deviation[field]=50+(sigma?10*(e[field]-mean)/sigma:0);
  }
  const score=e=>Object.keys(weights).reduce((s,k)=>s+weights[k]*e.deviation[k],0);
  const baseline=score(enemies.find(e=>e.name==='白装束'));
- for(const e of enemies)e.xp=2**((score(e)-baseline)/10);
+ for(const e of enemies)e.xp=e.givenXp??2**((score(e)-baseline)/10);
  function xpWeight(profile,stage,arena=false,reinforcement=false){
    const enabled=profile.skill&&(arena||profile.unlock<=stage)&&!reinforcement&&!(arena&&profile.art==='call');
    return profile.xp*(enabled?1.25:1);
@@ -153,8 +176,25 @@ const HuntRules=(()=>{
  });
  function arenaFactor(rank=0){return arenaFactors[Math.min(arenaMax,Math.max(0,Math.floor(rank)))]}
  function trainingProfile(index,rank=0){
-   const pool=enemies.filter(e=>e.stage<=1+rank);
-   return pool[(index||0)%pool.length];
+   // Only the top two stage bands for the rank: as the arena
+   // rank rises, low species drop out instead of diluting the
+   // pool. rank0: stage1, rank1: stage1-2, rank5: stage5-6,
+   // rank9 and beyond: stage9-10. Gods follow the same rule.
+   const top=Math.min(10,1+Math.max(0,rank||0));
+   const pool=enemies.filter(e=>e.stage<=top&&e.stage>=top-1);
+   // Random draw from the band, not a fixed rotation: the top
+   // band appears twice as often as the band below it, and gods
+   // at half weight so a god is an event, not the wallpaper.
+   // Rank itself is unbounded; from rank9 the band stays at
+   // stage9-10 and only the level keeps rising.
+   let total=0;
+   const weights=pool.map(e=>{
+     const w=(e.stage===top?2:1)*(e.arenaOnly?.5:1);
+     total+=w;return w;
+   });
+   let roll=Math.random()*total;
+   for(let i=0;i<pool.length;i++){roll-=weights[i];if(roll<0)return pool[i]}
+   return pool[pool.length-1];
  }
  function arenaLevel(_stage,rank){return 12*arenaFactor(rank)}
  function enemyLevel(n,rank,arena){
@@ -237,6 +277,6 @@ const HuntRules=(()=>{
    const close=e=>(e.x-player.x)**2+(e.z-player.z)**2<=100;
    return close(g)&&!ghosts.some(e=>e!==g&&!e.dead&&close(e));
  }
- return {duel,arenaMax,awardXp,xpCost,trainingProfile,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,resolve,road,pressure,enemyLevel,yieldXp,target,bossFactor,predict,reward,curve,levelAt,damage}
+ return {duel,arenaMax,awardXp,xpCost,trainingProfile,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,resolve,road,pressure,enemyLevel,yieldXp,target,bossFactor,predict,reward,curve,levelAt,damage,GOD_SCALE}
 })();
 if(typeof module!=='undefined')module.exports=HuntRules;

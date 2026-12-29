@@ -1961,6 +1961,20 @@ var CHALLENGE_KINDS={
     stagger:0.22,catchR:1.65,stepPitch:0.68,stepVol:1.35,stepRate:1.3,
     dress:[0.28,0.34,0.3],hair:[0.22,0.28,0.24],skin:[0.96,1.0,0.96],
     accent:0xaeb8bf,dressVal:0.42,rim:0xaec8b4,strong:true},
+  /* god: arena only. Taller than still, upright and still,
+     white-gold dress, a halo ring over the head and two
+     slab wings behind the shoulders; read at a glance as
+     not-a-ghost. Base stats come from the profile rows. */
+  god:{id:"god",name:"神使",mark:"✦",hpMul:7.5,atkMul:15,xpBase:20,knock:2,
+    speed:1.22,wanderSpeed:1.0,chaseSpeed:3.9,sight:30,
+    scaleX:0.85,scaleY:1.9,arm:0.8,armLen:1.35,head:0.9,lean:-0.04,
+    neck:0.5,reach:0.3,shoulderW:1.15,dressW:0.9,
+    hairLen:1.4,hairW:1.1,frontHair:0.6,hairClump:0.8,hem:1.1,
+    swing:0.25,sway:0.15,bob:0.2,kit:{halo:1,wings:1},
+    armSpread:0.35,mouth:0.6,mouthW:0.7,
+    stagger:0.3,catchR:1.6,stepPitch:0.7,stepVol:1.3,stepRate:1.1,
+    dress:[2.2,2.0,1.55],hair:[1.5,1.25,0.55],skin:[1.45,1.38,1.2],
+    accent:0xffd76a,dressVal:1.6,rim:0xffe9a8,strong:true},
   /* the red boss: over three times an ordinary ghost in
      every dimension (inside the asked 2-4x), so she fills
      the frame and towers over the street; a smaller head
@@ -1984,7 +1998,7 @@ function kindOf(g){return (g&&g.kindDef)||CHALLENGE_KINDS.normal;}
 /* the seven names, in the order they are tallied under
    the map: 白装束 焚児 混漢 肉壁 忌蟲 嫻死, and the boss */
 var KIND_ORDER=["normal","swift","brute","tough",
-  "screamer","still","areaBoss"];
+  "screamer","still","god","areaBoss"];
 /* one colour per area, fixed: the ghosts themselves wear
    it from the first frame, and the map frame, boundary
    posts, entry gate and ground strip wear the same, so
@@ -2001,8 +2015,10 @@ var AREA_CSS=["#2f7fff","#22e05a","#ffd21f","#ff7d1f",
      3 軍艦島 忌蟲           4 恐山 混漢
      5 青木ヶ原樹海 嫻死     6 チェルノブイリ 肉壁
      7 乱戦場 全種類 */
+/* god is appended last: story areas index 0-5 only, so it
+   enters just the arena boss rotation (rank % length). */
 var AREA_KIND=["normal","swift","screamer","brute",
-  "still","tough"];
+  "still","tough","god"];
 var ARENA_INDEX=6;
 function areaColorHex(idx){
   return (idx!=null&&idx>=0&&idx<AREA_COLORS.length)?
@@ -2803,7 +2819,8 @@ function challengePartsOf(obj){
     kit:{},wormSegs:[],bridgeLegs:[],hairPivots:[]};
   ["kitSpikes","kitCurtain","kitCap","kitArmor","kitHump",
    "kitWorm","kitBridge","kitTwist","kitArch","kitDuo",
-   "kitSash","kitPauldronL","kitPauldronR"].forEach(function(n){
+   "kitSash","kitPauldronL","kitPauldronR","kitHalo",
+   "kitWings"].forEach(function(n){
     parts.kit[n]=obj.getObjectByName(n);});
   obj.traverse(function(o){
     if(o.userData&&o.userData.wormSeg!=null)
@@ -2974,6 +2991,22 @@ function buildKindKit(root,head,armL,armR,mats){
   var panel=mesh(G.plate,accent,"",sashKit,0,0.78,0.34);
   panel.scale.set(1.5,1.35,0.7);panel.rotation.x=0.14;
   panel.visible=true;
+  /* god: a halo ring floating over the head and two slab
+     wings fanned behind the shoulders, both in the accent
+     (gold) material so the silhouette reads divine. */
+  var halo=mesh(G.hug,accent,"kitHalo",head,0,0.62,-0.04);
+  halo.scale.set(0.55,0.55,0.55);halo.rotation.x=Math.PI/2.25;
+  kit.kitHalo=halo;
+  var wings=group("kitWings",root);kit.kitWings=wings;
+  [-1,1].forEach(function(side){
+    var wing=mesh(G.slab,accent,"",wings,side*0.62,2.05,-0.34);
+    wing.scale.set(1.5,1.35,0.55);
+    wing.rotation.z=side*0.72;wing.rotation.y=-side*0.3;
+    wing.visible=true;
+    var wing2=mesh(G.slab,accent,"",wings,side*0.5,1.55,-0.38);
+    wing2.scale.set(1.15,1.0,0.5);
+    wing2.rotation.z=side*1.05;wing2.rotation.y=-side*0.3;
+    wing2.visible=true;});
   return kit;
 }
 /* dress one pooled or main body as a kind: every scale,
@@ -2993,6 +3026,7 @@ function applyKindShape(parts,kd){
   show("kitPauldronL",kit.pauldron);
   show("kitPauldronR",kit.pauldron);
   show("kitSash",kit.sash);
+  show("kitHalo",kit.halo);show("kitWings",kit.wings);
   var sw=kd.shoulderW||1;
   if(parts.armL){
     parts.armL.visible=!kd.noArms;
@@ -4588,7 +4622,9 @@ var ATTACK_DEF={
   screamer:{type:"fan",range:6.2,angle:62,windup:0.62,
     cd:3.6,dmg:0.7,trig:6.4},
   still:{type:"beam",range:16,angle:0,windup:0.9,
-    cd:3.5,dmg:1.3,trig:16,trigMin:4.5,width:1.3}
+    cd:3.5,dmg:1.3,trig:16,trigMin:4.5,width:1.3},
+  god:{type:"beam",range:18,angle:0,windup:1.0,
+    cd:3.2,dmg:1.5,trig:18,trigMin:5,width:2.2}
 };
 var _telePool=[],_teleGeo={};
 function teleGeo(type,angle){
@@ -17747,7 +17783,7 @@ const enemyArts={
  meteor:{stage:8,delay:2.1,r:5.2,color:0xff922b,label:'隕石　防御不可・橙の円から出る'}
 };
 function artChoices(g,n){
- const list=g.isBoss?HuntRules.enemies:[g.profile];
+ const list=g.isBoss?HuntRules.enemies.filter(p=>!p.arenaOnly||challenge.areaIndex===6):[g.profile];
  const pool=list.filter(p=>p&&p.stage<=n&&p.unlock<=n&&
    (p.art!=='bind'||game.elapsed>=(hunt.bindReady||0))&&
    (p.art!=='boost'||!g.isBoss)&&
@@ -18184,7 +18220,7 @@ function travel(i){
    hunt.loaded=stageNo();hunt.calls=0;
    const previous=hunt.world;
    hunt.world=hunt.seeds.map((seed,i)=>seed.areaIdx===6&&previous?.[i]?.areaIdx===6?previous[i]:{...seed});
-   const deck=HuntRules.enemies.filter(e=>e.stage<=stageNo());
+   const deck=HuntRules.enemies.filter(e=>!e.arenaOnly&&e.stage<=stageNo());
    const pools=[...Array(7)].map(()=>0);
    const featured=extraRoad()?.kind||AREA_KIND[roadArea()];
    for(let g of hunt.world)if(g.areaIdx===roadArea()||g.areaIdx===6){
