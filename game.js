@@ -2568,6 +2568,8 @@ function applyKindToGhost(g,kindId,keepTier){
 function meleeDamage(base,lv){return base;}
 var selectedHero="samurai";
 function resetWeapon(keepRun){
+  weapon.ofudaPitch=0;
+  $('dot').style.top='';
   weapon.kind=selectedHero==="samurai"?"katana":
     (selectedHero||"katana");
   weapon.cd=0;weapon.swingT=0;
@@ -7866,6 +7868,64 @@ function ensureArrowInstances(){
   });
 }
 var _arrowM4=null,_arrowQ=null,_arrowV=null,_arrowZ=null,_arrowS=null,_arrowP=null;
+// One instanced batch for paper, one line batch for the actual path.
+let paperBatch,paperLines;
+const PAPER_SEGMENTS=7;
+function ensurePaperBatch(){
+  if(paperBatch)return;
+  paperBatch=new THREE.InstancedMesh(new THREE.BoxGeometry(.115,.025,.29),
+    new THREE.MeshBasicMaterial({color:0xe7ceb0}),ARROW_INST_CAP);
+  paperBatch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const geo=new THREE.BufferGeometry(),len=ARROW_INST_CAP*PAPER_SEGMENTS*6;
+  const pos=new THREE.BufferAttribute(new Float32Array(len),3);
+  geo.setAttribute('position',pos.setUsage(THREE.DynamicDrawUsage));
+  const colors=new Float32Array(len);
+  for(let i=0;i<len;i+=6){
+    const a=1-(i/6%PAPER_SEGMENTS)/PAPER_SEGMENTS,b=a-1/PAPER_SEGMENTS;
+    colors.set([a,a*.78,a*.5,b,b*.78,b*.5],i);
+  }
+  geo.setAttribute('color',new THREE.BufferAttribute(colors,3));
+  paperLines=new THREE.LineSegments(geo,new THREE.LineBasicMaterial({
+    vertexColors:true,transparent:true,opacity:.48,depthWrite:false,blending:THREE.AdditiveBlending}));
+  paperBatch.frustumCulled=paperLines.frustumCulled=false;
+  scene.add(paperBatch,paperLines);
+}
+function hidePaper(){
+  if(paperBatch){paperBatch.count=0;paperLines.geometry.setDrawRange(0,0)}
+}
+function drawPaper(p,index,thin){
+  const dx=p.x-player.x,dy=p.y-(player.camH+groundHeightAt(player.x,player.z)),dz=p.z-player.z;
+  const clearance=Math.min(p.flight,Math.sqrt(dx*dx+dy*dy+dz*dz))-3.5;
+  if(clearance<=0){p.pathLength=0;return false}
+  ensurePaperBatch();
+  const size=Math.min(1,clearance/1.5)*thin;
+  _arrowV.set(p.vx,p.vy,p.vz).normalize();
+  _arrowQ.setFromUnitVectors(_arrowZ,_arrowV);
+  _arrowS.set(size,size,size);
+  _arrowM4.compose(_arrowP.set(p.x,p.y,p.z),_arrowQ,_arrowS);
+  paperBatch.setMatrixAt(index,_arrowM4);
+  const path=p.path??=new Float32Array(PAPER_SEGMENTS*3);
+  let used=p.pathLength||0;
+  const positions=paperLines.geometry.attributes.position;
+  let x=p.x,y=p.y,z=p.z;
+  for(let j=0;j<PAPER_SEGMENTS;j++){
+    const k=2*(index*PAPER_SEGMENTS+j);
+    positions.setXYZ(k,x,y,z);
+    if(j<used){
+      const a=path[j*3],b=path[j*3+1],c=path[j*3+2];
+      const rx=a-player.x,ry=b-camera.position.y,rz=c-player.z;
+      if(rx*rx+ry*ry+rz*rz<12.25)used=j;
+      else{x=a;y=b;z=c}
+    }
+    positions.setXYZ(k+1,x,y,z);
+  }
+  if(!used||Math.hypot(path[0]-p.x,path[1]-p.y,path[2]-p.z)>.48){
+    path.copyWithin(3,0);path[0]=p.x;path[1]=p.y;path[2]=p.z;
+    used=Math.min(PAPER_SEGMENTS,used+1);
+  }
+  p.pathLength=used;
+  return true;
+}
 function syncArrowInstances(){
   ensureArrowInstances();
   if(!_arrowM4){
@@ -7880,32 +7940,43 @@ function syncArrowInstances(){
      wall, at a third width it is a swarm of paper */
   var ofudaThin=Math.max(0.32,
     Math.sqrt(24/Math.max(24,n)));
+  let arrows=0,papers=0;
+  if(!_arrowP)_arrowP=new THREE.Vector3();
   for(var i=0;i<n;i++){
     var p=list[i];
+    if(p.kind==='ofuda'){
+      if(drawPaper(p,papers,ofudaThin))papers++;
+      continue;
+    }
     _arrowV.set(p.vx,p.vy,p.vz).normalize();
     _arrowQ.setFromUnitVectors(_arrowZ,_arrowV);
-    if(!_arrowP)_arrowP=new THREE.Vector3();
     var thick=Math.min(8,Math.sqrt(p.bundle||1));
     if(p.kind==="shell")thick=6;
     else if(p.kind==="bullet")thick=Math.min(3,0.45*Math.sqrt(p.bundle||1));
     else if(p.kind==="shuriken")
       thick=1.6*Math.min(3,Math.sqrt(p.bundle||1));
-    else if(p.kind==="ofuda")
-      thick=2.2*Math.sqrt(Math.min(p.bundle||1,9))*
-        ofudaThin;
     _arrowS.set(thick,thick,p.kind==="bullet"?0.4:
       p.kind==="shuriken"?0.35:1);
     _arrowM4.compose(_arrowP.set(p.x,p.y,p.z),_arrowQ,_arrowS);
-    _arrowShaftInst.setMatrixAt(i,_arrowM4);
-    _arrowTipInst.setMatrixAt(i,_arrowM4);
-    _arrowS.set(thick,thick,(0.75+Math.min(1.5,n/70))*
-      (p.kind==="ofuda"?ofudaThin:1));
+    _arrowShaftInst.setMatrixAt(arrows,_arrowM4);
+    _arrowTipInst.setMatrixAt(arrows,_arrowM4);
+    _arrowS.set(thick,thick,0.75+Math.min(1.5,n/70));
     _arrowM4.compose(_arrowP.set(p.x,p.y,p.z),_arrowQ,_arrowS);
-    _arrowTrailInst.setMatrixAt(i,_arrowM4);
+    _arrowTrailInst.setMatrixAt(arrows++,_arrowM4);
     _arrowS.set(1,1,1);
   }
-  _arrowShaftInst.count=n;_arrowTipInst.count=n;
-  _arrowTrailInst.count=n;
+  if(paperBatch){
+    paperBatch.count=papers;
+    paperBatch.instanceMatrix.needsUpdate=true;
+    paperLines.geometry.setDrawRange(0,papers*PAPER_SEGMENTS*2);
+    const pos=paperLines.geometry.attributes.position;
+    if(papers){
+      if(pos.clearUpdateRanges){pos.clearUpdateRanges();pos.addUpdateRange(0,papers*PAPER_SEGMENTS*6)}
+      pos.needsUpdate=true;
+    }
+    paperLines.material.opacity=.48*ofudaThin;
+  }
+  _arrowShaftInst.count=_arrowTipInst.count=_arrowTrailInst.count=arrows;
   _arrowShaftInst.instanceMatrix.needsUpdate=true;
   _arrowTipInst.instanceMatrix.needsUpdate=true;
   _arrowTrailInst.instanceMatrix.needsUpdate=true;
@@ -8242,7 +8313,7 @@ function swingKama(){
    must keep her distance. The throw widens on a line
    with level (onmyoCount: 1 at Lv1, 5 at Lv10, 25 at
    Lv50, 50 at Lv100, 500 at Lv1000), fanned out and
-   dealt to different ghosts, nearest first, so the fan
+   dealt to different ghosts, aimed cone first, so the fan
    rakes a crowd instead of stacking on one body.
    Count x power would square against a lone boss, so
    one throw can take at most ofudaVolleyCap (12xLv
@@ -8274,6 +8345,40 @@ function ofudaVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return DEBUG_MODE?DEBUG_STAT:12*lv;}
 var OFUDA_ENTITY_MAX=600;
+// A 22-degree half-angle in 3D, weighted toward aim over range.
+function paperScore(x,y,z,fx,fy,fz,g){
+  const dx=g.x-x,dz=g.z-z,dy=groundHeightAt(g.x,g.z)+1.3-y;
+  const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||.001;
+  const dot=(dx*fx+dy*fy+dz*fz)/d;
+  if(dot<.92718385||!hasLOS(x,z,g.x,g.z))return Infinity;
+  return 150*(1-dot)+Math.log1p(d);
+}
+function steerPaper(p,dt){
+  let target=p.targetRef;
+  if(target&&(target.dead||p.hitSet[target.index]))p.targetRef=target=null;
+  const speed=Math.hypot(p.vx,p.vy,p.vz)||13;
+  let yaw=Math.atan2(p.vx,p.vz),pitch=Math.asin(clamp(p.vy/speed,-1,1));
+  const free=Math.min(dt,Math.max(0,p.t-.10));
+  if(!free)return;
+  let next=speed;
+  if(target){
+    const dx=target.x-p.x,dz=target.z-p.z;
+    const dy=groundHeightAt(target.x,target.z)+1.3-p.y;
+    const delta=Math.atan2(dx,dz)-yaw,limit=6*free;
+    yaw+=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-limit,limit);
+    pitch+=clamp(Math.atan2(dy,Math.hypot(dx,dz))-pitch,-limit,limit);
+    next=36;
+  }else{
+    // Bank through empty space, easing back towards chest height.
+    const height=groundHeightAt(p.x,p.z)+1.3;
+    const bank=clamp((p.t-.10)/.22,0,1);
+    yaw+=p.turn*4.5*free*bank;
+    pitch+=(clamp((height-p.y)*.32,-.45,.45)-pitch)*(1-Math.exp(-8*free));
+    next+=(13-next)*(1-Math.exp(-6*free));
+  }
+  p.vx=Math.sin(yaw)*Math.cos(pitch)*next;
+  p.vy=Math.sin(pitch)*next;p.vz=Math.cos(yaw)*Math.cos(pitch)*next;
+}
 function throwOfuda(){
   weapon.cd=0.55;weapon.shots++;
   weapon.swingT=0.24;weapon.swingDur=0.24;
@@ -8281,32 +8386,20 @@ function throwOfuda(){
   weapon.ofudaVolley=(weapon.ofudaVolley||0)+1;
   var n=onmyoCount();
   var yaw=camYawNow(),fx=-Math.sin(yaw),fz=-Math.cos(yaw);
-  /* deal the fan to different ghosts: nearest within
-     homing reach first, at most 2
-     talismans to a ghost. One scan per throw, not
-     one per talisman
-     per frame. The volley state rides on every
-     talisman, so assignment and cap accounting stay
-     per-throw even while throws overlap in the air. */
-  var cand=[];
-  challenge.ghosts.forEach(function(g){
-    if(g.dead)return;
-    var d=dist2d(g.x,g.z,player.x,player.z);
-    cand.push({g:g,d:d});});
-  cand.sort(function(a,b){return a.d-b.d;});
-  /* a ghost she can see outranks a nearer one behind
-     a wall: talismans dealt through buildings die on
-     them. Only the nearest ranks earn the sight check;
-     past them the fan is surplus anyway. */
-  if(cand.length>1){
-    var losN=Math.min(cand.length,160);
-    for(var li=0;li<cand.length;li++)
-      cand[li].score=cand[li].d+(li<losN&&
-        hasLOS(player.x,player.z,
-          cand[li].g.x,cand[li].g.z)?0:25);
-    cand.sort(function(a,b){return a.score-b.score;});
+  const pitch=settings.levelLook?(weapon.ofudaPitch||0):player.pitch;
+  const flat=Math.cos(pitch),up=Math.sin(pitch);
+  const baseY=groundHeightAt(player.x,player.z)+player.camH;
+  // Keep the original sheaf count even if the player points into empty space.
+  let living=0;
+  const cand=[];
+  for(const g of challenge.ghosts){
+    if(g.dead)continue;
+    living++;
+    const score=paperScore(player.x,baseY,player.z,fx*flat,up,fz*flat,g);
+    if(score<Infinity)cand.push({g,score});
   }
-  var bundle=Math.max(1,Math.ceil(n/Math.min(OFUDA_ENTITY_MAX,Math.max(48,cand.length*3))));
+  cand.sort((a,b)=>a.score-b.score);
+  var bundle=Math.max(1,Math.ceil(n/Math.min(OFUDA_ENTITY_MAX,Math.max(48,living*3))));
   var entities=Math.ceil(n/bundle);
   /* her share of one throw, in talismans and in
      simulated sheaves: 2 talismans,
@@ -8317,23 +8410,12 @@ function throwOfuda(){
     assign:new Map(),dmg:new Map()};
   weapon.lastOfudaCount=n;
   weapon.lastOfudaEntities=entities;
-  /* the fan widens with the count to a ceiling, and
-     the cloud starts spread across her hands with a
-     spread of speeds, so five hundred talismans read
-     as a swarm and not one thick blob */
-  var fan=entities<=1?0:
-    Math.min(1.5,0.16*(entities-1));
-  var step=entities>1?fan/(entities-1):0;
-  var width=Math.min(2.6,entities*0.06);
-  var jitter=Math.min(1,(entities-1)/12);
+  // A narrow spread remains inside the aimed cone, including large volleys.
+  const fan=Math.min(.16,.025*(entities-1));
+  const step=entities>1?fan/(entities-1):0;
+  const jitter=Math.min(1,(entities-1)/12);
   var dmg=Math.max(1,Math.round(heroParam("ofuda")));
   var cap=ofudaVolleyCap();
-  var baseY=groundHeightAt(player.x,player.z)+player.camH;
-  /* dealt from the centre of the fan outward: the
-     nearest ghost gets the talisman already flying at
-     her, and the wide edge talismans are the surplus
-     that sweep the sides looking for work, not the
-     pair a lone ghost depends on */
   var dealOrder=[];
   for(var di=0;di<entities;di++)dealOrder.push(di);
   dealOrder.sort(function(a,b){
@@ -8355,8 +8437,7 @@ function throwOfuda(){
     var off=(i-(entities-1)/2)*step;
     var ca=Math.cos(off),sa=Math.sin(off);
     var dx=fx*ca+fz*sa,dz=-fx*sa+fz*ca;
-    var u=entities>1?i/(entities-1)-0.5:0;
-    var lat=u*width;
+
     var speed=13*(0.9+((i*53)%17)/17*0.25*jitter+
       (1-jitter)*0.1);
     challengeGear.projectiles.push({kind:"ofuda",
@@ -8367,12 +8448,9 @@ function throwOfuda(){
       /* surplus talismans stagger their first search
          over frames instead of scanning all at once */
       retargetT:target?0:0.1+(i%19)*0.035,
-      x:player.x+fx*0.45-fz*lat,
-      y:baseY+(((i*37)%11)-5)*0.055*jitter,
-      z:player.z+fz*0.45+fx*lat,
-      vx:dx*speed,
-      vy:1.6+((i%3)-1)*0.25+(((i*29)%7)-3)*0.14*jitter,
-      vz:dz*speed,t:0});
+      x:player.x+fx*flat*.45,y:baseY+up*.45,z:player.z+fz*flat*.45,
+      vx:dx*flat*speed,vy:up*speed,vz:dz*flat*speed,t:0,
+      turn:off<0?-1:1,flight:0});
   }
   playSfx("paper",0.5,0,1.1);
   if(!playSfx("magic",0.3,0,1.15,null,0.02))
@@ -12638,54 +12716,23 @@ function updateChallengeGear(dt){
       p.vy+=slope-(p.arcV||0);p.arcV=slope;
     }
     if(p.kind==="ofuda"){
-      /* each talisman homes on the ghost it was dealt at
-         the throw. A surplus talisman, or one whose
-         ghost died under it, earns a fresh scan: the
-         nearest ghost this throw has not already dealt
-         its full share (2 talismans) to,
-         inside homing reach. Scans
-         are budgeted a frame, so five hundred surplus
-         talismans never mean five hundred full ghost
-         scans a frame; the rest fly on and search a
-         frame later. */
-      var best=p.targetRef;
-      if(best&&(best.dead||p.hitSet[best.index]))best=null;
-      var bd=best?dist2d(best.x,best.z,p.x,p.z):1e9;
-      if(!best){
-        p.retargetT=(p.retargetT||0)-dt;
+      if(!p.targetRef||p.targetRef.dead||p.hitSet[p.targetRef.index]){
+        p.targetRef=null;
+        p.retargetT-=dt;
         if(p.retargetT<=0&&ofudaScanBudget>0){
-          ofudaScanBudget--;
-          p.retargetT=0.25;
-          best=null;bd=1e9;
-          var vs2=p.volleyState;
-          challenge.ghosts.forEach(function(g){
-            if(g.dead||p.hitSet[g.index])return;
-            if(vs2&&(vs2.assign.get(g)||0)>=
-               (vs2.assignCap||2))return;
-            var dd=dist2d(g.x,g.z,p.x,p.z);
-            if(dd<bd){bd=dd;best=g;}
-          });
-          if(best){
-            if(vs2)vs2.assign.set(best,
-              (vs2.assign.get(best)||0)+(p.bundle||1));
-            p.targetRef=best;
-          }else{best=null;bd=1e9;p.targetRef=null;}
-        }else{
-          if(p.retargetT<=0)p.retargetT=0.04;
-          best=null;bd=1e9;
+          ofudaScanBudget--;p.retargetT=.16;
+          const inv=1/(Math.hypot(p.vx,p.vy,p.vz)||1),vs=p.volleyState;
+          let score=Infinity;
+          for(const enemy of challenge.ghosts){
+            if(enemy.dead||p.hitSet[enemy.index]||(vs.assign.get(enemy)||0)>=vs.assignCap)continue;
+            const value=paperScore(p.x,p.y,p.z,p.vx*inv,p.vy*inv,p.vz*inv,enemy);
+            if(value<score){score=value;p.targetRef=enemy}
+          }
+          if(p.targetRef)vs.assign.set(p.targetRef,(vs.assign.get(p.targetRef)||0)+p.bundle);
         }
       }
-      if(best){
-        var ty=groundHeightAt(best.x,best.z)+1.3;
-        var dx=best.x-p.x,dy=ty-p.y,dz=best.z-p.z;
-        var dl=Math.sqrt(dx*dx+dy*dy+dz*dz)||1;
-        var steer=120*dt;
-        p.vx+=dx/dl*steer;p.vy+=dy/dl*steer;
-        p.vz+=dz/dl*steer;
-        var sp=Math.sqrt(p.vx*p.vx+p.vy*p.vy+p.vz*p.vz)||1;
-        var want=36;
-        p.vx*=want/sp;p.vy*=want/sp;p.vz*=want/sp;
-      }
+      steerPaper(p,dt);
+      p.flight+=dt*Math.hypot(p.vx,p.vy,p.vz);
     }
     /* arrow speed grows linearly with level, so the
        substeps grow with it: at most 0.9m a substep,
@@ -12862,7 +12909,7 @@ function clearChallengeGear(){
   if(hunt){hunt.rootUntil=0;hunt.nextArt=game.elapsed+4}
   for(const g of challenge.ghosts||[])if(g.teleSlot){hideTelegraph(g);g.atkPhase=0}
   clearOrbs();
-  challengeGear.projectiles=[];
+  challengeGear.projectiles=[];hidePaper();
   if(_arrowShaftInst){_arrowShaftInst.count=0;_arrowTipInst.count=0;
     if(_arrowTrailInst)_arrowTrailInst.count=0;}
 }
@@ -13720,7 +13767,7 @@ function updateWeaponVisual(dt,time){
   bowGroup.visible=meleeGroup===bowGroup;
   gunGroup.visible=meleeGroup===gunGroup;
   kamaGroup.visible=meleeGroup===kamaGroup;
-  onmyoGroup.visible=meleeGroup===onmyoGroup;
+  onmyoGroup.visible=meleeGroup===onmyoGroup&&titlePose;
   {
     var p=weapon.swingT>0?
       1-weapon.swingT/(weapon.swingDur||0.3):0;
@@ -13786,7 +13833,7 @@ function updateWeaponVisual(dt,time){
     if(weaponGroup.userData.slashInner)
       weaponGroup.userData.slashInner.scale.set(
         trailScale,trailScale,1);
-    var trailA=weapon.swingT>0&&p>0.1&&p<0.86?
+    var trailA=meleeGroup!==onmyoGroup&&weapon.swingT>0&&p>0.1&&p<0.86?
       Math.sin((p-0.1)/0.76*Math.PI):0;
     slashTrail.material.opacity=trailA*0.38;
     slashTrail.rotation.z=(weapon.swingDir||1)>0?
@@ -15617,7 +15664,7 @@ settings.levelLook=true;
 try{settings.levelLook=localStorage.toukokuHorizon!=='off'}catch{}
 $('horizon').checked=settings.levelLook;
 $('horizon').onchange=()=>{
- settings.levelLook=$('horizon').checked;
+ settings.levelLook=$('horizon').checked;weapon.ofudaPitch=0;$('dot').style.top='';
  if(settings.levelLook)player.pitch=0;
  try{localStorage.toukokuHorizon=settings.levelLook?'on':'off'}catch{}
 };
@@ -18543,7 +18590,7 @@ app.addEventListener("pointermove",function(e){
       look.bowY+=ddy;
       if(Math.abs(look.bowY)>=32){weapon.rain=look.bowY<0;look.bowY=0;updateWeaponUI()}
     }
-    if(!settings.levelLook&&Math.abs(ddy)>.40*Math.abs(ddx))look.dy=(look.dy||0)+ddy;
+    if((!settings.levelLook||weapon.kind==="onmyo")&&Math.abs(ddy)>.40*Math.abs(ddx))look.dy=(look.dy||0)+ddy;
   }
 });
 function endPointer(e){
@@ -18936,6 +18983,14 @@ function stepLook(dt){
  look.dx=look.dy=0;
  player.yaw-=dx*.006*settings.sens;
  player.pitch=settings.levelLook?0:clamp(player.pitch-clamp(dy*.00155*settings.sens,-limit*.5,limit*.5),-.52,.54);
+ // Horizon lock keeps the scenery still. Only the paper sight moves vertically.
+ if(settings.levelLook&&weapon.kind==='onmyo'){
+   const scale=Math.tan(camera.fov*Math.PI/360);
+   const edge=Math.atan(.78*scale);
+   weapon.ofudaPitch=clamp((weapon.ofudaPitch||0)-dy*.0025*settings.sens,-edge,edge);
+   const top=(50-50*Math.tan(weapon.ofudaPitch)/scale).toFixed(2)+'%';
+   if($('dot').style.top!==top)$('dot').style.top=top;
+ }
  if(!settings.levelLook&&weapon.kind==="bow")weapon.rain=player.pitch>(weapon.rain ? .12 : .18);
 }
 function frame(ts){
@@ -20490,7 +20545,7 @@ function switchHero(next){
  // Clear only the outgoing hero's effects. Enemy attacks keep their timers.
  clearRain();clearRetinue();bladeEchoes.length=0;
  for(const w of bladeWaves){w.live=w.root.visible=false;w.hit.clear()}
- challengeGear.projectiles.length=0;
+ challengeGear.projectiles.length=0;hidePaper();
  if(_arrowShaftInst){_arrowShaftInst.count=_arrowTipInst.count=0;if(_arrowTrailInst)_arrowTrailInst.count=0}
  player.castT=0;
  selectedHero=next;
