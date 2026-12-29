@@ -51,30 +51,30 @@ ToukokuMaps.register('inunaki', d => {
     },
     groundTexture: 'ch01_ground_wet_asphalt',
     skyTexture: 'ch01_bg_village_tunnel',
-    env: { weather: 'fog', fog: [0x101a26, 24, 68], bg: 0x0a121e,
-      hemiSky: 0x7e96b4, hemiGround: 0x1e2832, hemiInt: 1.4,
-      moon: 0xd4e4f4, moonInt: 1.7, floor: 'gravel', toward: .5, kinds: {} },
+    env: { weather: 'fog', fog: [0x3a4f66, 44, 94], bg: 0x24344a,
+      hemiSky: 0xa8c0d8, hemiGround: 0x46545f, hemiInt: 2.0,
+      moon: 0xd4e4f4, moonInt: 1.9, floor: 'gravel', toward: .5, kinds: {} },
     player: p(49, 89), boss: p(48, 21),
     enemies: [p(14, 54), p(84, 45), p(53, 35)],
     dress(api) {
       const M = (id, c, rx = 2, ry = 2) => api.material(id, c, rx, ry);
       const house = M('ch01_wall_old_house', 0xb8a888, 3, 1.5),
-        houseIn = M('ch01_wall_old_house', 0x8a7a62, 2, 1.5),
+        houseIn = M('ch01_wall_old_house', 0xa89478, 2, 1.5),
         kawara = M('ch01_roof_kawara', 0x9aa4ae, 4, 3),
         moss = M('ch01_wall_moss_concrete', 0x9db09a, 3, 2),
-        mossDark = M('ch01_wall_moss_concrete', 0x5c6e5e, 2, 2),
-        wood = M('japanese_wooden_wall', 0x7a6248, 2, 2),
-        woodDark = M('japanese_wooden_wall', 0x4c3c2c, 2, 2),
-        bark = M('japanese_cedar_bark', 0x5e4a38, 1, 3),
-        leaf = M('leafy_grass', 0x2e4a34, 2, 2),
-        leafDark = M('leafy_grass', 0x1e3626, 2, 2),
+        mossDark = M('ch01_wall_moss_concrete', 0x7d927e, 2, 2),
+        wood = M('japanese_wooden_wall', 0x96805e, 2, 2),
+        woodDark = M('japanese_wooden_wall', 0x74604a, 2, 2),
+        bark = M('japanese_cedar_bark', 0x7d6650, 1, 3),
+        leaf = M('leafy_grass', 0x4a7052, 2, 2),
+        leafDark = M('leafy_grass', 0x34543c, 2, 2),
         stone = M('mossy_stone_wall', 0x8a9484, 2, 1),
-        gravel = M('gravel', 0x6e7276, 3, 3),
-        asphalt = M('ch01_ground_wet_asphalt', 0x8a97a8, 2, 4),
+        gravel = M('gravel', 0x8a9094, 3, 3),
+        asphalt = M('ch01_ground_wet_asphalt', 0xa8b4c2, 2, 4),
         plaster = M('damaged_plaster', 0xa89a84, 2, 2),
         lampGlow = M('ceiling', 0xffc478, 1, 1),
         windowGlow = M('ceiling', 0xffb45e, 1, 1),
-        water = M('denim_fabric', 0x24384c, 3, 1),
+        water = M('denim_fabric', 0x3c5a78, 3, 1),
         phoneMat = M('common_prop_red_phone', 0xffffff, 1, 1),
         redCloth = M('denim_fabric', 0x8e2f28, 1, 1);
 
@@ -187,8 +187,8 @@ ToukokuMaps.register('inunaki', d => {
       for (const X of [15.5, 27.5, 31]) B(1.7, 1.3, .12, X, 39.62, windowGlow, { y: 2.5, collide: false, ao: false });
       for (const Z of [43.5, 54.5]) B(.12, 1.3, 1.7, 34.38, Z, windowGlow, { y: 2.5, collide: false, ao: false });
       for (const Z of [45, 53]) B(.12, 1.3, 1.7, 11.62, Z, woodDark, { y: 2.5, collide: false, ao: false });
-      PLN(9, 7, 17.5, 45, M('denim_fabric', 0x6e7a52, 2, 2), .06);   // tatami
-      PLN(9, 7, 28.5, 55, M('denim_fabric', 0x5e6a48, 2, 2), .06);
+      PLN(9, 7, 17.5, 45, M('denim_fabric', 0x8a9868, 2, 2), .06);   // tatami
+      PLN(9, 7, 28.5, 55, M('denim_fabric', 0x7a885e, 2, 2), .06);
       B(2.4, .55, 1.4, 17.5, 45, wood, { y: .3, low: true });         // low table
       SPH(.32, 23, 3.6, 49, lampGlow, { seg: 10 });
       for (const [X, Z] of [[14.5, 55.5], [15.8, 55.5], [31.5, 42.5]])

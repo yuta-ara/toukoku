@@ -18,8 +18,8 @@ ToukokuMaps.register('hill203',d=>{
     },
     groundTexture:'ch09_ground_dry_earth',skyTexture:'ch09_bg_cloud_sea',
     // Fog is a compromise between the valley (18-55) and summit (40-95).
-    env:{weather:'clear',fog:[0x8a6a58,26,82],bg:0x54453e,
-      hemiSky:0xf0c8a0,hemiGround:0x4a3a30,hemiInt:1.7,
+    env:{weather:'clear',fog:[0x9c7e6a,26,82],bg:0x6a584e,
+      hemiSky:0xf4d2ac,hemiGround:0x5c4c40,hemiInt:1.85,
       moon:0xffb070,moonInt:2.2,floor:'gravel',toward:.5,kinds:{}},
     player:p(48,88),boss:p(50,17),
     enemies:[p(18,69),p(77,45),p(47,28)],

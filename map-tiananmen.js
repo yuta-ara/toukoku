@@ -39,8 +39,8 @@ ToukokuMaps.register('tiananmen',d=>{
     },
     groundTexture:'ch07_ground_stone_pavement',skyTexture:'ch07_bg_empty_plaza',
     // Rain has just stopped: thin blue light, fog 48-95, long sight lines.
-    env:{weather:'fograin',fog:[0xaebfcc,48,95],bg:0x9fb4c4,hemiSky:0xc4d6e2,
-      hemiGround:0x4a5058,hemiInt:2.0,moon:0xdfeaf2,moonInt:1.6,
+    env:{weather:'fograin',fog:[0xbccdd8,87,132],bg:0xaec2d0,hemiSky:0xd0e0ea,
+      hemiGround:0x5a626a,hemiInt:2.05,moon:0xdfeaf2,moonInt:1.7,
       floor:'concrete',toward:.5,kinds:{still:1}},
     player:p(50,88),boss:p(50,49),
     enemies:[[14,35],[86,66],[51,24]].map(a=>p(...a)),

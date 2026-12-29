@@ -43,8 +43,8 @@ ToukokuMaps.register('sekigahara', d => {
     groundTexture: 'ch05_ground_mud_field',
     skyTexture: 'ch05_bg_morning_plain',
     env: {
-      weather: 'clear', fog: [0xcbb490, 32, 84], bg: 0xd8c9a8,
-      hemiSky: 0xffe0b8, hemiGround: 0x5a5a42, hemiInt: 1.6,
+      weather: 'clear', fog: [0xd4be9c, 32, 84], bg: 0xe0d2b2,
+      hemiSky: 0xffe0b8, hemiGround: 0x6a6a50, hemiInt: 1.7,
       moon: 0xffd9a0, moonInt: 2.0, floor: 'grass', toward: .5, kinds: {}
     },
     player: p(46, 89), boss: p(52, 24),

@@ -44,8 +44,8 @@ ToukokuMaps.register('chernobyl', d => {
     groundTexture: 'ch06_ground_cracked_pavement',
     skyTexture: 'ch06_bg_pripyat_evening',
     env: {
-      weather: 'clear', fog: [0xb8a888, 35, 88], bg: 0xc4b294,
-      hemiSky: 0xe8d8b0, hemiGround: 0x4e4a3e, hemiInt: 1.55,
+      weather: 'clear', fog: [0xc2b294, 35, 88], bg: 0xccbc9e,
+      hemiSky: 0xe8d8b0, hemiGround: 0x5e5a4c, hemiInt: 1.65,
       moon: 0xffc890, moonInt: 1.9, floor: 'concrete', toward: .5, kinds: {}
     },
     player: p(16, 86), boss: p(49, 48),

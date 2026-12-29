@@ -46,9 +46,9 @@ ToukokuMaps.register('yomi',d=>{
       common_ground_dark_earth:'assets/map-textures/common_ground_dark_earth.webp'
     },
     groundTexture:'ch10_ground_stone_floor',skyTexture:'ch10_bg_sky_purple',
-    env:{weather:'fog',fog:[0x4a3a5e,28,82],bg:0x2a2038,
-      hemiSky:0x9a86c0,hemiGround:0x2c2636,hemiInt:1.55,
-      moon:0xd8ccf0,moonInt:1.9,floor:'water',toward:.5,kinds:{}},
+    env:{weather:'fog',fog:[0x665282,51,114],bg:0x3e3052,
+      hemiSky:0xb09ed0,hemiGround:0x443c52,hemiInt:1.9,
+      moon:0xd8ccf0,moonInt:2.0,floor:'water',toward:.5,kinds:{}},
     player:p(50,89),boss:p(50,19),
     enemies:[p(14,55),p(79,49),p(32,27)],
     dress(api){

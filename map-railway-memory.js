@@ -36,8 +36,8 @@ ToukokuMaps.register('railway-memory',d=>{
     },
     groundTexture:'ch08_ground_gravel',skyTexture:'ch08_bg_fog_railway',
     // White diffuse daylight, fog 22-58: the far roofline never resolves.
-    env:{weather:'fog',fog:[0xd8dcd8,22,58],bg:0xe2e4e0,hemiSky:0xf0f2ee,
-      hemiGround:0x6a6c66,hemiInt:2.2,moon:0xf4f4ee,moonInt:1.2,
+    env:{weather:'fog',fog:[0xe2e6e2,40,81],bg:0xeaece8,hemiSky:0xf4f6f2,
+      hemiGround:0x7a7c76,hemiInt:2.25,moon:0xf4f4ee,moonInt:1.2,
       floor:'gravel',toward:.5,kinds:{still:1}},
     player:p(88,87),boss:p(49,77),
     enemies:[[21,31],[79,56],[46,20]].map(a=>p(...a)),

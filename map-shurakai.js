@@ -42,9 +42,9 @@ ToukokuMaps.register('shurakai',d=>{
       common_bg_fog_sky:T('common_bg_fog_sky')
     },
     groundTexture:'ch11_ground_arena_stone',skyTexture:'ch11_bg_shura_sky',
-    env:{weather:'clear',fog:[0x26353e,45,115],bg:0x111b26,
-      hemiSky:0x9fc8d0,hemiGround:0x45443e,hemiInt:1.9,
-      moon:0xdce8f4,moonInt:2.1,floor:'concrete',toward:.5,kinds:{}},
+    env:{weather:'clear',fog:[0x3e5260,45,115],bg:0x1f2f3e,
+      hemiSky:0xb4d8de,hemiGround:0x5a5950,hemiInt:2.1,
+      moon:0xdce8f4,moonInt:2.2,floor:'concrete',toward:.5,kinds:{}},
     player:p(125,199),boss:p(125,125),
     enemies:[[50,76],[107,43],[199,60],[214,151],[182,211],[72,193],
       [43,139],[151,84]].map(a=>p(...a)),
