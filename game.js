@@ -42,7 +42,7 @@ async function timed(task,label){
 }
 let firstMusic;
 async function prepare(){
- const names='tunnel wet ceiling cabinet door2 storm blade silk shroud normal brute swift tough screamer still inu_rear inu_sliding inu_closed inu_prayers rusty_metal_02 brown_leather denim_fabric concrete_block_wall concrete_wall_008 rusted_shutter damaged_plaster asphalt_02'.split(' ');
+ const names='cloth_wet cloth_torn cloth_blood skin_melt hair_wet flesh_wall grub_skin gold_cloth tunnel wet ceiling cabinet door2 storm blade silk shroud normal brute swift tough screamer still inu_rear inu_sliding inu_closed inu_prayers rusty_metal_02 brown_leather denim_fabric concrete_block_wall concrete_wall_008 rusted_shutter damaged_plaster asphalt_02'.split(' ');
  const decoder=new OfflineAudioContext(2,1,44100);
  const audio=async path=>timed((async()=>{
    const res=await fetch(path);if(!res.ok)throw Error('HTTP '+res.status);
@@ -1903,27 +1903,44 @@ var CHALLENGE_KINDS={
   normal:{id:"normal",name:"白装束",mark:"●",hpMul:1,atkMul:1,xpBase:1,knock:1,speed:1,wanderSpeed:0.9,chaseSpeed:3.2,sight:18,
     scaleX:1,scaleY:1,arm:1,armLen:1,head:1,lean:0,neck:0.3,reach:0,
     hairLen:1.15,hairW:1,frontHair:1,hairClump:1.05,hem:1,swing:1,sway:1,bob:1,
-    kit:{sash:1},
+    kit:{sash:1,wet:1},
     armSpread:0.22,mouth:1,mouthW:1,
     stagger:1,catchR:1.35,stepPitch:1,stepVol:1,stepRate:1,
     dress:[1.55,1.55,1.55],hair:[0.32,0.32,0.38],skin:[1.12,1.12,1.12],
     accent:0xf6f8fa,dressVal:1.18,rim:0x9fc8ee},
+  /* swift reworked as a thin human in a back-bridge:
+     same overall size, speed and stats, but a narrow
+     dress, thin over-long arms and a face that never
+     stops tracking the player (see the pose code) */
   swift:{id:"swift",name:"焚児",mark:"▲",hpMul:0.5,atkMul:0.7,xpBase:0.8,knock:0.8,speed:1.5,wanderSpeed:1.35,chaseSpeed:4.8,sight:22,
-    scaleX:0.82,scaleY:0.57,arm:0.5,armLen:1.6,head:0.92,lean:1.16,
-    neck:0.15,neckDrop:-0.2,headPitch:1.42,reach:0.25,shoulderW:0.9,
+    scaleX:0.82,scaleY:0.57,arm:0.42,armLen:1.78,head:0.92,lean:1.16,
+    neck:0.15,neckDrop:-0.2,headPitch:1.42,reach:0.25,shoulderW:0.78,
+    dressW:0.58,
     armBase:-0.72,armChase:-0.92,
-    hairLen:0.32,hairW:0.8,frontHair:0.28,hairClump:0.3,hem:0.72,
-    swing:1.9,sway:1.35,bob:2.1,kit:{cap:1,arch:1,bridge:1},
+    hairLen:0.32,hairW:0.8,frontHair:0.28,hairClump:0.3,hem:0.56,
+    swing:1.2,sway:1.0,bob:1.4,kit:{cap:1,arch:1,bridge:1},
     armSpread:0.62,mouth:1.05,mouthW:1.2,
     stagger:1.25,catchR:1.2,stepPitch:1.38,stepVol:0.72,stepRate:0.68,
     dress:[0.3,0.28,0.32],hair:[1.25,0.55,0.18],skin:[0.92,0.8,0.72],
     accent:0xff8a2a,dressVal:0.4,rim:0xbdd8f2},
+  /* still reworked taller and more broken: height up
+     from 1.56 to 1.95 so she reads at a glance, body
+     narrower, shoulders dropped unevenly, neck set
+     low and off to one side with the head hanging.
+     Width is unchanged, so the horizontal hit radius
+     (1.05, as every ordinary kind) still matches the
+     body; the hit height follows scaleY automatically
+     (3.1*scaleY in the projectile tests). Speed, stats
+     and skills are untouched. Melted skin hangs from
+     her neck, arms and hands (kitMelt below), and the
+     pose code locks every joint at a wrong angle. */
   still:{id:"still",name:"嫻死",mark:"◆",hpMul:3,atkMul:6,xpBase:6,knock:1,speed:1.1875,wanderSpeed:1.05,chaseSpeed:3.8,sight:26,
-    scaleX:0.6,scaleY:1.56,arm:0.58,armLen:1.55,armLenR:0.3,armR:0.72,
-    head:0.95,lean:-0.14,neck:1.28,neckSide:-0.18,headPitch:0.34,reach:0.45,
-    shoulderW:0.9,shoulderDropL:-0.3,shoulderDropR:0.14,dressW:0.82,
+    scaleX:0.6,scaleY:1.95,arm:0.58,armLen:1.8,armLenR:0.42,armR:0.72,
+    head:0.95,lean:-0.08,neck:1.45,neckDrop:-0.24,neckSide:-0.3,
+    headPitch:0.58,reach:0.45,
+    shoulderW:0.9,shoulderDropL:-0.52,shoulderDropR:0.3,dressW:0.74,
     hairLen:1.65,hairW:1.05,frontHair:1.45,hairClump:1.3,hem:0.8,
-    swing:0.18,sway:0.12,bob:0.15,kit:{curtain:1,twist:1},
+    swing:0.18,sway:0.12,bob:0.15,kit:{curtain:1,twist:1,eyes:1,melt:1},
     armSpread:0.1,spreadR:1.08,mouth:0.7,mouthW:0.8,
     stagger:0.9,catchR:1.35,stepPitch:0.85,stepVol:0.45,stepRate:1.15,
     dress:[1.18,1.2,1.34],hair:[0.14,0.16,0.28],skin:[1.18,1.18,1.24],
@@ -1931,33 +1948,47 @@ var CHALLENGE_KINDS={
   screamer:{id:"screamer",name:"忌蟲",mark:"◎",hpMul:0.8,atkMul:0.7,xpBase:1.2,knock:1,speed:0.8125,wanderSpeed:0.75,chaseSpeed:2.6,sight:35,
     scaleX:1.12,scaleY:1.0,arm:0.9,armLen:1.08,noArms:true,
     head:2.3,headX:2.25,headY:2.35,lean:0.98,neck:-0.08,headPitch:-0.9,
-    reach:0.1,kit:{spikes:1,worm:1},wriggle:1,
+    reach:0.1,kit:{spikes:1,worm:1,cluster:1},wriggle:1,
     hairLen:0.75,hairW:1.5,frontHair:0.5,hairClump:0.42,hairClumpW:1.5,
     hem:1.25,swing:0,sway:2.0,bob:1.7,
     armSpread:0.58,mouth:1.55,mouthW:5.5,
     stagger:0.95,catchR:1.35,stepPitch:1.12,stepVol:0.95,stepRate:0.95,
     dress:[0.52,0.38,0.36],hair:[0.38,0.16,0.13],skin:[1.4,1.24,1.14],
     accent:0x57130d,dressVal:0.58,rim:0xd8b8ae},
+  /* brute reworked: the two men still embrace, but the
+     pair is slim now -- narrow width, long arms, a head
+     too small for the body -- and it comes at you with a
+     titan's slow, heavy, wrong-proportioned gait.
+     Stats, speed, skill, height and hit radius unchanged. */
   brute:{id:"brute",name:"混漢",mark:"■",hpMul:1.5,atkMul:4,xpBase:2.5,knock:2.25,speed:0.6875,wanderSpeed:0.62,chaseSpeed:2.2,sight:14,
-    scaleX:2.02,scaleY:1.18,arm:3.2,armLen:1.35,head:0.9,lean:0.5,
-    neck:0.12,neckDrop:-0.38,neckSide:-0.2,headPitch:0.22,
-    reach:0,shoulderW:1.35,
-    shoulderDropL:-0.25,shoulderDropR:-0.25,dressW:1.18,
-    kit:{hump:1,cap:1,duo:1},armBase:-0.38,armChase:-0.62,
-    spreadR:1.3,
-    hairLen:0.45,hairW:1.35,frontHair:0.45,hairClump:0.42,hem:2.0,
-    swing:0.35,sway:2.1,bob:0.5,
+    scaleX:1.32,scaleY:1.18,arm:1.55,armLen:1.95,head:0.72,lean:0.3,
+    neck:0.12,neckDrop:-0.38,neckSide:-0.14,headPitch:0.22,
+    reach:0,shoulderW:0.95,
+    shoulderDropL:-0.25,shoulderDropR:-0.25,dressW:0.8,
+    kit:{hump:1,cap:1,duo:1,duoExtra:1},armBase:-0.38,armChase:-0.62,
+    spreadR:0.85,
+    hairLen:0.45,hairW:1.1,frontHair:0.45,hairClump:0.42,hem:1.25,
+    swing:1.5,sway:1.6,bob:0.9,
     armSpread:0.55,mouth:1.3,mouthW:2.2,
     stagger:0.45,catchR:1.85,stepPitch:0.52,stepVol:1.75,stepRate:1.55,
     dress:[0.32,0.28,0.24],hair:[0.18,0.16,0.14],skin:[0.98,0.86,0.72],
     accent:0xc9a877,dressVal:0.44,rim:0xc4a49a,strong:true},
+  /* tough reworked as a nurikabe: not a woman in armour
+     but a plastered wall that comes at you -- tall, wide
+     and thin, a tiled cap, cracks, and some ten people
+     packed inside it, heads and arms pushing out of
+     holes in the plaster, each wriggling on its own
+     cycle like maggots, only human. Stats, speed and
+     skill are exactly as before; the hit radius now
+     matches the wide slab (see applyKindToGhost). */
   tough:{id:"tough",name:"肉壁",mark:"⬟",hpMul:5,atkMul:0.7,xpBase:3,knock:1.45,speed:0.5625,wanderSpeed:0.5,chaseSpeed:1.8,sight:12,
-    scaleX:0.72,scaleY:1.64,arm:1.7,armLen:1.18,
-    head:1.0,headX:0.68,headY:1.18,lean:-0.02,neck:0.06,reach:0.05,
-    shoulderW:2.65,dressW:0.7,kit:{cap:1,armor:1,pauldron:1},
-    hairLen:0.3,hairW:0.85,frontHair:0.22,hairClump:0.28,hem:0.68,
-    swing:0.55,sway:0.35,bob:0.35,
-    armSpread:0.34,mouth:0.8,mouthW:0.9,
+    scaleX:1.15,scaleY:1.35,arm:1.5,armLen:0.85,
+    head:0.62,headX:0.55,headY:0.72,lean:0.02,neck:0.02,
+    neckDrop:-0.42,reach:0.05,
+    shoulderW:2.2,dressW:1.5,kit:{wall:1,wallFace:1,wallCrowd:1},
+    hairLen:0.22,hairW:0.7,frontHair:0.15,hairClump:0.2,hem:1.3,
+    swing:0.3,sway:0.15,bob:0.15,
+    armSpread:0.5,mouth:0.8,mouthW:0.9,
     stagger:0.22,catchR:1.65,stepPitch:0.68,stepVol:1.35,stepRate:1.3,
     dress:[0.28,0.34,0.3],hair:[0.22,0.28,0.24],skin:[0.96,1.0,0.96],
     accent:0xaeb8bf,dressVal:0.42,rim:0xaec8b4,strong:true},
@@ -2325,61 +2356,50 @@ function healDropChance(g){
    hair/dress tint multipliers over the family base. Size,
    hitbox, stats and skills are untouched: this is purely
    how each species reads at a glance. */
+/* species rank colours: rank 1-5, the same five muted
+   colours for every family -- pale blue, green, yellow,
+   orange, red, warming as rank climbs. Saturation kept
+   low so nothing is garish or tires the eye; the family
+   reads in silhouette and motion, the rank reads in
+   this colour alone. Gods are exempt (gold). */
+var RANK_COLORS=[0x9fb4c4,0x93a88f,0xc2b280,0xc08a5e,0xa85a52];
 var SPECIES_VIS={
   /* normal: white mourning line, deepening to the torii */
-  "白装束":{accent:0xf6f8fa,orn:[]},
-  "縫い女":{accent:0xb02030,orn:["kitBeads","kitVeil"],
-    hair:[0.8,0.55,0.55]},
-  "釘打ち":{accent:0x8a929c,orn:["kitBackSpikes"],
-    hair:[0.7,0.7,0.8]},
-  "喪主":{accent:0x14161c,orn:["kitVeil","kitBeads"],
-    dress:[0.55,0.55,0.6]},
-  "鳥居守":{accent:0xd8381e,orn:["kitBanner","kitBeads"]},
+  "白装束":{orn:[]},
+  "縫い女":{orn:["kitBeads","kitVeil"]},
+  "釘打ち":{orn:["kitBackSpikes"]},
+  "喪主":{orn:["kitVeil","kitBeads"]},
+  "鳥居守":{orn:["kitBanner","kitBeads"]},
   /* swift: ember child to the burning wheel */
-  "焚児":{accent:0xff8a2a,orn:[]},
-  "這い影":{accent:0x2a2e3a,orn:["kitTail"],
-    hair:[0.5,0.5,0.7]},
-  "針鼠":{accent:0xc8ccd4,orn:["kitBackSpikes"],
-    hair:[1.1,1.05,0.9]},
-  "糸引き":{accent:0xe8e2d2,orn:["kitBeads","kitOrb"]},
-  "火車":{accent:0xff5a14,orn:["kitHorns","kitTail"],
-    hair:[1.6,0.7,0.25]},
+  "焚児":{orn:[]},
+  "這い影":{orn:["kitTail"]},
+  "針鼠":{orn:["kitBackSpikes"]},
+  "糸引き":{orn:["kitBeads","kitOrb"]},
+  "火車":{orn:["kitHorns","kitTail"]},
   /* brute: merged uncles to the head-hunter */
-  "混漢":{accent:0xc9a877,orn:[]},
-  "骨砕き":{accent:0xe2dcc8,orn:["kitHorns"],
-    hair:[0.9,0.85,0.75]},
-  "墓掘り":{accent:0x5a4a34,orn:["kitBanner"],
-    dress:[0.8,0.72,0.6]},
-  "背負い鬼":{accent:0x7a1e14,orn:["kitExtraArms"],
-    hair:[0.7,0.4,0.35]},
-  "首狩り":{accent:0x9aa2ac,orn:["kitChains","kitBeads"]},
+  "混漢":{orn:[]},
+  "骨砕き":{orn:["kitHorns"]},
+  "墓掘り":{orn:["kitBanner"]},
+  "背負い鬼":{orn:["kitExtraArms"]},
+  "首狩り":{orn:["kitChains","kitBeads"]},
   /* tough: flesh wall to the furnace heart */
-  "肉壁":{accent:0xaeb8bf,orn:[]},
-  "錆鎧":{accent:0xa85a28,orn:["kitChains"],
-    dress:[1.1,0.75,0.55]},
-  "骨塔":{accent:0xe6e0cc,orn:["kitCrown","kitBackSpikes"]},
-  "石棺":{accent:0x6a7076,orn:["kitVeil"],
-    dress:[0.75,0.78,0.82]},
-  "炉心":{accent:0xff7a1e,orn:["kitOrb","kitChains"],
-    hair:[0.6,0.45,0.4]},
+  "肉壁":{orn:[]},
+  "錆鎧":{orn:["kitChains"]},
+  "骨塔":{orn:["kitCrown","kitBackSpikes"]},
+  "石棺":{orn:["kitVeil"]},
+  "炉心":{orn:["kitOrb","kitChains"]},
   /* screamer: insect to the hanging flower */
-  "忌蟲":{accent:0x57130d,orn:[]},
-  "呼子":{accent:0xd8c8a8,orn:["kitWreath"]},
-  "産声":{accent:0xe8d8dc,orn:["kitVeil"],
-    hair:[0.85,0.7,0.72]},
-  "空洞":{accent:0x0c0e16,orn:["kitOrb"],
-    dress:[0.5,0.5,0.65]},
-  "絞首花":{accent:0xc23a5a,orn:["kitWreath","kitTail"],
-    hair:[0.8,0.45,0.55]},
+  "忌蟲":{orn:[]},
+  "呼子":{orn:["kitWreath"]},
+  "産声":{orn:["kitVeil"]},
+  "空洞":{orn:["kitOrb"]},
+  "絞首花":{orn:["kitWreath","kitTail"]},
   /* still: statue bride line to the eclipse */
-  "嫻死":{accent:0x10131f,orn:[]},
-  "逆さ姫":{accent:0xd8b8c8,orn:["kitCrown"],
-    hair:[0.7,0.6,0.8]},
-  "花嫁":{accent:0xf2ece2,orn:["kitVeil","kitWreath"]},
-  "星喰い":{accent:0x8ab8ff,orn:["kitOrb","kitBeads"],
-    hair:[0.5,0.65,1.1]},
-  "日蝕":{accent:0xffb81e,orn:["kitCrown","kitOrb"],
-    hair:[0.35,0.3,0.3],dress:[0.45,0.42,0.5]},
+  "嫻死":{orn:[]},
+  "逆さ姫":{orn:["kitCrown"]},
+  "花嫁":{orn:["kitVeil","kitWreath"]},
+  "星喰い":{orn:["kitOrb","kitBeads"]},
+  "日蝕":{orn:["kitCrown","kitOrb"]},
   /* god: rank grade (halo/wings/dress) plus one emblem */
   "名もなき神":{orn:[]},
   "ティタン":{orn:[]},
@@ -2397,13 +2417,15 @@ function applyKindToGhost(g,kindId,keepTier){
     const vis=SPECIES_VIS[profile.name]||{};
     k={...k,name:profile.name,hpMul:profile.hp/40,atkMul:profile.atk/12,
       chaseSpeed:profile.speed,xpBase:profile.xp,form,kit:{...k.kit,...extras},
-      headX:(k.headX||k.head)*[1,1.22,.79,1.14,.93][form],
-      headY:(k.headY||k.head)*[1,.82,1.4,1.1,1.23][form],
-      scaleX:k.scaleX*[1,.87,1.12,1.19,.94][form],scaleY:k.scaleY*[1,1.14,.92,1.04,1.17][form],
+      /* upper species differ by colour alone: same size,
+         same head, same texture as rank 1 of the family */
+      headX:(k.headX||k.head),headY:(k.headY||k.head),
+      scaleX:k.scaleX,scaleY:k.scaleY,
       ornaments:vis.orn||[]};
-    if(vis.accent!=null&&kindId!=="god")k.accent=vis.accent;
-    if(vis.hair)k.hair=k.hair.map(function(v,i){return v*vis.hair[i];});
-    if(vis.dress)k.dress=k.dress.map(function(v,i){return v*vis.dress[i];});
+    if(kindId!=="god"){
+      k.rankColor=RANK_COLORS[form]||RANK_COLORS[0];
+      k.accent=k.rankColor;k.rim=k.rankColor;
+    }
     /* god bodies are all one size, boss-sized: height 3.3x
        an ordinary ghost, width in proportion, whatever the
        rank -- a body that big must also be hit like one
@@ -2495,8 +2517,11 @@ function applyKindToGhost(g,kindId,keepTier){
     v*=1+Math.min(0.45,Math.max(0,g.respawnCount||0)*0.09);
   if(kindId==="god")v=1;
   /* hit radius matches the body on screen: boss and god
-     bodies take hits across their full width */
-  g.hitR=(k.bossKind||kindId==="god")?3.0:1.05;
+     bodies take hits across their full width, and the
+     wall is wide enough that its edges must count too
+     (slab half-width about 1.63m, catchR already 1.65) */
+  g.hitR=(k.bossKind||kindId==="god")?3.0:
+    kindId==="tough"?1.65:1.05;
   if(k.bossKind){
     var mainK=CHALLENGE_KINDS[g.bossKindId||"normal"];
     var giant=clamp(3.3/(mainK.scaleY||1),2.1,4.4);
@@ -2818,9 +2843,11 @@ function applyKindTint(mats,kind,rank,areaIdx){
      The kind still shows through as light or dark within
      that hue. The boss stays pure red in every area and
      never takes the area colour. */
-  var rc=new THREE.Color(areaColorHex(areaIdx));
-  if(rank>0)rc.offsetHSL(0,Math.min(0.35,rank*0.12),
-    -Math.min(0.22,rank*0.07));
+  var rc=new THREE.Color(kind.rankColor!=null?kind.rankColor:
+    kind.id==="god"?(kind.accent||0xffd76a):
+    areaColorHex(areaIdx));
+  if(rank>0)rc.offsetHSL(0,Math.min(0.18,rank*0.06),
+    -Math.min(0.16,rank*0.05));
   /* three readings at once, none drowning the others:
      the area hue rides the dress and the rim, the rank
      deepens and glows it, and the kind keeps its own
@@ -2837,15 +2864,18 @@ function applyKindTint(mats,kind,rank,areaIdx){
   mats.forEach(function(e){
     if(e.role==="rim"){
       e.mat.uniforms.uColor.value.setHex(
-        kind.bossKind?0xff1a08:areaColorHex(areaIdx));
+        kind.bossKind?0xff1a08:
+        kind.rankColor!=null?kind.rankColor:
+        kind.id==="god"?(kind.accent||0xffd76a):
+        areaColorHex(areaIdx));
       if(e.mat.uniforms.uStrength)
         e.mat.uniforms.uStrength.value=kind.bossKind?1.0:
           0.22+Math.min(0.17,rank*0.04);
       return;}
     if(e.role==="accent"){
       e.mat.color.setHex(kind.accent!=null?kind.accent:0xffffff);
-      if(!kind.bossKind)
-        e.mat.color.lerp(rc,Math.min(0.34,0.12+rank*0.06));
+      if(!kind.bossKind&&kind.id!=="god")
+        e.mat.color.lerp(rc,Math.min(0.2,0.06+rank*0.04));
       if(e.mat.emissive){
         e.mat.emissive.setHex(
           kind.accent!=null?kind.accent:0xffffff);
@@ -2854,6 +2884,23 @@ function applyKindTint(mats,kind,rank,areaIdx){
           (kind.id==="god"?(kind.godForm||0)*0.22:0);
       }
       return;}
+    /* generated family textures: desaturated cloth/skin/hair
+       so the rank colour tint still reads over them; gods
+       wear gold cloth, the boss blood-stained cloth */
+    if(e.role==="dress"||e.role==="skin"||e.role==="hair"){
+      var texName=e.role==="hair"?"hair_wet":
+        e.role==="skin"?(kind.id==="god"?"gold_cloth":"skin_melt"):
+        kind.bossKind?"cloth_blood":
+        {normal:"cloth_blood",still:"cloth_wet",swift:"cloth_torn",
+         brute:"cloth_torn",tough:"flesh_wall",screamer:"grub_skin",
+         god:"gold_cloth"}[kind.id]||"cloth_wet";
+      if(e.mat.userData.texName!==texName){
+        e.mat.userData.texName=texName;
+        e.mat.map=pbrTex(texName,"diff",1,1);
+        if("bumpMap" in e.mat)e.mat.bumpMap=e.mat.map;
+        e.mat.needsUpdate=true;
+      }
+    }
     var f=kind[e.role]||[1,1,1];
     if(e.role==="dress"&&!kind.bossKind){
       /* the dress IS the area colour, at the kind's own
@@ -2870,7 +2917,7 @@ function applyKindTint(mats,kind,rank,areaIdx){
          toward white-grey on a phone: drop the colour map
          (bump keeps the cloth relief) so the dress wears
          the area colour itself over its whole area */
-      e.mat.color.setHex(0xe6e2d7).lerp(rc,.12).multiplyScalar(.45+dv*.55);
+      e.mat.color.setHex(0xe6e2d7).lerp(rc,kind.id==="god"?0:.42).multiplyScalar(.45+dv*.55);
     }else{
       e.mat.color.setHex(e.base);
       e.mat.color.r*=f[0];e.mat.color.g*=f[1];e.mat.color.b*=f[2];
@@ -2921,12 +2968,16 @@ function challengePartsOf(obj){
     rim:obj.getObjectByName("rim"),
     gshadow:obj.getObjectByName("gshadow"),
     kit:{},wormSegs:[],bridgeLegs:[],hairPivots:[]};
-  ["kitSpikes","kitCurtain","kitCap","kitArmor","kitHump",
-   "kitWorm","kitBridge","kitTwist","kitArch","kitDuo",
+  ["kitSpikes","kitCurtain","kitCap","kitArmor","kitWall","kitHump",
+   "kitWorm","kitBridge","kitTwist","kitArch","kitSpine","kitDuo",
    "kitSash","kitPauldronL","kitPauldronR","kitHalo","kitHalo2",
    "kitWings","kitHorns","kitCrown","kitVeil","kitBeads",
    "kitBackSpikes","kitTail","kitWreath","kitChains","kitOrb",
-   "kitBanner","kitExtraArms"].forEach(function(n){
+   "kitBanner","kitExtraArms","kitCluster","kitEyes",
+   "kitWet","kitDuoExtra","kitWallFace","kitWallCrowd",
+   "kitFlies","kitLump",
+   "kitSpray","kitBlood","kitMelt","kitMeltL","kitMeltR"]
+   .forEach(function(n){
     parts.kit[n]=obj.getObjectByName(n);});
   obj.traverse(function(o){
     if(o.userData&&o.userData.wormSeg!=null)
@@ -3014,15 +3065,61 @@ function buildKindKit(root,head,armL,armR,mats){
   kit.kitPauldronR=mesh(G.pauldron,accent,
     "kitPauldronR",armR,0.12,0.06,0);
   kit.kitPauldronR.scale.set(2.0,1.0,1.45);
+  /* tough: the nurikabe wall itself. One tall, wide,
+     thin plaster slab to the ground, a tiled cap on
+     top, side pillars, a stone base, and dark cracks
+     crawling over the face of it. The people packed
+     inside it are kitWallCrowd below. */
+  var wall=group("kitWall",root);kit.kitWall=wall;
+  var slabW=mesh(G.chest,accent,"",wall,0,1.36,0);
+  slabW.scale.set(3.55,3.35,0.55);slabW.visible=true;
+  var capW=mesh(G.plate,mats.dress,"",wall,0,2.94,0);
+  capW.scale.set(9.4,0.5,1.7);capW.rotation.x=0.06;
+  capW.visible=true;
+  var capW2=mesh(G.plate,mats.dress,"",wall,0,2.79,0.05);
+  capW2.scale.set(8.8,0.34,1.45);capW2.visible=true;
+  [-1,1].forEach(function(side){
+    var pillar=mesh(G.slab,mats.dress,"",wall,
+      side*1.34,1.36,0);
+    pillar.scale.set(0.8,1.95,1.9);pillar.visible=true;});
+  var baseW=mesh(G.plate,mats.hair,"",wall,0,0.14,0.04);
+  baseW.scale.set(9.0,0.55,1.6);baseW.visible=true;
+  /* cracks: thin dark slashes, branching downward */
+  [[-1.12,2.15,0.5,1.6],[-0.85,1.35,-0.35,1.2],
+   [1.05,2.3,-0.55,1.8],[1.2,1.4,0.3,1.3],
+   [0.15,0.7,0.65,0.95],[-0.3,2.55,0.25,0.85],
+   [0.72,0.95,-0.5,1.0]].forEach(
+    function(cr){
+      var crack=mesh(G.plate,mats.hair,"",wall,
+        cr[0],cr[1],0.16);
+      crack.scale.set(0.1,cr[3],0.08);
+      crack.rotation.z=cr[2];crack.visible=true;});
+  /* plaster patches: paler slabs where the wall was
+     re-daubed, so the surface is not one flat colour */
+  [[-0.88,0.8,1.7,1.2],[0.9,1.85,1.5,1.05],
+   [-0.15,2.45,1.3,0.7]].forEach(
+    function(pa){
+      var patch=mesh(G.plate,mats.dress,"",wall,
+        pa[0],pa[1],0.155);
+      patch.scale.set(pa[2],pa[3],0.06);
+      patch.rotation.z=pa[0]*0.12;patch.visible=true;});
   /* brute: hunched back and a big belly */
   var hump=group("kitHump",root);kit.kitHump=hump;
-  var back=mesh(G.ball,mats.dress,"",hump,0,1.86,-0.48);
-  back.scale.set(1.34,1.1,1.0);back.visible=true;
-  var belly=mesh(G.ball,accent,"",hump,0,1.0,0.4);
-  belly.scale.set(1.22,1.18,0.96);belly.visible=true;
-  /* swift: the arched belly-up back of the bridge crawl */
+  var back=mesh(G.ball,mats.dress,"",hump,0,1.86,-0.42);
+  back.scale.set(0.92,1.15,0.85);back.visible=true;
+  var belly=mesh(G.ball,accent,"",hump,0,1.0,0.34);
+  belly.scale.set(0.85,1.2,0.8);belly.visible=true;
+  /* swift: the arched belly-up back of the bridge crawl,
+     narrow, with the spine ridge showing through */
   var arch=mesh(G.ball,accent,"kitArch",root,0,1.26,-0.42);
-  arch.scale.set(1.18,0.9,1.65);kit.kitArch=arch;
+  arch.scale.set(0.92,0.95,1.85);kit.kitArch=arch;
+  var spine=group("kitSpine",root);kit.kitSpine=spine;
+  for(var spi=0;spi<6;spi++){
+    var spT=spi/5;
+    var vert=mesh(G.seg,accent,"",spine,
+      0,1.62-Math.sin(spT*Math.PI)*0.34,
+      0.28-spT*1.35);
+    vert.scale.set(0.34,0.3,0.42);vert.visible=true;}
   /* still: a diagonal slab, the torso visibly twisted */
   var twist=group("kitTwist",root);kit.kitTwist=twist;
   var slab=mesh(G.slab,accent,"",twist,0.1,1.22,0.3);
@@ -3034,19 +3131,19 @@ function buildKindKit(root,head,armL,armR,mats){
      enemy: a second torso and head beside the first, and
      thick arms wrapped around each other's backs */
   var duo=group("kitDuo",root);kit.kitDuo=duo;
-  var torso2=mesh(G.ball,mats.dress,"",duo,0.98,1.18,-0.02);
-  torso2.scale.set(1.08,1.5,0.9);torso2.visible=true;
-  var belly2=mesh(G.ball,accent,"",duo,0.98,0.92,0.36);
-  belly2.scale.set(0.98,1.0,0.84);belly2.visible=true;
-  var head2=mesh(G.headBall,mats.skin,"",duo,0.92,2.34,0.06);
-  head2.scale.set(0.98,1.18,1.0);head2.visible=true;
-  var hair2=mesh(G.cap,mats.hair,"",duo,0.92,2.58,-0.05);
-  hair2.scale.set(0.9,0.68,0.96);hair2.visible=true;
-  var hug1=mesh(G.hug,mats.dress,"",duo,0.44,1.66,0);
-  hug1.scale.set(1.18,1.18,1.3);
+  var torso2=mesh(G.ball,mats.dress,"",duo,0.6,1.22,-0.02);
+  torso2.scale.set(0.72,1.62,0.72);torso2.visible=true;
+  var belly2=mesh(G.ball,accent,"",duo,0.6,0.92,0.3);
+  belly2.scale.set(0.66,1.05,0.68);belly2.visible=true;
+  var head2=mesh(G.headBall,mats.skin,"",duo,0.56,2.36,0.06);
+  head2.scale.set(0.72,0.9,0.76);head2.visible=true;
+  var hair2=mesh(G.cap,mats.hair,"",duo,0.56,2.56,-0.05);
+  hair2.scale.set(0.68,0.55,0.74);hair2.visible=true;
+  var hug1=mesh(G.hug,mats.dress,"",duo,0.28,1.66,0);
+  hug1.scale.set(0.82,0.82,1.05);
   hug1.rotation.set(Math.PI/2,0,0.55);hug1.visible=true;
-  var hug2=mesh(G.hug2,mats.dress,"",duo,0.44,1.3,0);
-  hug2.scale.set(1.18,1.18,1.3);
+  var hug2=mesh(G.hug2,mats.dress,"",duo,0.28,1.3,0);
+  hug2.scale.set(0.82,0.82,1.05);
   hug2.rotation.set(Math.PI/2,0,2.75);hug2.visible=true;
   /* screamer: segmented worm body trailing on the ground.
      Counter-leaned so the segments stay on the floor while
@@ -3081,13 +3178,18 @@ function buildKindKit(root,head,armL,armR,mats){
         new THREE.Vector3(0,1,0),
         new THREE.Vector3(dx/len,dy/len,dz/len));
       return m;}
-    limb(0,0,0,side*0.34,0.46,-0.54,2.0,accent);
-    limb(side*0.34,0.46,-0.54,side*0.42,-0.66,-0.96,1.45,
+    /* thin human legs, knees bent the wrong way over
+       the arch, long splayed toes gripping the ground */
+    limb(0,0,0,side*0.34,0.46,-0.54,1.3,accent);
+    limb(side*0.34,0.46,-0.54,side*0.42,-0.66,-0.96,0.95,
       mats.skin);
     var foot=mesh(G.foot,mats.skin,"",leg,
       side*0.42,-0.68,-1.04);
-    foot.scale.set(1.4,1.3,1.4);
-    foot.visible=true;});
+    foot.scale.set(1.0,1.1,1.7);
+    foot.visible=true;
+    for(var toi=-1;toi<=2;toi++)
+      limb(side*0.42+toi*0.055,-0.7,-1.14,
+        side*0.42+toi*0.13,-0.76,-1.42,0.5,mats.skin);});
   /* normal: a broad white sash band and front panel —
      the plain white figure the others are read against */
   var sashKit=group("kitSash",root);kit.kitSash=sashKit;
@@ -3117,6 +3219,260 @@ function buildKindKit(root,head,armL,armR,mats){
     wing2.scale.set(1.15,1.0,0.5);
     wing2.rotation.z=side*1.05;wing2.rotation.y=-side*0.3;
     wing2.visible=true;});
+
+  /* ---- disgust pieces, one trigger per family ----
+     screamer: clustered holes over the worm body and
+     cheeks (disease/parasite cue). still: two uneven
+     eyes sunk under the hair curtain. normal: wet
+     strands and sheen streaks. brute: a third small arm
+     growing out of the embrace. tough: eye pits and a
+     mouth crack in the plaster. All reuse kit geometry;
+     no new assets. */
+  var cluster=group("kitCluster",root);kit.kitCluster=cluster;
+  for(var cli=0;cli<4;cli++){
+    var cwr=1-cli*0.2;
+    for(var clj=0;clj<7;clj++){
+      var cla=(clj/7)*Math.PI*1.5-0.6+cli*0.7;
+      var hole=mesh(G.headBall,mats.hair,"",cluster,
+        Math.sin(cla)*0.52*cwr,0.42*cwr+Math.cos(cla)*0.3*cwr,
+        -0.44-cli*0.54+0.42*cwr);
+      var hs=0.1+((cli*7+clj*13)%3)*0.045;
+      hole.scale.set(hs,hs*0.8,hs*0.45);hole.visible=true;}}
+  [-1,1].forEach(function(side){
+    for(var chj=0;chj<5;chj++){
+      var chole=mesh(G.headBall,mats.hair,"",cluster,
+        side*(0.34+((chj*29)%3)*0.1),2.18-((chj*17)%3)*0.13,
+        0.42-((chj*11)%2)*0.1);
+      var chs=0.07+((chj*7)%3)*0.03;
+      chole.scale.set(chs,chs*0.85,chs*0.4);chole.visible=true;}});
+  var eyes=group("kitEyes",head);kit.kitEyes=eyes;
+  var eyeL=mesh(G.headBall,mats.hair,"",eyes,-0.13,0.08,0.3);
+  eyeL.scale.set(0.16,0.22,0.1);eyeL.visible=true;
+  var eyeR=mesh(G.headBall,mats.hair,"",eyes,0.15,0.02,0.3);
+  eyeR.scale.set(0.1,0.13,0.08);eyeR.visible=true;
+  var wet=group("kitWet",root);kit.kitWet=wet;
+  [-1,1].forEach(function(side){
+    for(var wj=0;wj<3;wj++){
+      var strand=mesh(G.spike,mats.hair,"",wet,
+        side*(0.3+wj*0.09),1.98-wj*0.16,0.3-wj*0.05);
+      strand.rotation.x=Math.PI;strand.rotation.z=side*0.1;
+      strand.scale.set(0.55,1.5-wj*0.25,0.4);strand.visible=true;}});
+  [[-0.2,1.05],[0.16,0.9],[0.02,0.62]].forEach(function(st){
+    var streak=mesh(G.plate,mats.skin,"",wet,st[0],st[1],0.4);
+    streak.scale.set(0.16,1.15,0.05);streak.rotation.z=st[0]*0.4;
+    streak.visible=true;});
+  var duoExtra=group("kitDuoExtra",root);kit.kitDuoExtra=duoExtra;
+  var xArm=mesh(G.limb,mats.skin,"",duoExtra,0.62,1.05,0.42);
+  xArm.scale.set(1.5,0.72,1.5);xArm.rotation.z=0.85;
+  xArm.rotation.x=-0.4;xArm.visible=true;
+  var xHand=mesh(G.headBall,mats.skin,"",duoExtra,0.92,0.78,0.58);
+  xHand.scale.set(0.42,0.62,0.42);xHand.visible=true;
+  for(var xfi=-1;xfi<=2;xfi++){
+    var xfin=mesh(G.limb,mats.skin,"",duoExtra,
+      0.92+xfi*0.07,0.58,0.62);
+    xfin.scale.set(0.55,0.3,0.55);
+    xfin.rotation.z=xfi*0.22;xfin.visible=true;}
+  var wallFace=group("kitWallFace",root);kit.kitWallFace=wallFace;
+  [-1,1].forEach(function(side){
+    var pit=mesh(G.headBall,mats.hair,"",wallFace,
+      side*0.3,1.98,0.17);
+    pit.scale.set(0.3,0.42,0.12);pit.visible=true;});
+  var mouthCrack=mesh(G.plate,mats.hair,"kitWallMouth",wallFace,
+    0.02,1.45,0.17);
+  mouthCrack.scale.set(0.14,1.5,0.08);mouthCrack.rotation.z=0.08;
+  mouthCrack.visible=true;kit.kitWallMouth=mouthCrack;
+  /* tough: some ten people packed inside the wall, the
+     human version of a hole full of maggots. Each one
+     pushes out of a dark hole in the plaster -- head,
+     hair, a shoulder or torso, one arm reaching --
+     tilted at whatever angle they were stuffed in at,
+     some sideways, one upside down. animateWallCrowd
+     wriggles each on its own cycle. Kit geometry only,
+     no new assets; hidden past LOD distance. */
+  var wallCrowd=group("kitWallCrowd",root);
+  kit.kitWallCrowd=wallCrowd;
+  /* x, y, tilt, size, seed */
+  [[-1.02,2.32,0.35,0.92,0.0],[-0.34,2.42,-0.5,1.0,1.7],
+   [0.4,2.3,1.25,0.88,3.1],[1.08,2.38,-0.25,0.95,4.6],
+   [-1.12,1.52,-1.35,0.9,2.3],[-0.4,1.58,0.15,1.02,5.4],
+   [0.42,1.5,-0.7,0.94,0.9],[1.14,1.56,0.55,0.9,6.2],
+   [-0.72,0.72,2.85,0.92,3.9],[0.05,0.66,-0.35,1.0,2.8],
+   [0.82,0.74,0.9,0.88,5.9]].forEach(
+    function(pp,pi){
+      var person=new THREE.Group();
+      person.position.set(pp[0],pp[1],0);
+      person.rotation.z=pp[2];
+      person.scale.set(pp[3],pp[3],pp[3]);
+      person.userData.wallPerson=
+        [pp[0],pp[1],pp[2],pp[3],pp[4]];
+      wallCrowd.add(person);
+      /* the hole they are stuffed into */
+      var hole=mesh(G.headBall,mats.hair,"",person,
+        0,-0.05,0.12);
+      hole.scale.set(1.35,1.7,0.22);hole.visible=true;
+      if(pi%4!==3){
+        var torso=mesh(G.ball,pi%2?mats.dress:accent,"",
+          person,0,-0.34,0.16);
+        torso.scale.set(0.55,0.75,0.36);torso.visible=true;}
+      var pHead=mesh(G.headBall,mats.skin,"",person,
+        0,0.24,0.26);
+      pHead.scale.set(0.8,0.98,0.74);pHead.visible=true;
+      pHead.userData.wallHead=1;
+      if(pi%5!==4){
+        var pHair=mesh(G.cap,mats.hair,"",person,
+          0,0.42,0.19);
+        pHair.scale.set(0.85,0.66,0.8);pHair.visible=true;}
+      var armSide=pi%2?1:-1;
+      var pArm=mesh(G.limb,mats.skin,"",person,
+        armSide*0.34,-0.02,0.34);
+      pArm.scale.set(1.15,0.66,1.15);
+      pArm.rotation.z=armSide*0.75;pArm.rotation.x=-0.55;
+      pArm.visible=true;pArm.userData.wallArm=armSide;
+      var pHand=mesh(G.headBall,mats.skin,"",person,
+        armSide*0.58,0.2,0.52);
+      pHand.scale.set(0.36,0.48,0.36);pHand.visible=true;
+      pHand.userData.wallHand=armSide;});
+  /* screamer: a swarm of small flies trailing her --
+     three point layers (head / body / worm) jittered
+     per frame, 38 points in 3 draw calls, no hit
+     judgement, hidden at LOD distance. Positions are
+     animated, so detail clones get their own geometry
+     (see makeChallengeDetailSlot). */
+  var flies=group("kitFlies",root);kit.kitFlies=flies;
+  var flyMat=new THREE.PointsMaterial({color:0x191008,
+    size:0.045,sizeAttenuation:true,transparent:true,
+    opacity:0.92,depthWrite:false});
+  [[16,1.85,2.65,0.4,0.85,0],[12,0.75,1.9,0.55,1.05,0],
+   [10,0.12,0.85,0.45,1.0,-0.7]].forEach(function(fl,li){
+    var pos=new Float32Array(fl[0]*3);
+    for(var fi=0;fi<fl[0];fi++){
+      var fa=fi*2.39996+li*1.7;
+      var fr=fl[3]+((fi*37+li*11)%10)/10*(fl[4]-fl[3]);
+      pos[fi*3]=Math.sin(fa)*fr;
+      pos[fi*3+1]=fl[1]+((fi*53+li*7)%10)/10*(fl[2]-fl[1]);
+      pos[fi*3+2]=Math.cos(fa)*fr+fl[5];}
+    var fgeo=new THREE.BufferGeometry();
+    fgeo.setAttribute("position",
+      new THREE.BufferAttribute(pos,3));
+    var pts=new THREE.Points(fgeo,flyMat);
+    pts.frustumCulled=false;pts.visible=true;
+    pts.userData.kindKit=1;
+    pts.userData.flyBase=pos.slice();
+    flies.add(pts);});
+  /* something moving under the skin: two soft lumps
+     that travel around the torso out of phase with
+     each other, pushing the cloth out as they pass.
+     Normal / still / swift / brute only; the wall is
+     plaster and the god is serene. */
+  var lump=group("kitLump",root);kit.kitLump=lump;
+  [0,1].forEach(function(){
+    var lm=mesh(G.ball,mats.dress,"",lump,0,1.25,0.3);
+    lm.scale.set(0.42,0.55,0.42);lm.visible=true;});
+  /* brute: every few seconds the pair sprays a pale
+     fluid around itself -- pure disgust staging, no
+     damage, 90 points in one draw call, hidden at
+     LOD distance. Seeds are read-only and shared by
+     clones; positions and material are per body. */
+  var spray=group("kitSpray",root);kit.kitSpray=spray;
+  var spraySeeds=[];
+  for(var spi2=0;spi2<90;spi2++){
+    var sa=spi2*2.39996;
+    spraySeeds.push([Math.sin(sa),Math.cos(sa),
+      0.55+((spi2*37)%10)/10*0.9,
+      0.7+((spi2*53)%10)/10*1.1,
+      ((spi2*29)%10)/10*0.25,
+      0.95+((spi2*17)%10)/10*0.75]);}
+  var sprayPos=new Float32Array(90*3);
+  var sprayGeo=new THREE.BufferGeometry();
+  sprayGeo.setAttribute("position",
+    new THREE.BufferAttribute(sprayPos,3));
+  var sprayPts=new THREE.Points(sprayGeo,
+    new THREE.PointsMaterial({color:0xe9e5d6,size:0.055,
+      sizeAttenuation:true,transparent:true,opacity:0,
+      depthWrite:false}));
+  sprayPts.frustumCulled=false;sprayPts.visible=true;
+  sprayPts.userData.kindKit=1;
+  sprayPts.userData.spraySeeds=spraySeeds;
+  spray.add(sprayPts);
+  /* normal: blood welling from the face and dripping,
+     pota-pota -- dark streaks down the cheeks and
+     chest, and 24 droplets that trickle, detach and
+     fall. Pure staging, no damage, hidden at LOD
+     distance. Seeds read-only; positions and material
+     are per body (detail clones individualise Points). */
+  var blood=group("kitBlood",root);kit.kitBlood=blood;
+  var bloodSeeds=[];
+  for(var bli=0;bli<24;bli++){
+    bloodSeeds.push([(bli%3-1)*0.11+((bli*37)%10)/10*0.05-0.025,
+      0.3+((bli*53)%10)/10*0.06,
+      2.2+((bli*29)%10)/10*1.6,
+      ((bli*41)%10)/10*3.8]);}
+  var bloodPos=new Float32Array(24*3);
+  var bloodGeo=new THREE.BufferGeometry();
+  bloodGeo.setAttribute("position",
+    new THREE.BufferAttribute(bloodPos,3));
+  var bloodPts=new THREE.Points(bloodGeo,
+    new THREE.PointsMaterial({color:0x7a1010,size:0.055,
+      sizeAttenuation:true,transparent:true,opacity:0.95,
+      depthWrite:false}));
+  bloodPts.frustumCulled=false;bloodPts.visible=true;
+  bloodPts.userData.kindKit=1;
+  bloodPts.userData.bloodSeeds=bloodSeeds;
+  blood.add(bloodPts);
+  var bloodMat=new THREE.MeshLambertMaterial(
+    {color:0x5c0e0e,emissive:0x1a0202});
+  [[-0.12,2.02,0.31,0.5],[0.13,1.98,0.31,0.62],
+   [0.01,1.55,0.4,1.0],[-0.17,1.35,0.38,0.8]].forEach(
+    function(st2){
+      var streak2=mesh(G.plate,bloodMat,"",blood,
+        st2[0],st2[1],st2[2]);
+      streak2.scale.set(0.07,st2[3],0.04);
+      streak2.rotation.z=st2[0]*0.3;
+      streak2.visible=true;});
+
+  /* still: melted skin hanging off her -- long raw
+     flaps and drips from the neck down the chest, and
+     off both arms and hands, like flesh that has run
+     and set. Three groups so the arm pieces follow
+     the arms: kitMelt on the torso, kitMeltL/R on the
+     shoulder pivots. Arm-local lengths are written
+     against still's arm scale (left armLen 1.8, right
+     armLenR 0.42), so the short right arm carries
+     longer local flaps and still ends up shorter on
+     screen. Pure staging, no damage; the LOD block
+     hides all three past 34m. Reused kit geometry,
+     one extra material per body, ~26 small meshes
+     shown only on still bodies. */
+  var meltMat=new THREE.MeshLambertMaterial(
+    {color:0x9a7a68,emissive:0x2a0f0a});
+  function meltFlap(parent,x,y,z,len,wid,seed){
+    var flap=mesh(G.spike,meltMat,"",parent,x,y,z);
+    flap.rotation.x=Math.PI;
+    flap.scale.set(wid,len,wid*0.62);
+    flap.visible=true;
+    flap.userData.meltBase=[x,y,z,len,wid,seed];
+    var tip=mesh(G.headBall,meltMat,"",parent,
+      x,y-len*0.36,z);
+    tip.scale.set(wid*0.85,wid*1.5,wid*0.6);
+    tip.visible=true;
+    tip.userData.meltTip=[x,y,z,len,wid,seed];
+    return flap;}
+  var melt=group("kitMelt",root);kit.kitMelt=melt;
+  /* neck and chest: skin run down from the throat */
+  meltFlap(melt,-0.17,1.78,0.3,1.05,0.34,0.7);
+  meltFlap(melt,0.05,1.86,0.34,1.3,0.42,2.3);
+  meltFlap(melt,0.24,1.72,0.28,0.8,0.3,4.1);
+  meltFlap(melt,-0.3,1.62,0.2,0.62,0.26,5.6);
+  meltFlap(melt,0.14,1.5,0.36,0.7,0.28,1.4);
+  var meltL=group("kitMeltL",armL);kit.kitMeltL=meltL;
+  meltFlap(meltL,0.04,-0.52,0.06,0.5,0.3,1.1);
+  meltFlap(meltL,-0.05,-0.86,0.05,0.62,0.34,3.2);
+  meltFlap(meltL,0.03,-1.18,0.05,0.55,0.3,5.0);
+  meltFlap(meltL,-0.02,-1.42,0.04,0.42,0.26,0.3);
+  var meltR=group("kitMeltR",armR);kit.kitMeltR=meltR;
+  meltFlap(meltR,0.03,-0.7,0.06,1.15,0.42,2.0);
+  meltFlap(meltR,-0.04,-1.05,0.05,1.35,0.46,4.4);
+  meltFlap(meltR,0.02,-1.38,0.04,1.0,0.38,6.1);
 
   /* species ornaments: one shared set of silhouette pieces,
      shown per species (SPECIES_VIS) so all 35 species read
@@ -3208,12 +3564,25 @@ function applyKindShape(parts,kd){
     if(o)o.visible=!!on;}
   show("kitSpikes",kd.form===3);show("kitCurtain",kd.form===4);
   show("kitCap",kd.form===1);show("kitArmor",kit.armor);
+  show("kitWall",kit.wall);
   show("kitHump",kit.hump);show("kitWorm",kit.worm);
   show("kitBridge",kit.bridge);show("kitTwist",kit.twist);
-  show("kitArch",kit.arch);show("kitDuo",kit.duo);
+  show("kitArch",kit.arch);show("kitSpine",kit.arch);
+  show("kitDuo",kit.duo);
   show("kitPauldronL",kit.pauldron);
   show("kitPauldronR",kit.pauldron);
   show("kitSash",kit.sash);
+  show("kitCluster",kit.cluster);show("kitEyes",kit.eyes);
+  show("kitWet",kit.wet);show("kitDuoExtra",kit.duoExtra);
+  show("kitWallFace",kit.wallFace);
+  show("kitWallCrowd",kit.wallCrowd);
+  show("kitFlies",kit.cluster);
+  show("kitLump",kd.id==="normal"||kd.id==="still"||
+    kd.id==="swift"||kd.id==="brute");
+  show("kitSpray",kd.id==="brute");
+  show("kitBlood",kd.id==="normal");
+  show("kitMelt",kit.melt);show("kitMeltL",kit.melt);
+  show("kitMeltR",kit.melt);
   show("kitHalo",kit.halo);show("kitWings",kit.wings);
   var orn=kd.ornaments||[];
   ["kitHorns","kitCrown","kitVeil","kitBeads","kitBackSpikes",
@@ -3305,6 +3674,14 @@ function makeChallengeDetailSlot(){
   var hem=obj.getObjectByName("hem");
   if(hem)hem.children.slice().forEach(function(c){drop.push(c);});
   lights.forEach(function(l){if(l.parent)l.parent.remove(l);});
+  /* animated point swarms (flies, spray) rewrite their
+     positions and fade their material per body, so a
+     detail clone must not share either with the main
+     body it was cloned from */
+  obj.traverse(function(o){
+    if(o.isPoints){
+      o.geometry=o.geometry.clone();
+      o.material=o.material.clone();}});
   drop.forEach(function(o){if(o.parent)o.parent.remove(o);});
   /* own materials per pooled body, so a kind tint on this body
      never recolours the next ghost lent the same slot */
@@ -4796,6 +5173,7 @@ function respawnChallengeGhost(g){
   g.x=sp.x;g.z=sp.z;g.tx=sp.x;g.tz=sp.z;
   g.lastX=sp.x;g.lastZ=sp.z;g.lastAgo=99;g.clueAgo=99;
   g.awareness=0;g.state="wander";g.dead=false;g.deadT=0;
+  g.lureUntil=0;
   g.lastGodArt=null;
   g.spawnCount=(g.spawnCount||0)+1;
   if(!g.isBoss&&g.areaIdx!==ARENA_INDEX){
@@ -4835,8 +5213,13 @@ var ATTACK_DEF={
     cd:3.1,dmg:1.1,trig:4.4},
   screamer:{type:"fan",range:6.2,angle:62,windup:0.62,
     cd:3.6,dmg:0.7,trig:6.4},
-  still:{type:"beam",range:16,angle:0,windup:0.9,
-    cd:3.5,dmg:1.3,trig:16,trigMin:4.5,width:1.3},
+  /* still tears a flap of her own melted skin off her
+     hand and throws it: a wet black lump, not a beam
+     and not a clean white orb. Range, windup, cooldown
+     and damage are the old beam's, unchanged; only the
+     delivery is now a thrown lump you can sidestep. */
+  still:{type:"throw",range:16,angle:0,windup:0.9,
+    cd:3.5,dmg:1.3,trig:16,trigMin:4.5},
   god:{type:"beam",range:18,angle:0,windup:1.0,
     cd:3.2,dmg:1.5,trig:18,trigMin:5,width:2.2}
 };
@@ -4924,7 +5307,7 @@ function stageAttack(kind,base){
     screamer:{range:8.5,trig:8.3,angle:115,cd:2.25,windup:.93,hint:"叫び　横へ"},
     brute:{range:5.2,trig:5.1,angle:165,cd:1.9,windup:1.05,hint:"薙ぎ払い　後ろへ"},
     tough:{range:6.2,trig:5.9,cd:2.2,windup:1.45,hint:"衝撃波　円の外へ"},
-    still:{range:21,trig:21,width:3.3,cd:2.45,windup:1.08,hint:"貫通光線　横へ"}
+    still:{range:21,trig:21,cd:2.45,windup:1.08,hint:"黒い塊　横へ"}
   };
   return {...base,...up[kind],area:true};
 }
@@ -4999,7 +5382,8 @@ function hurtGhostAttackTarget(g,def,sh=g.atkTargetSh){
   }
 }
 function updateGhostAttack(g,stepDt,d,sees){
-  const casting=hunt.art?.g===g;
+  if(g.atkPoseT>0)g.atkPoseT-=stepDt;
+  const casting=isCastingArt(g);
   if((casting||g.flameChargeT>0)&&!g.isBoss)return;
   if(g.atkCdT>0)g.atkCdT-=stepDt;
   var kind=attackKindOf(g);
@@ -5031,12 +5415,36 @@ function updateGhostAttack(g,stepDt,d,sees){
     var toT=Math.atan2(tp.x-g.x,tp.z-g.z);
     var hit=false;
     if(def.type==="throw"){
-      launchOrb(g,tp.sh);
+      g.atkPoseT=g.atkPoseMax=0.5;
+      if(def.area){
+        /* the grown still throws a lump at every body
+           standing in her old beam line: one lump per
+           body in that line, same damage each */
+        var threw=false;
+        var lfx=Math.sin(g.ry),lfz=Math.cos(g.ry);
+        var inLine=function(px,pz){
+          var along=(px-g.x)*lfx+(pz-g.z)*lfz;
+          var side=Math.abs((px-g.x)*lfz-(pz-g.z)*lfx);
+          return along>0&&along<=range+0.6&&side<=2.0&&
+            hasLOS(g.x,g.z,px,pz);};
+        if(!player.hiddenEffective&&inLine(player.x,player.z)){
+          launchOrb(g,null,def);threw=true;}
+        for(var li=_shikiList.length-1;li>=0;li--){
+          var lsh=_shikiList[li];
+          if(lsh.gone||lsh.hp<=0)continue;
+          if(inLine(lsh.x,lsh.z)){
+            launchOrb(g,lsh,def);threw=true;}}
+        if(!threw)launchOrb(g,tp.sh,def);
+      }else launchOrb(g,tp.sh,def);
       g.atkPhase=0;g.atkTargetSh=null;
-      g.atkCdT=def.cd*rand(0.9,1.15);
+      /* still keeps her old beam cooldown, boss
+         multiplier included; brute's throw is as before */
+      g.atkCdT=def.cd*((kind==="still"&&g.isBoss)?
+        (bossEnraged(g)?.49:.64):1)*rand(0.9,1.15);
       return;
     }
     if(def.type==="charge"){
+      g.atkPoseT=g.atkPoseMax=def.dashTime+0.25;
       g.atkPhase=2;g.atkT=def.dashTime;
       g.atkDirX=Math.sin(g.ry);g.atkDirZ=Math.cos(g.ry);
       g.atkHitDone=false;
@@ -5048,6 +5456,8 @@ function updateGhostAttack(g,stepDt,d,sees){
          body inside it (plus a step of grace) pays */
       hit=td<=range+0.6;
       spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+0.5,g.z,26);
+      if(kind==="tough"||g.bossKindId==="tough")
+        spawnSlamRing(g.x,g.z,range);
       if(typeof sndAtkSlam==="function")sndAtkSlam(g,pd);
       game.shock=Math.max(game.shock,pd<9?0.55:0.2);
     }else if(def.type==="beam"){
@@ -5064,6 +5474,7 @@ function updateGhostAttack(g,stepDt,d,sees){
       hit=td<=range+0.6&&Math.abs(angleDiff(toT,g.ry))<=
         def.angle*Math.PI/360+0.12;
       if(kind==="screamer"&&!def.castingSweep){
+        spawnFlyBurst(g,range);
         challengeScream(g);
         if(typeof sndAtkScream==="function")
           sndAtkScream(g,pd);
@@ -5071,6 +5482,8 @@ function updateGhostAttack(g,stepDt,d,sees){
         sndAtkSwing(g,pd,kind);
     }
     g.atkPhase=0;
+    g.atkPoseT=g.atkPoseMax=(kind==="tough"||
+      g.bossKindId==="tough")?0.85:0.45;
     g.atkCdT=def.cd*(g.isBoss?(bossEnraged(g)?.49:.64):1)*rand(0.9,1.15);
     if(def.area)hit=strikeCrowd(g,def);
     else if(hit)hurtGhostAttackTarget(g,def);
@@ -5119,7 +5532,7 @@ function updateGhostAttack(g,stepDt,d,sees){
   var nearD=nearSh?nearSh.d:1e9;
   var candD=Math.min(playerNear?d:1e9,nearD);
   def=baseDef;
-  /* still strikes close with a short fan instead of beam */
+  /* still strikes close with a short fan instead of throwing */
   if(g.isBoss&&(casting||g.flameChargeT>0)){
     if(candD>7.44)return;
     def={type:"fan",area:true,castingSweep:true,range:4.8,trig:4.8,angle:165,
@@ -5212,7 +5625,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   if(source==="wave"&&HuntRules.duel(g,player,challenge.ghosts))dmg*=3;
   if(!(dmg>0))return false;
   if(dmg===Infinity)dmg=Number.MAX_VALUE;
-  if(g.armorUntil>game.elapsed)dmg*=.6;
+  if(g.armorUntil>game.elapsed)dmg*=.1; /* 硬化: 10分の1 */
   const ally=source==='shiki'||source==='clone';
   dmg=HuntRules.damage(dmg,challenge.killStreak||0,ally?0:hunt.ferocity);
   if(g.isBoss&&g.areaIdx!==6&&source!=="shiki"){
@@ -5454,8 +5867,8 @@ function challengeDamagePlayer(g,reason,dmgMul){
   // Separate per-hit caps and a shared recovery window across all sources.
   dmgTaken=Math.min(dmgTaken,
     Math.max(1,Math.floor((challenge.lifeMax||100)*(g.areaIdx===6?.26:g.isBoss?.45:.32))));
-  dmgTaken=Math.max(1,Math.round(dmgTaken*(reason==="meteor"?1:Math.pow(.99,hunt.armor))));
-  if(weapon.kind==="katana"&&reason!=="meteor"&&HuntRules.duel(g,player,challenge.ghosts))
+  dmgTaken=Math.max(1,Math.round(dmgTaken*(reason==="meteor"||reason==="gravehand"?1:Math.pow(.99,hunt.armor))));
+  if(weapon.kind==="katana"&&reason!=="meteor"&&reason!=="gravehand"&&HuntRules.duel(g,player,challenge.ghosts))
     dmgTaken=Math.max(1,Math.round(dmgTaken*.4));
   hunt.damageReadyAt=game.elapsed+.35;
   challenge.life=Math.max(0,challenge.life-dmgTaken);
@@ -5487,6 +5900,156 @@ function challengeDamagePlayer(g,reason,dmgMul){
   g.awareness=1;g.lastX=hitX;g.lastZ=hitZ;
   g.lastAgo=0;g.clueAgo=0;g.state="chase";
   return true;
+}
+/* ---- organic undulation staging: fly swarm, travelling
+   lumps, brute fluid spray. All sine-smooth, all pure
+   staging: no damage, no hit judgement, and the LOD
+   block hides every one of them past 34m. ---- */
+function animateFlies(flies,t){
+  if(!flies||!flies.visible)return;
+  flies.children.forEach(function(pts,li){
+    var attr=pts.geometry.getAttribute("position");
+    var base=pts.userData.flyBase;
+    if(!attr||!base)return;
+    var arr=attr.array;
+    for(var i=0;i<arr.length;i+=3){
+      var sd=i*1.37+li*4.1;
+      arr[i]=base[i]+Math.sin(t*3.1+sd)*0.14+
+        Math.sin(t*7.3+sd*2.7)*0.045;
+      arr[i+1]=base[i+1]+Math.sin(t*4.3+sd*1.9)*0.11+
+        Math.sin(t*9.1+sd)*0.03;
+      arr[i+2]=base[i+2]+Math.cos(t*2.7+sd*1.3)*0.14+
+        Math.cos(t*6.1+sd*2.3)*0.045;}
+    attr.needsUpdate=true;});
+  var fp=1+Math.sin(t*2.9)*0.05;
+  flies.scale.set(fp,1,fp);
+}
+function animateLump(lump,t,amp){
+  if(!lump||!lump.visible)return;
+  lump.children.forEach(function(lm,li){
+    var a=t*(li?0.62:0.9)+(li?2.6:0);
+    var pulse=(0.85+Math.sin(t*2.6+li*3.1)*0.3)*amp;
+    lm.position.set(Math.sin(a)*0.34,
+      1.28+Math.sin(t*1.25+li*2.2)*0.38,
+      Math.cos(a)*0.3);
+    lm.scale.set(0.42*pulse,0.55*pulse,0.42*pulse);});
+}
+function animateSpray(spray,t){
+  if(!spray)return;
+  var pts=spray.children[0];
+  if(!pts)return;
+  var cycle=4.6,burst=1.15,phase=t%cycle;
+  if(phase>burst){pts.visible=false;return;}
+  pts.visible=true;
+  var attr=pts.geometry.getAttribute("position");
+  var seeds=pts.userData.spraySeeds,arr=attr.array;
+  for(var i=0;i<seeds.length;i++){
+    var sd=seeds[i],lt=phase-sd[4];
+    if(lt<=0){arr[i*3]=0;arr[i*3+1]=-10;arr[i*3+2]=0;
+      continue;}
+    var r=sd[2]*2.1*lt;
+    arr[i*3]=sd[0]*r+0.28;
+    arr[i*3+1]=Math.max(0.03,
+      sd[5]+sd[3]*lt-2.7*lt*lt);
+    arr[i*3+2]=sd[1]*r;}
+  attr.needsUpdate=true;
+  pts.material.opacity=0.85*(1-phase/burst);
+}
+function animateBlood(blood,t){
+  if(!blood||!blood.visible)return;
+  var pts=null;
+  blood.children.forEach(function(c){if(c.isPoints)pts=c;});
+  if(!pts)return;
+  var attr=pts.geometry.getAttribute("position");
+  var seeds=pts.userData.bloodSeeds,arr=attr.array;
+  if(!attr||!seeds)return;
+  for(var i=0;i<seeds.length;i++){
+    var sd=seeds[i],u=((t+sd[3])%sd[2])/sd[2];
+    var y;
+    if(u<0.55)y=2.3-0.38*(u/0.55); /* trickle down the cheek */
+    else{var f=(u-0.55)/0.45;y=1.92-1.86*f*f;} /* detach, fall */
+    arr[i*3]=sd[0];
+    arr[i*3+1]=y<0.04?-10:y;
+    arr[i*3+2]=sd[1];}
+  attr.needsUpdate=true;
+}
+/* still's melted skin: each flap slowly stretches
+   under its own weight and sways a little, the blob
+   at its tip riding the stretch. Viscous, never
+   jerky; absolute values from stored bases, so no
+   accumulation across frames. */
+function animateMelt(melt,t){
+  if(!melt||!melt.visible)return;
+  melt.children.forEach(function(m){
+    var b=m.userData.meltBase,seed;
+    if(b){
+      seed=b[5];
+      var st=1+Math.sin(t*0.55+seed)*0.16+
+        Math.sin(t*0.23+seed*2.7)*0.08;
+      m.scale.set(b[4],b[3]*st,b[4]*0.62);
+      m.position.set(b[0]+Math.sin(t*0.8+seed)*0.012,
+        b[1]-b[3]*(st-1)*0.36,b[2]);
+      m.rotation.z=Math.sin(t*0.7+seed*1.9)*0.07;
+      return;}
+    var tp=m.userData.meltTip;
+    if(tp){
+      seed=tp[5];
+      var st2=1+Math.sin(t*0.55+seed)*0.16+
+        Math.sin(t*0.23+seed*2.7)*0.08;
+      m.position.set(tp[0]+Math.sin(t*0.8+seed)*0.02,
+        tp[1]-tp[3]*0.36*st2,tp[2]);
+      var sq=1+Math.sin(t*0.55+seed-0.6)*0.12;
+      m.scale.set(tp[4]*0.85/sq,tp[4]*1.5*sq,tp[4]*0.6);}});
+}
+function animateMeltAll(kit,t){
+  if(!kit)return;
+  animateMelt(kit.kitMelt,t);
+  animateMelt(kit.kitMeltL,t);
+  animateMelt(kit.kitMeltR,t);
+}
+/* the people packed in the wall: each wriggles in its
+   hole on its own slow cycle -- shifting, twisting,
+   pushing a little further out of the plaster and
+   sinking back, head lolling, arm groping -- never in
+   time with the others, all sine-smooth. Absolute
+   values from stored bases, so no accumulation. */
+function animateWallCrowd(crowd,t){
+  if(!crowd||!crowd.visible)return;
+  crowd.children.forEach(function(person){
+    var b=person.userData.wallPerson;
+    if(!b)return;
+    var sd=b[4];
+    var push=Math.sin(t*0.62+sd*2.1)*0.5+
+      Math.sin(t*1.13+sd*3.7)*0.3;
+    person.position.set(
+      b[0]+Math.sin(t*0.83+sd*1.9)*0.035,
+      b[1]+Math.sin(t*0.71+sd*2.6)*0.04,
+      push*0.055);
+    person.rotation.z=b[2]+
+      Math.sin(t*0.58+sd*2.3)*0.14+
+      Math.sin(t*1.31+sd)*0.05;
+    person.rotation.x=Math.sin(t*0.47+sd*3.1)*0.09;
+    var br=b[3]*(1+Math.sin(t*1.05+sd*4.2)*0.035);
+    person.scale.set(br,br,br);
+    person.children.forEach(function(part){
+      if(part.userData.wallHead){
+        part.rotation.z=Math.sin(t*0.9+sd*2.8)*0.34;
+        part.rotation.x=Math.sin(t*0.66+sd*1.4)*0.22;
+        part.position.z=0.26+
+          Math.max(0,Math.sin(t*0.62+sd*2.1))*0.07;}
+      else if(part.userData.wallArm){
+        var as=part.userData.wallArm;
+        part.rotation.z=as*(0.75+
+          Math.sin(t*1.02+sd*3.3)*0.3);
+        part.rotation.x=-0.55+
+          Math.sin(t*0.79+sd*1.8)*0.34;}
+      else if(part.userData.wallHand){
+        var hs=part.userData.wallHand;
+        part.position.set(
+          hs*(0.58+Math.sin(t*1.02+sd*3.3)*0.07),
+          0.2+Math.sin(t*1.24+sd*2.5)*0.09,
+          0.52+Math.sin(t*0.79+sd*1.8)*0.08);
+        part.rotation.z=Math.sin(t*1.6+sd)*0.4;}});});
 }
 function updateChallenge(dt){
   if(challenge.worldMode&&game.mode==="playing"){
@@ -5535,7 +6098,7 @@ function updateChallenge(dt){
     challenge.pathScanT=0.22;
     var want=[];
     challenge.ghosts.forEach(function(g){
-      if(g.dead||g.staggerT>0)return;
+      if(g.dead||g.staggerT>0||g.lureUntil>game.elapsed)return;
       var tx2=g.state==="wander"?g.tx:g.lastX;
       var tz2=g.state==="wander"?g.tz:g.lastZ;
       if(g.flankT>0&&g.state!=="wander"){
@@ -5716,6 +6279,9 @@ function updateChallenge(dt){
         g.searchBuilt=false;g.searchQueue=null;
         if(d<30)sndChaseStart();
         if(g.kind==="screamer")challengeScream(g);
+        if(g.kind==="swift"&&d<30){
+          g.swiftScreamCd=rand(6,11);
+          sndSwiftScream(g,d);}
       }
     }else{
       g.clueAgo+=stepDt;g.lastAgo+=stepDt;
@@ -5726,6 +6292,24 @@ function updateChallenge(dt){
       }else if(g.state==="search"&&g.lastAgo>34){
         g.state="wander";g.awareness=Math.min(g.awareness,0.25);
         g.flankT=0;pickChallengeWanderTarget(g);
+      }
+    }
+    /* the screamer's cry: for its 5s every enemy knows
+       exactly where the player is and comes straight;
+       when it lapses, anyone not actually seeing or
+       hearing the player forgets and wanders again */
+    if(g.lureUntil>game.elapsed){
+      g.awareness=1;g.state="chase";
+      g.lastX=player.x;g.lastZ=player.z;
+      g.lastAgo=0;g.clueAgo=0;g.flankT=0;
+    }else if(g.lureUntil){
+      g.lureUntil=0;
+      if(!sees&&!hears&&!sensedClose){
+        g.state="wander";
+        g.awareness=Math.min(g.awareness,0.25);
+        g.searchBuilt=false;g.searchQueue=null;
+        g.path=null;g.pathDone=false;g.repathT=0;
+        pickChallengeWanderTarget(g);
       }
     }
     if(g.isBoss&&game.grace<=0&&!prot){
@@ -5750,6 +6334,18 @@ function updateChallenge(dt){
     if(g.escapeT>0)g.escapeT-=stepDt;
     if(g.kind==="screamer"&&g.state==="chase"&&sees&&
        g.screamCd<=0)challengeScream(g);
+    if(g.kind==="swift"){
+      if(g.swiftScreamCd==null)g.swiftScreamCd=rand(1,4);
+      if(g.swiftScreamCd>0)g.swiftScreamCd-=stepDt;
+      else if(g.state==="chase"&&sees&&d<34){
+        g.swiftScreamCd=rand(6,11);
+        sndSwiftScream(g,d);}}
+    if(g.kind==="tough"||(g.isBoss&&g.bossKindId==="tough")){
+      if(g.wallGroanCd==null)g.wallGroanCd=rand(2,7);
+      if(g.wallGroanCd>0)g.wallGroanCd-=stepDt;
+      else if((g.state==="chase"||g.state==="search")&&d<30){
+        g.wallGroanCd=rand(9,15);
+        sndWallGroan(g,d);}}
     /* the strong throw spirit orbs; the red boss breathes
        flame in every area, but never without warning: she
        stops, raises both arms and the fire gathers over her
@@ -5760,7 +6356,7 @@ function updateChallenge(dt){
     g.shotCd-=stepDt;
     /* the strong throw in every area alike: kind, not
        area, decides who shoots */
-    var canShoot=g.isBoss&&hunt.art?.g!==g;
+    var canShoot=g.isBoss&&!isCastingArt(g);
     updateGhostAttack(g,stepDt,d,sees);
     if(g.isBoss&&g.flameChargeT>0){
       if(g.staggerT>0||player.hiddenEffective||prot||
@@ -5882,7 +6478,7 @@ function updateChallenge(dt){
     if(g.flankT>0&&g.state!=="wander"&&d>4.2&&g.staggerT<=0){
       var fp=flankPoint(g);tx=fp.x;tz=fp.z;
     }
-    if((g.variant==="hunter"||g.isBoss)&&g.state==="chase"&&sees&&d>3&&d<21&&!g.atkPhase){
+    if((g.variant==="hunter"||g.isBoss)&&g.state==="chase"&&sees&&d>3&&d<21&&!g.atkPhase&&!(g.lureUntil>game.elapsed)){
       let aim=HuntRules.predict(player.x,player.z,player.velX,player.velZ,Math.min(1.25,d*.145));
       if(!pointBlocked(aim.x,aim.z,.4,true)){tx=aim.x;tz=aim.z}
       if(g.variant)speed*=1.22;
@@ -5924,7 +6520,7 @@ function updateChallenge(dt){
     g.speedNow=(g.speedNow||0)+clamp(speed-(g.speedNow||0),
       -3.4*stepDt,accel*stepDt);
     speed=g.speedNow;
-    if(g.watched||hunt.art?.g===g||(g.atkPhase===1&&g.atkDef?.area)){speed=0;g.speedNow=0;}
+    if((g.watched&&!(g.lureUntil>game.elapsed))||isCastingArt(g)||(g.atkPhase===1&&g.atkDef?.area)){speed=0;g.speedNow=0;}
     /* separation: two of her never stack into one body */
     var sepX=0,sepZ=0,sepN=0;
     var gcx=Math.floor(g.x/5),gcz=Math.floor(g.z/5);
@@ -5950,7 +6546,8 @@ function updateChallenge(dt){
        to the target when the way is actually clear (seen, or a
        verified clear segment), never through a wall */
     var steerX=tx,steerZ=tz;
-    var directOk=(g.state==="chase"&&sees&&
+    var directOk=g.lureUntil>game.elapsed||
+      (g.state==="chase"&&sees&&
         !(g.flankT>0&&d>4.2))||
       (dist2d(g.x,g.z,tx,tz)<26&&
        ((frameNo+g.index)%4===0?
@@ -6107,12 +6704,43 @@ function updateChallenge(dt){
       while(yawD<-Math.PI)yawD+=Math.PI*2;
       g.obj.rotation.y+=yawD*visK;
       var screamPose=g.screamT>0?clamp(g.screamT/0.95,0,1):0;
+      /* still: every joint locked at a wrong angle --
+         baki-baki in pose, smooth in transition. Three
+         tanh cycles hold each joint near one broken
+         extreme, then ease it through to the other;
+         the targets below feed the same exponential
+         interpolation as every other pose, so nothing
+         ever snaps frame to frame. Joint time stops
+         while she is watched, so she freezes mid-break
+         exactly as she freezes mid-step. Attack poses
+         damp the arm terms so the strike still reads. */
+      var jStill=kd.id==="still"||g.bossKindId==="still";
+      if(jStill)g.jointT=(g.jointT||0)+(g.watched?0:dt);
+      var jt=(g.jointT||0)+g.index*2.39;
+      var j1=jStill?Math.tanh(3.4*Math.sin(jt*0.53)):0;
+      var j2=jStill?Math.tanh(3.4*Math.sin(jt*0.37+2.1)):0;
+      var j3=jStill?Math.tanh(3.4*Math.sin(jt*0.71+4.2)):0;
+      var jAtk=(g.atkPhase===1||g.atkPhase===2||
+        g.flameChargeT>0)?0.25:1;
+      /* attack pose envelope: 0 at the strike, 1 at
+         mid-swing, back to 0 as she recovers. Every
+         family's strike reads off this one curve. */
+      var atkEnv=g.atkPoseT>0?
+        Math.sin(Math.PI*(1-g.atkPoseT/
+          (g.atkPoseMax||0.45))):0;
+      var atkKind=g.bossKindId||kd.id;
       var leanT2=(g.state==="chase"?0.19:g.staggerT>0?-0.58:0.07)+
-        kd.lean-screamPose*0.34+
+        kd.lean-screamPose*0.34+j1*0.09+
         (g.isBoss&&g.lungeT>0?0.38:0)+
         (kd.wriggle?Math.sin(g.phase*2.3+1)*0.1:0);
+      if(g.atkPhase===1&&atkKind==="tough")leanT2-=0.14;
+      if(atkKind==="tough")leanT2+=atkEnv*0.62;
+      if(atkKind==="normal")leanT2+=atkEnv*0.3-
+        (g.atkPhase===1?0.08:0);
+      if(atkKind==="swift"&&g.atkPhase===2)leanT2+=0.3;
+      if(atkKind==="screamer")leanT2+=atkEnv*0.22;
       var rollT2=0.05+Math.sin(g.phase)*0.055*(kd.sway||1)*
-        (g.watched?0.08:1)+
+        (g.watched?0.08:1)+j3*0.14+
         (kd.wriggle?Math.sin(g.phase*2.3)*0.27:0)+
         (g.staggerT>0?Math.sin(game.elapsed*30+g.index)*0.13:0);
       var poseK=1-Math.exp(-8*dt);
@@ -6126,49 +6754,106 @@ function updateChallenge(dt){
         if(g.flameChargeT>0)reach=-2.55;
         if(g.atkPhase===1)reach=-2.7;
         if(g.atkPhase===2)reach=-1.5;
-        var swingAmp=(g.watched?0.03:1)*(kd.swing||1);
+        /* normal: plain overhead swing, raised in the
+           windup, chopped down through the strike.
+           brute is deliberately untouched: wind up and
+           swing as before. */
+        if(atkKind==="normal"&&g.atkPoseT>0)
+          reach=-2.45+atkEnv*2.75;
+        var swingAmp=(g.watched?0.03:1)*(kd.swing||1)*
+          (kd.kit&&kd.kit.bridge?0.4:
+           kd.kit&&kd.kit.wall?0.35:1);
         var armK=1-Math.exp(-11*dt);
         if(g.parts.armL){
+          /* still's left arm folds across her body */
           g.parts.armL.rotation.x+=(reach+
-            Math.sin(g.phase)*0.36*swingAmp+stagger*1.05-
+            Math.sin(g.phase)*0.36*swingAmp+stagger*1.05+
+            (-0.3+0.55*j1)*jAtk*(jStill?1:0)-
             g.parts.armL.rotation.x)*armK;
           g.parts.armL.rotation.z+=(-(kd.spreadL!=null?
             kd.spreadL:(kd.armSpread||0.19))+
-            Math.sin(g.phase*0.7)*0.06*swingAmp-stagger*0.18-
+            Math.sin(g.phase*0.7)*0.06*swingAmp-stagger*0.18+
+            (0.55+0.3*j2)*jAtk*(jStill?1:0)-
             g.parts.armL.rotation.z)*armK;}
         if(g.parts.armR){
+          /* still's short right arm cocks out and back */
           g.parts.armR.rotation.x+=(reach*0.82-
-            Math.sin(g.phase)*0.28*swingAmp+stagger*0.8-
+            Math.sin(g.phase)*0.28*swingAmp+stagger*0.8+
+            (0.5-0.75*j2)*jAtk*(jStill?1:0)-
             g.parts.armR.rotation.x)*armK;
           g.parts.armR.rotation.z+=((kd.spreadR!=null?
             kd.spreadR:(kd.armSpread||0.19))+0.04+
-            Math.cos(g.phase*0.6)*0.06*swingAmp+stagger*0.14-
+            Math.cos(g.phase*0.6)*0.06*swingAmp+stagger*0.14+
+            (0.4+0.35*j1)*jAtk*(jStill?1:0)-
             g.parts.armR.rotation.z)*armK;}
         if(g.parts.neck){
           g.parts.neck.rotation.z+=(kd.neck+
-            Math.sin(g.phase*0.43)*0.14*swingAmp+stagger*0.22-
+            Math.sin(g.phase*0.43)*0.14*swingAmp+stagger*0.22+
+            (jStill?Math.tanh(7*Math.sin(jt*0.9))*0.5+
+              0.2*j1:0)-
             g.parts.neck.rotation.z)*armK;
+          /* the neck hangs: a heavy forward droop that
+             deepens and eases on the joint cycle */
           g.parts.neck.rotation.x+=((kd.neckPitch||0)-
-            screamPose*0.62-g.parts.neck.rotation.x)*armK;}
+            screamPose*0.62+
+            (jStill?0.52+0.22*j2:0)-
+            g.parts.neck.rotation.x)*armK;}
         if(g.parts.head){
           var cToP=Math.atan2(player.x-g.x,player.z-g.z)-g.ry;
           while(cToP>Math.PI)cToP-=Math.PI*2;
           while(cToP<-Math.PI)cToP+=Math.PI*2;
-          var cHeadT=(g.state==="chase"||g.seesNow||dNow<9||
-            g.watched)?clamp(cToP,-1,1):
-            Math.sin(g.phase*0.31)*0.38;
-          g.parts.head.rotation.y+=(cHeadT-g.parts.head.rotation.y)*
-            (1-Math.exp(-(g.watched?9:4.5)*dt));
-          g.parts.head.rotation.x=(g.state==="chase"?0.27:0.11)+
-            (kd.headPitch||0)-screamPose*0.55;
-          g.parts.head.rotation.z=-0.13+Math.sin(g.phase*0.31)*0.06-
-            stagger*0.18;}
+          if(kd.kit&&kd.kit.bridge){
+            /* the bridge face never lets go of you: the
+               head cranks around past where a neck should
+               stop, whatever way the body is scuttling,
+               and pitches to keep your eyes. Smooth
+               exponential pursuit, no snapping. */
+            var swHeadT=clamp(cToP,-2.75,2.75);
+            var swYawD=swHeadT-g.parts.head.rotation.y;
+            while(swYawD>Math.PI)swYawD-=Math.PI*2;
+            while(swYawD<-Math.PI)swYawD+=Math.PI*2;
+            g.parts.head.rotation.y+=swYawD*
+              (1-Math.exp(-7*dt));
+            var swPitchT=(g.state==="chase"?0.27:0.11)+
+              (kd.headPitch||0)-
+              Math.atan2((player.camH||1.62)-0.55,
+                Math.max(1.2,dNow))*0.55+
+              Math.sin(g.phase*1.6)*0.045-stagger*0.3;
+            g.parts.head.rotation.x+=(swPitchT-
+              g.parts.head.rotation.x)*(1-Math.exp(-6*dt));
+            var swRollT=-g.obj.rotation.z*0.72+
+              Math.sin(game.elapsed*0.9+g.index*2.39)*0.09-
+              stagger*0.18;
+            g.parts.head.rotation.z+=(swRollT-
+              g.parts.head.rotation.z)*(1-Math.exp(-5*dt));
+          }else{
+            var cHeadT=kd.id==="still"?clamp(cToP,-1.45,1.45):
+              (g.state==="chase"||g.seesNow||dNow<9||
+              g.watched)?clamp(cToP,-1,1):
+              Math.sin(g.phase*0.31)*0.38;
+            /* still keeps her eyes on you through the
+               broken neck: gaze target unchanged, only a
+               slow twist rides on top of it */
+            if(jStill)cHeadT+=0.18*j1;
+            g.parts.head.rotation.y+=(cHeadT-g.parts.head.rotation.y)*
+              (1-Math.exp(-(g.watched?9:4.5)*dt));
+            g.parts.head.rotation.x=(g.state==="chase"?0.27:0.11)+
+              (kd.headPitch||0)-screamPose*0.55+
+              (jStill?0.34+0.18*j3+
+                Math.tanh(5*Math.sin(jt*0.63+1.2))*0.12:0);
+            g.parts.head.rotation.z=-0.13+Math.sin(g.phase*0.31)*0.06-
+              stagger*0.18+
+              (jStill?Math.tanh(7*Math.sin(jt*0.9+0.4))*0.5+
+                0.15*j2:0);
+          }}
         if(g.parts.hem){
+          /* still's hips sit twisted against her waist */
           g.parts.hem.rotation.x+=(Math.sin(g.phase-1.2)*0.08+
-            (g.state==="chase"?0.06:0)-stagger*0.1-
+            (g.state==="chase"?0.06:0)-stagger*0.1+
+            0.16*j3-
             g.parts.hem.rotation.x)*armK;
           g.parts.hem.rotation.z+=(Math.cos(g.phase*0.83)*0.07+
-            stagger*0.12-g.parts.hem.rotation.z)*armK;
+            stagger*0.12+0.3*j2-g.parts.hem.rotation.z)*armK;
           var hflare=(kd.hem||1)*(1+Math.abs(Math.sin(g.phase))*0.05+stagger*0.08);
           g.parts.hem.scale.set(hflare,1,hflare);}
         if(g.parts.hairBack){
@@ -6176,7 +6861,7 @@ function updateChallenge(dt){
             (g.state==="chase"?0.08:0)-stagger*0.12-
             g.parts.hairBack.rotation.x)*armK;
           g.parts.hairBack.rotation.z+=(Math.sin(g.phase*0.57)*0.08+
-            stagger*0.14-g.parts.hairBack.rotation.z)*armK;}
+            stagger*0.14+0.22*j1-g.parts.hairBack.rotation.z)*armK;}
         if(g.parts.kit){
           var orbO=g.parts.kit.kitOrb;
           if(orbO&&orbO.visible)
@@ -6200,58 +6885,262 @@ function updateChallenge(dt){
               Math.max(0,Math.sin(g.phase*3.1-si*1.05))*0.09;});
         if(kd.kit&&kd.kit.bridge&&g.parts.bridgeLegs)
           g.parts.bridgeLegs.forEach(function(leg,li){
-            if(leg)leg.rotation.x=
-              Math.sin(g.phase*1.6+(li?Math.PI:0))*0.24;});
+            if(!leg)return;
+            /* diagonal spider gait: each leg plants and
+               drags in turn, splaying outward on the
+               plant, all sine-smooth */
+            var lgPh=g.phase*1.6+(li?Math.PI:0);
+            leg.rotation.x=Math.sin(lgPh)*0.3;
+            leg.rotation.z=(li?1:-1)*
+              (0.1+Math.max(0,Math.sin(lgPh+0.7))*0.16);
+            leg.position.y=0.66+
+              Math.max(0,Math.cos(lgPh))*0.07;});
         /* grotesque motion, per family: the interpolation
            stays smooth, the wrongness is in the motion
            itself -- snaps, asymmetry, breathing, scuttle */
         var gt=game.elapsed+g.index*2.39;
-        if(kd.id==="still"){
-          /* head snaps between two tilts, body glides */
-          if(g.parts.neck)g.parts.neck.rotation.z+=
-            Math.tanh(7*Math.sin(gt*0.9))*0.34*(g.watched?0.15:1);
-          if(g.parts.head)g.parts.head.rotation.z+=
-            Math.tanh(7*Math.sin(gt*0.9+0.4))*0.22;
+        if(jStill){
+          /* uncanny valley, broken-jointed: the neck
+             droop, head tilt, folded arms and twisted
+             hips are all in the pose targets above, so
+             the interpolation stays smooth and watched
+             freezes the whole broken pose. Here only
+             the torso slab counter-twists and the uneven
+             eyes jitter under the hair. */
+          if(g.parts.kit&&g.parts.kit.kitTwist){
+            g.parts.kit.kitTwist.rotation.y=0.25*j2;
+            g.parts.kit.kitTwist.rotation.z=0.12*j3;}
+          if(g.parts.kit&&g.parts.kit.kitEyes)
+            g.parts.kit.kitEyes.position.y=
+              Math.sin(gt*7.3)*0.008;
+          /* tearing the lump off her own hand: in the
+             windup the long left arm crosses to the
+             short right hand and pulls; at the throw
+             the right arm flings forward and the left
+             lets go */
+          if(g.atkPhase===1&&g.atkDef&&
+             g.atkDef.type==="throw"){
+            if(g.parts.armL){
+              g.parts.armL.rotation.x-=0.85;
+              g.parts.armL.rotation.z+=0.95;}
+            if(g.parts.armR){
+              g.parts.armR.rotation.x-=0.55;
+              g.parts.armR.rotation.z-=0.5;}}
+          if(g.atkPoseT>0&&g.atkDef&&
+             g.atkDef.type==="throw"){
+            if(g.parts.armR)
+              g.parts.armR.rotation.x+=atkEnv*2.1;
+            if(g.parts.armL){
+              g.parts.armL.rotation.x-=atkEnv*0.5;
+              g.parts.armL.rotation.z+=atkEnv*0.4;}}
         }else if(kd.id==="normal"){
-          /* uneven shoulders pumping out of phase */
+          /* wet and uneven: shoulders pump out of phase,
+             the neck dips like something waterlogged, wet
+             strands lag behind the sway */
           if(g.parts.armL)g.parts.armL.rotation.x+=
-            Math.sin(gt*2.2)*0.09;
+            Math.sin(gt*2.2)*0.11;
           if(g.parts.armR)g.parts.armR.rotation.x+=
-            Math.sin(gt*2.2+2.6)*0.13;
-          if(g.parts.neck)g.parts.neck.rotation.x+=
-            Math.max(0,Math.sin(gt*1.1))*0.12;
-        }else if(kd.id==="swift"){
-          /* scuttle: fast small roll and head bobbing */
-          g.obj.rotation.z+=Math.sin(g.phase*3.4)*0.06;
-          if(g.parts.head)g.parts.head.position.y=
-            0.46+Math.abs(Math.sin(g.phase*3.4))*0.05;
+            Math.sin(gt*2.2+2.6)*0.16;
+          if(g.parts.neck){
+            g.parts.neck.rotation.x+=
+              Math.max(0,Math.sin(gt*1.1))*0.15;
+            g.parts.neck.rotation.z+=Math.sin(gt*0.9+0.8)*0.06;}
+          if(g.parts.kit&&g.parts.kit.kitWet){
+            var wetO=g.parts.kit.kitWet;
+            wetO.rotation.z=Math.sin(gt*1.7-0.9)*0.05;
+            wetO.rotation.x=Math.sin(gt*1.3-0.6)*0.04;
+            wetO.position.y=Math.sin(gt*2.2+1.4)*0.015;}
+        }else if(kd.kit&&kd.kit.bridge){
+          /* the charge: arch flattened, head thrust
+             first, legs and arms scrabbling faster --
+             the bridge itself comes at you */
+          if(g.atkPhase===2){
+            g.obj.rotation.x+=0.16;
+            g.obj.position.y+=
+              Math.abs(Math.sin(g.phase*3.2))*0.05;
+            if(g.parts.head)g.parts.head.position.y+=0.06;
+            if(g.parts.armL)g.parts.armL.rotation.x+=
+              Math.sin(g.phase*3.2+Math.PI)*0.3;
+            if(g.parts.armR)g.parts.armR.rotation.x+=
+              Math.sin(g.phase*3.2)*0.3;}
+          /* bridge scuttle: hips roll against the
+             shoulders, arms plant opposite the legs,
+             the arch breathes. Every term is a smooth
+             sine of phase -- wrong, never jerky. */
+          g.obj.rotation.z+=Math.sin(g.phase*1.6)*0.075;
+          g.obj.rotation.x+=Math.sin(g.phase*1.6+1.1)*0.045;
+          if(g.parts.armL){
+            g.parts.armL.rotation.x+=
+              Math.sin(g.phase*1.6+Math.PI)*0.42;
+            g.parts.armL.rotation.z-=
+              0.16+Math.max(0,Math.sin(g.phase*1.6+2.2))*0.2;}
+          if(g.parts.armR){
+            g.parts.armR.rotation.x+=
+              Math.sin(g.phase*1.6)*0.42;
+            g.parts.armR.rotation.z+=
+              0.16+Math.max(0,Math.sin(g.phase*1.6+0.7))*0.2;}
+          if(g.parts.kit&&g.parts.kit.kitArch){
+            var archPulse=1+Math.sin(gt*2.3)*0.05+
+              Math.sin(g.phase*1.6)*0.03;
+            g.parts.kit.kitArch.scale.set(0.92,
+              0.95*archPulse,1.85);}
+          if(g.parts.head){
+            var hb2=Math.sin(g.phase*1.6);
+            g.parts.head.position.y=0.46+hb2*hb2*0.05;}
+          if(g.parts.kit&&g.parts.kit.kitSpine)
+            g.parts.kit.kitSpine.children.forEach(
+              function(vert,vi2){
+                var vp=1+Math.sin(gt*3.4-vi2*0.8)*0.16;
+                vert.scale.set(0.34*vp,0.3*vp,0.42);});
         }else if(kd.id==="brute"){
-          /* heavy breathing, shoulders rolling like a beast */
-          var br=1+Math.sin(gt*1.6)*0.035;
+          /* titan gait: the pair stays locked in its
+             embrace and lurches forward on a slow, heavy
+             stride -- whole body rolling side to side,
+             long arms swinging far out of proportion,
+             the second man lagging half a beat behind.
+             All sine-smooth; the wrongness is the
+             proportions and the weight, never jerk. */
+          var tg=g.phase*0.82;
+          var atkDamp=(g.atkPhase===1||g.atkPhase===2)?0.25:1;
+          g.obj.rotation.z+=Math.sin(tg)*0.11*atkDamp;
+          g.obj.rotation.x+=Math.sin(tg*2+0.6)*0.035*atkDamp;
+          g.obj.position.y+=Math.abs(Math.sin(tg))*0.05*atkDamp;
+          if(g.parts.armL){
+            g.parts.armL.rotation.x+=
+              Math.sin(tg+Math.PI)*0.62*atkDamp;
+            g.parts.armL.rotation.z-=
+              0.12+Math.max(0,Math.sin(tg+0.8))*0.18;}
+          if(g.parts.armR){
+            g.parts.armR.rotation.x+=
+              Math.sin(tg)*0.62*atkDamp;
+            g.parts.armR.rotation.z+=
+              0.12+Math.max(0,Math.sin(tg+Math.PI+0.8))*0.18;}
+          if(g.parts.kit&&g.parts.kit.kitDuo){
+            var duoO=g.parts.kit.kitDuo;
+            duoO.rotation.z=Math.sin(tg-0.55)*0.09*atkDamp;
+            duoO.rotation.x=Math.sin(tg*2-0.4)*0.03*atkDamp;
+            duoO.position.y=Math.abs(Math.sin(tg-0.55))*
+              0.045*atkDamp;}
+          if(g.parts.neck)g.parts.neck.rotation.z+=
+            Math.sin(tg-0.3)*0.1;
+          /* the third arm gropes on its own slow cycle,
+             out of time with both men */
+          if(g.parts.kit&&g.parts.kit.kitDuoExtra){
+            var xd=g.parts.kit.kitDuoExtra;
+            xd.rotation.z=Math.sin(gt*0.9+2.1)*0.16;
+            xd.rotation.x=Math.sin(gt*0.7+0.6)*0.12;
+            xd.position.y=Math.sin(gt*1.1+1.3)*0.03;}
+          var br=1+Math.sin(gt*1.3)*0.03;
           if(g.parts.body)g.parts.body.scale.y=br;
-          if(g.parts.armL)g.parts.armL.rotation.z+=
-            Math.sin(gt*1.6)*0.07;
-          if(g.parts.armR)g.parts.armR.rotation.z-=
-            Math.sin(gt*1.6)*0.07;
-        }else if(kd.id==="tough"){
-          /* slow inhuman breathing, almost no sway */
-          var br2=1+Math.sin(gt*0.8)*0.025;
-          if(g.parts.body)g.parts.body.scale.y=br2;
+        }else if(kd.kit&&kd.kit.wall){
+          /* the wall does not walk: it grinds forward,
+             rocking almost imperceptibly, arms pressing
+             out of the plaster in slow alternation */
+          g.obj.rotation.z+=Math.sin(gt*0.8)*0.02;
+          g.obj.rotation.x+=Math.sin(gt*0.53+1)*0.012;
+          if(g.parts.armL)g.parts.armL.rotation.x+=
+            Math.sin(gt*0.8)*0.16;
+          if(g.parts.armR)g.parts.armR.rotation.x+=
+            Math.sin(gt*0.8+Math.PI)*0.16;
           if(g.parts.neck)g.parts.neck.rotation.x+=
-            Math.sin(gt*0.8)*0.05;
+            Math.sin(gt*0.8)*0.04;
+          /* the mouth crack in the plaster slowly opens
+             and closes, like the wall is breathing
+             through it */
+          if(g.parts.kit&&g.parts.kit.kitWallFace){
+            var wf=g.parts.kit.kitWallFace;
+            var mc=wf.children[2];
+            if(mc)mc.scale.x=0.14+
+              Math.max(0,Math.sin(gt*0.45))*0.13;
+            wf.position.y=Math.sin(gt*0.8+0.4)*0.008;}
+          if(g.parts.kit)
+            animateWallCrowd(g.parts.kit.kitWallCrowd,gt);
+          /* the topple: the whole wall falls toward
+             you through the strike, the packed people
+             reaching as it comes, then it rights
+             itself. Lean is in leanT2 above. */
+          if(g.atkPoseT>0){
+            g.obj.rotation.z+=atkEnv*0.05;
+            if(g.parts.armL)g.parts.armL.rotation.x-=
+              atkEnv*0.7;
+            if(g.parts.armR)g.parts.armR.rotation.x-=
+              atkEnv*0.7;}
         }else if(kd.id==="screamer"){
-          /* jaw working even when silent */
+          /* close or attacking, she thrashes: the whole
+             worm body flails side to side and the head
+             whips, throwing her flies forward */
+          var thrash=(g.atkPhase===1||g.atkPoseT>0)?1:
+            (g.state==="chase"&&dNow<7.5)?0.55:0;
+          if(thrash){
+            g.obj.rotation.z+=Math.sin(gt*23)*0.1*thrash;
+            g.obj.rotation.x+=Math.sin(gt*19+1)*0.07*thrash;
+            g.obj.position.y+=
+              Math.abs(Math.sin(gt*21))*0.06*thrash;
+            if(g.parts.head){
+              g.parts.head.rotation.z+=
+                Math.sin(gt*27)*0.2*thrash;
+              g.parts.head.rotation.x+=
+                Math.sin(gt*24+0.7)*0.14*thrash;}}
+          /* jaw working even when silent; the clustered
+             holes pulse with the worm segments, as if
+             something under the skin is breathing */
           if(g.parts.mouth){
             var jawP=1+Math.max(0,Math.sin(gt*2.7))*0.35;
             g.parts.mouth.scale.y*=jawP;}
           if(g.parts.head)g.parts.head.rotation.z+=
             Math.sin(gt*3.1)*0.08;
+          if(g.parts.kit&&g.parts.kit.kitCluster){
+            var cp=1+Math.sin(g.phase*3.1)*0.045;
+            g.parts.kit.kitCluster.scale.set(cp,cp,1);}
         }else if(kd.id==="god"){
           /* serene: slow float, no sway, halo light pulse
              is in the accent emissive already */
           g.obj.position.y+=0.06+Math.sin(gt*0.9)*0.05;
           g.obj.rotation.z*=0.3;
         }
+        /* organic undulation for every family but the
+           god: body parts wave out of phase with each
+           other, like something soft moving under the
+           surface. Amplitude follows the family: the
+           worm writhes most, the wall barely breathes,
+           the statue-still one least of the movers. */
+        if(kd.id!=="god"){
+          var uAmp=kd.id==="screamer"?1.2:
+            kd.id==="tough"?0.25:kd.id==="still"?0.45:
+            kd.id==="brute"?0.8:1;
+          var uw1=Math.sin(gt*2.3),uw2=Math.sin(gt*3.9+1.7),
+            uw3=Math.sin(gt*1.6+0.5);
+          if(g.parts.body){
+            var udw=kd.dressW||1;
+            var ubx=(g.parts.lod?1.05:1)*udw,
+              ubz=(g.parts.lod?0.88:1)*udw;
+            g.parts.body.scale.set(
+              ubx*(1+(uw1*0.03+uw2*0.018)*uAmp),
+              1+uw3*0.022*uAmp,
+              ubz*(1-(uw1*0.026-uw2*0.014)*uAmp));
+            if(g.parts.rim)g.parts.rim.scale.set(
+              1.032*udw*(1+(uw1*0.03+uw2*0.018)*uAmp),
+              1.006*(1+uw3*0.022*uAmp),
+              1.032*udw*(1-(uw1*0.026-uw2*0.014)*uAmp));}
+          g.obj.rotation.z+=Math.sin(gt*1.9+0.8)*0.018*uAmp;
+          g.obj.rotation.x+=Math.sin(gt*2.6)*0.012*uAmp;
+          if(g.parts.armL)g.parts.armL.rotation.x+=
+            Math.sin(gt*2.3+2.2)*0.05*uAmp;
+          if(g.parts.armR)g.parts.armR.rotation.x+=
+            Math.sin(gt*2.3+4.4)*0.05*uAmp;
+          if(g.parts.neck)g.parts.neck.rotation.z+=
+            Math.sin(gt*1.9+1.4)*0.035*uAmp;
+          if(g.parts.hem)g.parts.hem.rotation.z+=
+            Math.sin(gt*2.1-1.1)*0.04*uAmp;
+          if(g.parts.kit){
+            animateFlies(g.parts.kit.kitFlies,gt);
+            animateLump(g.parts.kit.kitLump,gt,uAmp);
+            if(kd.id==="brute")
+              animateSpray(g.parts.kit.kitSpray,gt);
+            if(kd.id==="normal")
+              animateBlood(g.parts.kit.kitBlood,gt);
+            if(jStill)
+              animateMeltAll(g.parts.kit,gt);}}
         if(g.renderKind==="lod"){
           var farLod=dNow>34;
           if(g.parts.kit)
@@ -6262,6 +7151,32 @@ function updateChallenge(dt){
                 var o=g.parts.kit[n];
                 if(o)o.visible=dNow<=30&&
                   (kd.ornaments||[]).indexOf(n)>=0;});
+          if(g.parts.kit)
+            ["kitCluster","kitEyes","kitWet","kitDuoExtra",
+             "kitWallFace","kitWallCrowd"].forEach(function(n){
+               var o=g.parts.kit[n];
+               if(o)o.visible=!farLod&&
+                 !!(kd.kit&&kd.kit[{kitCluster:"cluster",
+                   kitEyes:"eyes",kitWet:"wet",
+                   kitDuoExtra:"duoExtra",
+                   kitWallFace:"wallFace",
+                   kitWallCrowd:"wallCrowd"}[n]]);});
+          if(g.parts.kit){
+            var fo=g.parts.kit.kitFlies;
+            if(fo)fo.visible=!farLod&&
+              !!(kd.kit&&kd.kit.cluster);
+            var so=g.parts.kit.kitSpray;
+            if(so)so.visible=!farLod&&kd.id==="brute";
+            var bo=g.parts.kit.kitBlood;
+            if(bo)bo.visible=!farLod&&kd.id==="normal";
+            var lo=g.parts.kit.kitLump;
+            if(lo)lo.visible=!farLod&&
+              (kd.id==="normal"||kd.id==="still"||
+               kd.id==="swift"||kd.id==="brute");
+            ["kitMelt","kitMeltL","kitMeltR"].forEach(
+              function(n){
+                var mo=g.parts.kit[n];
+                if(mo)mo.visible=!farLod&&jStill;});}
           if(g.parts.mouth)g.parts.mouth.visible=!farLod;
           if(g.parts.hairFrontL)
             g.parts.hairFrontL.visible=!farLod;
@@ -10620,6 +11535,7 @@ function updateShikigami(dt){
           }
         }
       }
+    if((sh.rootUntil||0)>time){wvx=wvz=0;sh.vx=sh.vz=0;}
     var ease=1-Math.exp(-4.5*sdt);
     sh.vx+=(wvx-sh.vx)*ease;
     sh.vz+=(wvz-sh.vz)*ease;
@@ -11127,10 +12043,15 @@ function shootArrows(){
   syncArrowInstances();
   updateWeaponUI();
 }
-/* spirit orbs: the strong ones throw glowing masses at
-   her; the red boss throws flame, bigger, faster and
-   trailing fire. A katana swing through one, or an arrow
-   meeting one, cancels it; a wall stops it; otherwise move. */
+/* thrown lumps: no clean white spirit orbs any more.
+   What the strong ones throw is a wet black lump --
+   for still, a flap of her own melted skin torn off
+   her hand -- tumbling and dripping as it flies. The
+   red boss alone still throws flame, bigger, faster
+   and trailing fire. A katana swing through one, or
+   an arrow meeting one, cancels it; a wall stops it;
+   otherwise move. Speed, damage and hit tests are
+   exactly what the orb's were. */
 function sndOrbLaunch(pan){
   if(!playSfx("alien",0.3,pan,1.2)){
     tone(1180,420,0.5,"sine",0.05,0,pan);
@@ -11159,26 +12080,171 @@ function sndOrbCancel(){
     noiseSweep(0.16,3600,1200,0.08,"bandpass",0,null,null,2.4);
   }
 }
-var _orbGeo=null;
-function launchOrb(g,targetSh){
+/* tough's slam: the wall topples toward you and the
+   ground answers with a ring. Pooled, purely visual;
+   the damage was already judged by the ring attack. */
+var _slamRings=[];
+function spawnSlamRing(x,z,range){
+  var slot=null;
+  for(var i=0;i<_slamRings.length;i++)
+    if(!_slamRings[i].t){slot=_slamRings[i];break;}
+  if(!slot){
+    if(_slamRings.length>=6)return;
+    var m=new THREE.Mesh(
+      new THREE.RingGeometry(0.86,1,48),
+      new THREE.MeshBasicMaterial({color:0xcbb99a,
+        transparent:true,opacity:0,side:THREE.DoubleSide,
+        depthWrite:false}));
+    m.rotation.x=-Math.PI/2;m.renderOrder=4;
+    m.visible=false;scene.add(m);
+    slot={mesh:m,t:0,max:0.55,range:4.6};
+    _slamRings.push(slot);}
+  slot.t=slot.max;slot.range=range;
+  slot.mesh.position.set(x,groundHeightAt(x,z)+0.09,z);
+  slot.mesh.visible=true;
+}
+function updateSlamRings(dt){
+  for(var i=0;i<_slamRings.length;i++){
+    var r=_slamRings[i];
+    if(!r.t)continue;
+    r.t-=dt;
+    var k=1-Math.max(0,r.t)/r.max;
+    var rad=0.5+k*r.range;
+    r.mesh.scale.set(rad,rad,1);
+    r.mesh.material.opacity=0.55*(1-k)*(1-k);
+    if(r.t<=0){r.t=0;r.mesh.visible=false;}}
+}
+/* screamer's front attack: she thrashes and the flies
+   she carries burst forward in a cone. Pooled points,
+   purely visual; the fan judgement already happened. */
+var _flyBursts=[];
+function spawnFlyBurst(g,range){
+  var slot=null;
+  for(var i=0;i<_flyBursts.length;i++)
+    if(!_flyBursts[i].t){slot=_flyBursts[i];break;}
+  if(!slot){
+    if(_flyBursts.length>=6)return;
+    var n=90;
+    var pos=new Float32Array(n*3);
+    var geo=new THREE.BufferGeometry();
+    geo.setAttribute("position",
+      new THREE.BufferAttribute(pos,3));
+    var pts=new THREE.Points(geo,
+      new THREE.PointsMaterial({color:0x14100c,size:0.09,
+        transparent:true,opacity:0.9,depthWrite:false}));
+    pts.visible=false;pts.frustumCulled=false;
+    scene.add(pts);
+    slot={pts:pts,pos:pos,vel:new Float32Array(n*3),
+      n:n,t:0,max:0.7};
+    _flyBursts.push(slot);}
+  var fx=Math.sin(g.ry),fz=Math.cos(g.ry);
+  var gy=groundHeightAt(g.x,g.z);
+  for(var j=0;j<slot.n;j++){
+    var spread=(Math.random()-0.5)*1.05;
+    var ca=Math.cos(spread),sa=Math.sin(spread);
+    var dx=fx*ca+fz*sa,dz=fz*ca-fx*sa;
+    var sp=range*(1.15+Math.random()*0.9);
+    slot.pos[j*3]=g.x+fx*0.6+(Math.random()-0.5)*0.8;
+    slot.pos[j*3+1]=gy+0.7+Math.random()*1.5;
+    slot.pos[j*3+2]=g.z+fz*0.6+(Math.random()-0.5)*0.8;
+    slot.vel[j*3]=dx*sp;
+    slot.vel[j*3+1]=0.6+Math.random()*1.6;
+    slot.vel[j*3+2]=dz*sp;}
+  slot.pts.geometry.attributes.position.needsUpdate=true;
+  slot.t=slot.max;
+  slot.pts.material.opacity=0.9;
+  slot.pts.visible=true;
+}
+function updateFlyBursts(dt){
+  for(var i=0;i<_flyBursts.length;i++){
+    var b=_flyBursts[i];
+    if(!b.t)continue;
+    b.t-=dt;
+    for(var j=0;j<b.n;j++){
+      /* jitter like live flies, not ballistic dust */
+      b.vel[j*3]+=(Math.random()-0.5)*14*dt;
+      b.vel[j*3+1]+=(Math.random()-0.42)*10*dt;
+      b.vel[j*3+2]+=(Math.random()-0.5)*14*dt;
+      var drag=Math.exp(-2.2*dt);
+      b.vel[j*3]*=drag;b.vel[j*3+1]*=drag;
+      b.vel[j*3+2]*=drag;
+      b.pos[j*3]+=b.vel[j*3]*dt;
+      b.pos[j*3+1]+=b.vel[j*3+1]*dt;
+      b.pos[j*3+2]+=b.vel[j*3+2]*dt;}
+    b.pts.geometry.attributes.position.needsUpdate=true;
+    b.pts.material.opacity=0.9*
+      Math.max(0,b.t)/b.max;
+    if(b.t<=0){b.t=0;b.pts.visible=false;}}
+}
+var _orbGeo=null,_lumpMats=null;
+function launchOrb(g,targetSh,def){
   if(challengeGear.orbs.length>=24)return;
   if(!_orbGeo)_orbGeo=new THREE.SphereGeometry(0.3,14,12);
   var flame=!!g.isBoss;
   var enraged=flame&&bossEnraged(g);
   var col=flame?0xff5a1e:0x9fd8ff;
   var mesh=new THREE.Group();
-  var core=new THREE.Mesh(_orbGeo,
-    new THREE.MeshBasicMaterial({color:flame?0xffd27a:col}));
+  var core;
+  if(flame){
+    core=new THREE.Mesh(_orbGeo,
+      new THREE.MeshBasicMaterial({color:0xffd27a}));
+  }else{
+    /* the lump itself: one squashed black mass with
+       smaller wet lumps stuck to it, raw skin tones
+       showing where it tore. No glow, no additive
+       white -- it reads by silhouette and drip. */
+    if(!_lumpMats)_lumpMats=[
+      new THREE.MeshLambertMaterial(
+        {color:0x17110d,emissive:0x0a0503}),
+      new THREE.MeshLambertMaterial(
+        {color:0x3a2a20,emissive:0x140a06}),
+      new THREE.MeshLambertMaterial(
+        {color:0x6e4f3c,emissive:0x1c0d07})];
+    core=new THREE.Group();
+    var mainLump=new THREE.Mesh(_orbGeo,_lumpMats[0]);
+    mainLump.scale.set(1.25,0.82,1.05);
+    core.add(mainLump);
+    var lumpBits=[[0.24,0.14,0.1,0.62,1],
+      [-0.26,-0.08,0.14,0.52,2],[0.05,-0.24,-0.16,0.58,1],
+      [-0.1,0.22,-0.12,0.44,2],[0.3,-0.16,-0.05,0.4,0]];
+    for(var bi=0;bi<lumpBits.length;bi++){
+      var bb=lumpBits[bi];
+      var bit=new THREE.Mesh(_orbGeo,_lumpMats[bb[4]]);
+      bit.position.set(bb[0],bb[1],bb[2]);
+      bit.scale.set(bb[3]*1.3,bb[3]*0.75,bb[3]);
+      bit.rotation.set(bi*1.3,bi*2.1,bi*0.7);
+      core.add(bit);}
+    /* a torn flap trailing off the lump, still's own
+       skin, stretched thin by the throw */
+    var flap=new THREE.Mesh(_orbGeo,_lumpMats[2]);
+    flap.position.set(-0.34,0.18,-0.05);
+    flap.scale.set(1.15,0.22,0.55);
+    flap.rotation.z=0.7;
+    core.add(flap);
+  }
   var pulseBase=flame?(enraged?2.25:1.9):1;
   if(flame)core.scale.set(pulseBase,pulseBase,pulseBase);
   mesh.add(core);
   var glow=new THREE.Sprite(new THREE.SpriteMaterial({
-    map:softDotTexture(),color:col,transparent:true,
-    opacity:0.9,depthWrite:false,
-    blending:THREE.AdditiveBlending}));
-  var glowS=flame?(enraged?6.2:5.2):2.6;
+    map:softDotTexture(),color:flame?col:0x241812,
+    transparent:true,
+    opacity:flame?0.9:0.5,depthWrite:false,
+    blending:flame?THREE.AdditiveBlending:
+      THREE.NormalBlending}));
+  var glowS=flame?(enraged?6.2:5.2):1.5;
   glow.scale.set(glowS,glowS,1);mesh.add(glow);
   var trail=[];
+  if(!flame){
+    /* drips shed behind the lump, dark and wet */
+    for(var di=0;di<4;di++){
+      var dsp=new THREE.Sprite(new THREE.SpriteMaterial({
+        map:softDotTexture(),color:0x1c130d,
+        transparent:true,opacity:0.55-di*0.1,
+        depthWrite:false}));
+      var ds=0.85-di*0.16;
+      dsp.scale.set(ds,ds*1.25,1);
+      scene.add(dsp);trail.push(dsp);}
+  }
   if(flame){
     /* a tail of fire that lags behind the head, so the
        shot reads as flame in flight, not a glowing ball */
@@ -11220,7 +12286,8 @@ function launchOrb(g,targetSh){
     mesh:mesh,core:core,glow:glow,trail:trail,
     flame:flame,t:0,life:7,pulseBase:pulseBase,
     dmg:Math.max(8,Math.round((g.atkValue||18)*
-      (flame?(enraged?1.35:1):0.85))),
+      (flame?(enraged?1.35:1):
+       (def&&attackKindOf(g)==="still")?def.dmg:0.85))),
     from:g,targetSh:targetSh||null});
   challenge.orbsLaunched=(challenge.orbsLaunched||0)+1;
   if(flame)challenge.flamesLaunched=
@@ -11249,6 +12316,8 @@ function killOrb(i,cancelled){
   challengeGear.orbs.splice(i,1);
 }
 function updateOrbs(dt){
+  updateSlamRings(dt);
+  updateFlyBursts(dt);
   var orbs=challengeGear.orbs;
   for(var i=orbs.length-1;i>=0;i--){
     var o=orbs[i];
@@ -11258,7 +12327,14 @@ function updateOrbs(dt){
     o.mesh.position.set(o.x,o.y,o.z);
     var pulse=(o.pulseBase||(o.flame?1.9:1))*
       (1+Math.sin(o.t*16)*0.18);
-    o.core.scale.set(pulse,pulse,pulse);
+    if(o.flame)o.core.scale.set(pulse,pulse,pulse);
+    else{
+      /* the lump tumbles and squashes as it flies */
+      o.core.rotation.x+=dt*7.3;
+      o.core.rotation.z+=dt*5.1;
+      var sq=1+Math.sin(o.t*13)*0.14;
+      o.core.scale.set(sq,2-sq>0?1/Math.sqrt(sq):1,1);
+    }
     if(o.trail&&o.trail.length){
       var px=o.x,py2=o.y,pz=o.z;
       o.trail.forEach(function(tsp,ti){
@@ -12769,6 +13845,55 @@ function sndScreamCall(g,dist){
   }
   playSfx("scream2",0.4*v,pan,0.94,null,0.06);
 }
+/* swift: the bridge thing comes at you screaming --
+   gyaa. The wail recording pitched up when its global
+   gate is free, a synth shriek otherwise; no new
+   asset, so title preload is untouched. One scream
+   at a time across the whole pack, volume falls
+   with distance, per-ghost cooldown in the AI. */
+var _swiftScreamAt=0;
+function sndSwiftScream(g,dist){
+  if(!AC)return;
+  var now=(typeof performance!=="undefined"?performance.now():0);
+  if(now-_swiftScreamAt<2400)return;
+  _swiftScreamAt=now;
+  var pan=relPan(g.x,g.z)*0.8;
+  var v=clamp(1.12-dist/36,0.08,1);
+  if(_sfxBufs.wail&&
+     AC.currentTime-(sampleClock.wail??-10)>=3.1){
+    playSfx("ghostvoice",0.62*v,pan,rand(1.32,1.48));
+    noiseSweep(0.5,3400,1100,0.07*v,"bandpass",0.03,pan,null,2);
+  }else{
+    tone(950,1750,0.14,"sawtooth",0.13*v,0,pan);
+    tone(1750,640,0.55,"sawtooth",0.15*v,0.12,pan);
+    tone(2380,900,0.5,"triangle",0.06*v,0.12,pan);
+    noiseSweep(0.6,3200,900,0.1*v,"bandpass",0.05,pan,null,2);
+  }
+}
+/* tough: the people packed in the wall groan together
+   -- several low voices at slightly different pitches
+   starting a beat apart, muffled as if through plaster.
+   The wail recording pitched right down when its gate
+   is free, detuned synth voices otherwise; no new
+   asset. One groan at a time across all walls, volume
+   falls with distance, per-ghost cooldown in the AI. */
+var _wallGroanAt=0;
+function sndWallGroan(g,dist){
+  if(!AC)return;
+  var now=(typeof performance!=="undefined"?performance.now():0);
+  if(now-_wallGroanAt<6000)return;
+  _wallGroanAt=now;
+  var pan=relPan(g.x,g.z)*0.8;
+  var v=clamp(1.05-dist/32,0.06,1);
+  if(_sfxBufs.wail&&
+     AC.currentTime-(sampleClock.wail??-10)>=3.1)
+    playSfx("ghostvoice",0.34*v,pan,rand(0.52,0.62));
+  [98,117,147,175].forEach(function(fr,i){
+    var f=fr*rand(0.94,1.06);
+    tone(f,f*0.72,1.5,"sawtooth",0.05*v,i*0.19,pan);
+    tone(f*2.02,f*1.45,1.3,"triangle",0.028*v,i*0.19+0.03,pan);});
+  noiseSweep(1.6,520,210,0.07*v,"lowpass",0.05,pan,null,1.2);
+}
 /* the kill sound changes with what died: pitch by kind,
    deeper with respawn level, brighter with the streak,
    and the boss gets a bell and a fall that fills the ear */
@@ -13734,11 +14859,54 @@ function updateGhostVisual(dt,time,dist){
   var mainScream=mainKind&&mainKind.screamT>0?
     clamp(mainKind.screamT/0.95,0,1):0;
   var mkd=mainKind?kindOf(mainKind):null;
-  if(mainKind)leanT+=mkd.lean-mainScream*0.36+
+  /* still on the full model: same broken-joint cycles
+     as the pooled bodies, here with elbows, wrists,
+     knees and ankles to break as well. Joint time
+     stops while she is watched or frozen, so the
+     whole wrong pose holds still under your gaze;
+     every term feeds a lerp target, never a raw
+     per-frame addition, so transitions stay smooth. */
+  var isStillMain=!!(mkd&&(mkd.id==="still"||
+    (mainKind&&mainKind.bossKindId==="still")));
+  if(isStillMain)A.jointT=(A.jointT||0)+
+    ((frozen||(mainKind&&mainKind.watched))?0:dt);
+  var mjt=(A.jointT||0)+
+    (mainKind?mainKind.index*2.39:0);
+  var mj1=isStillMain?Math.tanh(3.4*Math.sin(mjt*0.53)):0;
+  var mj2=isStillMain?Math.tanh(3.4*Math.sin(mjt*0.37+2.1)):0;
+  var mj3=isStillMain?Math.tanh(3.4*Math.sin(mjt*0.71+4.2)):0;
+  var mjAtk=(mainKind&&(mainKind.atkPhase===1||
+    mainKind.atkPhase===2||mainKind.flameChargeT>0))?0.25:1;
+  if(mainKind)leanT+=mkd.lean-mainScream*0.36+mj1*0.09+
     (mkd.wriggle?Math.sin(A.phase*2.3+1)*0.1:0);
+  /* attack pose on the nearest body, same envelope
+     as the pooled bodies */
+  var mainAtkEnv=mainKind&&mainKind.atkPoseT>0?
+    Math.sin(Math.PI*(1-mainKind.atkPoseT/
+      (mainKind.atkPoseMax||0.45))):0;
+  var mainAtkKind=mainKind?
+    (mainKind.bossKindId||mkd.id):null;
+  if(mainKind&&mainKind.atkPhase===1&&
+     mainAtkKind==="tough")leanT-=0.14;
+  if(mainAtkKind==="tough")leanT+=mainAtkEnv*0.62;
+  if(mainAtkKind==="normal")leanT+=mainAtkEnv*0.3-
+    (mainKind&&mainKind.atkPhase===1?0.08:0);
+  if(mainAtkKind==="swift"&&mainKind&&
+     mainKind.atkPhase===2)leanT+=0.3;
+  if(mainAtkKind==="screamer")leanT+=mainAtkEnv*0.22+
+    ((mainKind&&(mainKind.atkPhase===1||
+      mainKind.atkPoseT>0))?
+      Math.sin(time*19+1)*0.07:0);
   ghostGroup.rotation.x=lerp(ghostGroup.rotation.x,leanT,1-Math.exp(-(chasing?5:2.6)*dt));
   var rollT=reducedMotion?0.02:0.035+Math.sin(A.phase)*0.05*speedF*(mkd?(mkd.sway||1):1)+Math.sin(time*1.31)*0.02+clamp(A.yawRate,-2,2)*0.035+
     (mkd&&mkd.wriggle?Math.sin(A.phase*2.3)*0.17:0)+
+    (mkd&&mkd.kit&&mkd.kit.bridge?Math.sin(A.phase*1.6)*0.075:0)+
+    (mkd&&mkd.kit&&mkd.kit.wall?Math.sin(time*0.8)*0.02:0)+
+    (mkd&&mkd.id==="brute"?Math.sin(A.phase*0.82)*0.1*speedF:0)+
+    (mainAtkKind==="screamer"&&mainKind&&
+      (mainKind.atkPhase===1||mainKind.atkPoseT>0)?
+      Math.sin(time*23)*0.1:0)+
+    mj3*0.14+
     mainStagger*Math.sin(time*27)*0.11;
   if(frozen)rollT=A.frozenRoll;
   ghostGroup.rotation.z=lerp(ghostGroup.rotation.z,rollT,1-Math.exp(-4*dt));
@@ -13755,10 +14923,18 @@ function updateGhostVisual(dt,time,dist){
   var neckTilt=(A.headTilt+(A.tiltBase||0)+
     (mkd?(mkd.neck-0.36):0)+(chasing?-0.1:0)-scare*0.22)*
     (menuModeEarly?0.36:1);
+  /* swift: the face stays level and locked on you;
+     the random head-tilt snaps would break the stare */
+  if(mkd&&mkd.kit&&mkd.kit.bridge)neckTilt*=0.3;
+  /* still: the neck hangs broken to one side, easing
+     between two wrong tilts on the joint cycle */
+  if(isStillMain)neckTilt+=
+    Math.tanh(7*Math.sin(mjt*0.9))*0.5+0.2*mj1;
   ghostParts.neck.rotation.z=lerp(ghostParts.neck.rotation.z,neckTilt,
-    Math.min(1,dt*A.headSnapRate));
+    Math.min(1,dt*(isStillMain?3.2:A.headSnapRate)));
   ghostParts.neck.rotation.x=lerp(ghostParts.neck.rotation.x||0,
-    mkd?(mkd.neckPitch||0):0,Math.min(1,dt*4));
+    (mkd?(mkd.neckPitch||0):0)+
+    (isStillMain?0.52+0.22*mj2:0),Math.min(1,dt*4));
   var menuMode=typeof game!=="undefined"&&
     (game.mode==="title"||game.mode==="menu");
   var gazeX=menuMode?camera.position.x:player.x;
@@ -13769,20 +14945,51 @@ function updateGhostVisual(dt,time,dist){
   while(relYaw<-Math.PI)relYaw+=Math.PI*2;
   var waiting=menuMode||(!chasing&&!caughtMode&&dist<8.5&&
     typeof playerProtected==="function"&&playerProtected());
+  var isSwiftMain=!!(mkd&&mkd.kit&&mkd.kit.bridge);
   var staring=chasing||ghost.seesNow||frozen||waiting||dist<8.5||ghost.pauseTimer>0;
-  var headYawT=staring?clamp(relYaw,-1.05,1.05):Math.sin(time*0.43)*0.42;
-  if(dist<6&&!reducedMotion)
+  /* swift: eyes on you always, head cranked around
+     past the neck's limit, whichever way the bridged
+     body is moving; pursuit is exponential, so the
+     turn is smooth even when it is impossible */
+  var headYawT=isSwiftMain?clamp(relYaw,-2.75,2.75):
+    isStillMain?clamp(relYaw,-1.45,1.45)+0.18*mj1:
+    staring?clamp(relYaw,-1.05,1.05):Math.sin(time*0.43)*0.42;
+  if(dist<6&&!reducedMotion&&!isSwiftMain)
     headYawT+=Math.sin(time*7.3)*0.012+Math.sin(time*13.1)*0.006;
-  ghostParts.head.rotation.y=lerp(ghostParts.head.rotation.y,headYawT,
+  if(isSwiftMain){
+    var swYawD2=headYawT-ghostParts.head.rotation.y;
+    while(swYawD2>Math.PI)swYawD2-=Math.PI*2;
+    while(swYawD2<-Math.PI)swYawD2+=Math.PI*2;
+    ghostParts.head.rotation.y+=swYawD2*(1-Math.exp(-7*dt));
+  }else ghostParts.head.rotation.y=lerp(ghostParts.head.rotation.y,headYawT,
     1-Math.exp(-(frozen?9:3.4)*dt));
   var headPitchT=(chasing?0.3:menuMode?0.04:waiting?0.18:0.09)+
     B.headDown*(menuMode?0.25:0.7)+(mkd?(mkd.headPitch||0):0);
-  if(dist<5)headPitchT=clamp(Math.atan2(2.35-player.camH,Math.max(0.6,dist))*0.5,0.06,0.46);
+  if(isSwiftMain)headPitchT-=
+    Math.atan2((player.camH||1.62)-0.55,Math.max(1.2,dist))*0.55;
+  else if(dist<5&&!isStillMain)headPitchT=clamp(Math.atan2(2.35-player.camH,Math.max(0.6,dist))*0.5,0.06,0.46);
+  /* still's head hangs heavy off the broken neck,
+     even point blank; the gaze yaw above is what
+     keeps her eyes on you through it */
+  if(isStillMain)headPitchT+=0.34+0.18*mj3+
+    Math.tanh(5*Math.sin(mjt*0.63+1.2))*0.12;
   if(ghost.headSnap>0)headPitchT+=Math.sin(ghost.headSnap*20)*0.06;
   ghostParts.head.rotation.x=lerp(ghostParts.head.rotation.x,
     headPitchT-mainStagger*0.5,1-Math.exp(-(mainStagger>0?11:4)*dt));
   ghostParts.head.rotation.z=lerp(ghostParts.head.rotation.z,
-    -neckTilt*0.36+(dist<6?0.05:0),Math.min(1,dt*A.headSnapRate));
+    -neckTilt*0.36+(dist<6?0.05:0)+
+    (isStillMain?Math.tanh(7*Math.sin(mjt*0.9+0.4))*0.5+
+      0.15*mj2:0),
+    Math.min(1,dt*(isStillMain?3.2:A.headSnapRate)));
+  if(mainAtkKind==="screamer"&&mainKind&&
+     (mainKind.atkPhase===1||mainKind.atkPoseT>0||
+      (mainKind.state==="chase"&&dist<7.5))){
+    var mThrash=(mainKind.atkPhase===1||
+      mainKind.atkPoseT>0)?1:0.55;
+    ghostParts.head.rotation.z+=
+      Math.sin(time*27)*0.2*mThrash;
+    ghostParts.head.rotation.x+=
+      Math.sin(time*24+0.7)*0.14*mThrash;}
   var mouthT=(chasing?1.7:(waiting?0.95:(dist<6?1.25:0.62+Math.sin(time*1.7)*0.14))+scare*0.55)*
     (mkd?(mkd.mouth||1):1);
   if(mainScream)mouthT=2.3;
@@ -13809,6 +15016,16 @@ function updateGhostVisual(dt,time,dist){
         (jerky?0.2+0.34*speedF:0.07+0.13*speedF)*
         (mkd?(mkd.swing||1):1))*
         (i===0?1:0.78)+A.armLag*(i===0?1:0.72);
+    /* swift: arms are front legs of the bridge, planting
+       diagonally opposite the kit legs, sine-smooth */
+    if(isSwiftMain&&!frozen)
+      swing=Math.sin(A.phase*1.6+(i===0?Math.PI:0))*0.42*
+        (0.35+0.65*speedF);
+    /* brute: titan arms -- long, slow, swinging far past
+       what the stride earns, opposite each other */
+    if(mkd&&mkd.id==="brute"&&!frozen)
+      swing=Math.sin(A.phase*0.82+(i===0?Math.PI:0))*0.62*
+        (0.3+0.7*speedF);
     var nearReach=clamp((9-dist)/6,0,1);
     var reach=mainStagger>0?(i===0?-0.25:0.35)+
         Math.sin(time*21+i*3)*0.22*mainStagger:
@@ -13821,8 +15038,31 @@ function updateGhostVisual(dt,time,dist){
       reach=(chasing?mkd.armChase:mkd.armBase)+
         (i===0?0:0.12);
     reach-=scare*(i===0?0.42:0.3);
+    /* still: left arm folds across her, the short
+       right arm cocks back -- shoulders broken first,
+       elbows and wrists below */
+    if(isStillMain)reach+=(i===0?
+      (-0.3+0.55*mj1):(0.5-0.75*mj2))*mjAtk;
     if(mainKind&&mainKind.flameChargeT>0)
       reach=i===0?-2.62:-2.44;
+    if(mainKind&&mainKind.atkPhase===1&&
+       mainAtkKind!=="brute"&&mainAtkKind!=="god")
+      reach=i===0?-2.7:-2.55;
+    if(mainAtkKind==="normal"&&mainKind&&
+       mainKind.atkPoseT>0)
+      reach=-2.45+mainAtkEnv*2.75+(i===0?0:0.18);
+    if(mainAtkKind==="tough"&&mainKind&&
+       mainKind.atkPoseT>0)
+      reach-=mainAtkEnv*0.7;
+    if(isStillMain&&mainKind&&mainKind.atkDef&&
+       mainKind.atkDef.type==="throw"){
+      if(mainKind.atkPhase===1)
+        reach+=i===0?-0.85:-0.55;
+      else if(mainKind.atkPoseT>0)
+        reach+=i===0?-mainAtkEnv*0.5:mainAtkEnv*2.1;}
+    if(isSwiftMain&&mainKind&&mainKind.atkPhase===2)
+      swing+=Math.sin(A.phase*3.2+
+        (i===0?Math.PI:0))*0.3;
     var tremor=(chasing&&!reducedMotion)?
       Math.sin(time*(i===0?23:17)+i*7)*(i===0?0.026:0.017):0;
     arm.shoulder.rotation.x=lerp(arm.shoulder.rotation.x,
@@ -13834,19 +15074,34 @@ function updateGhostVisual(dt,time,dist){
         (mkd.spreadR!=null?mkd.spreadR:(mkd.armSpread||0.19))):
       arm.side*((chasing?0.1:0.02)+(B.armSpread||0.12)*0.25+
         (mkd?((mkd.armSpread||0.19)-0.19):0));
+    if(isStillMain)spreadT+=(i===0?
+      (0.55+0.3*mj2):(0.4+0.35*mj1))*mjAtk;
+    if(isStillMain&&mainKind&&mainKind.atkDef&&
+       mainKind.atkDef.type==="throw"){
+      if(mainKind.atkPhase===1)
+        spreadT+=i===0?0.95:-0.5;
+      else if(mainKind.atkPoseT>0&&i===0)
+        spreadT+=mainAtkEnv*0.4;}
     arm.shoulder.rotation.z=lerp(arm.shoulder.rotation.z,
       spreadT+
       Math.sin(time*1.13+i*2.4)*0.03+A.hairSide*0.12,Math.min(1,dt*3));
+    /* still's elbows: the left hyperextends backward,
+       the right folds shut; wrists break the other way */
     arm.elbow.rotation.x=lerp(arm.elbow.rotation.x,
       (chasing?(i===0?-0.42:-0.26):menuMode?(i===0?-0.34:-0.08):
         waiting?-0.24:(i===0?-0.46:-0.16))+
-      Math.sin(phase-1.05)*0.17*speedF+A.armLag*0.55,
+      Math.sin(phase-1.05)*0.17*speedF+A.armLag*0.55+
+      (isStillMain?(i===0?(0.75+0.35*mj2):
+        (-0.85+0.3*mj1))*mjAtk:0),
       Math.min(1,dt*(jerky?5.2:3.2)));
-    arm.elbow.rotation.z=arm.side*(0.14+Math.sin(phase-1.3)*0.06*speedF)+A.hairSide*0.1;
+    arm.elbow.rotation.z=arm.side*(0.14+Math.sin(phase-1.3)*0.06*speedF)+A.hairSide*0.1+
+      (isStillMain?arm.side*(i===0?0.5*mj3:-0.45*mj2)*mjAtk:0);
     arm.hand.rotation.x=lerp(arm.hand.rotation.x,
-      Math.sin(time*1.9+i*3.1)*0.16+(chasing?-0.5:waiting?-0.28:(i===0?0.34:0.12))+A.armLag*0.8,
+      Math.sin(time*1.9+i*3.1)*0.16+(chasing?-0.5:waiting?-0.28:(i===0?0.34:0.12))+A.armLag*0.8+
+      (isStillMain?(i===0?-0.7*mj3:0.8*mj1)*mjAtk:0),
       Math.min(1,dt*4.2));
-    arm.hand.rotation.z=arm.side*(0.08+Math.sin(time*1.37+i*2.2)*0.09)+A.hairSide*0.18;
+    arm.hand.rotation.z=arm.side*(0.08+Math.sin(time*1.37+i*2.2)*0.09)+A.hairSide*0.18+
+      (isStillMain?arm.side*0.55*(i===0?mj2:-mj3)*mjAtk:0);
     /* sleeve cloth answers the arm late: drape and cuff swing
        against the shoulder motion instead of riding it rigidly */
     if(arm.drape){
@@ -13874,9 +15129,17 @@ function updateGhostVisual(dt,time,dist){
           Math.sin(time*(i===0?7:5.4)+f.seed+fi*0.7)*0.32
         :waiting?0.48+Math.sin(time*0.9+f.seed+fi*0.9)*0.24
         :0.34+Math.sin(time*1.6+f.seed+fi*0.8)*0.22;
+      /* swift: fingers splay wide and scrabble in a
+         slow wave, gripping at the ground it bridges on */
+      if(isSwiftMain)curl=0.55+
+        Math.sin(time*3.1+f.seed+fi*1.15)*0.38;
+      /* still: alternate fingers clawed and limp */
+      if(isStillMain)curl+=(fi%2?0.5:-0.32)+
+        Math.sin(mjt*1.3+fi*1.7)*0.14;
       f.joint.rotation.x=lerp(f.joint.rotation.x,curl,Math.min(1,dt*6));
       f.base.rotation.x=lerp(f.base.rotation.x,curl*0.42,Math.min(1,dt*5));
-      f.base.rotation.z=f.baseZ+((chasing||waiting)?(f.baseZ)*0.9:0);
+      f.base.rotation.z=f.baseZ*(isSwiftMain?2.1:
+        ((chasing||waiting)?1.9:1));
     });
   });
 
@@ -13891,33 +15154,64 @@ function updateGhostVisual(dt,time,dist){
       rawPhase+Math.sin(rawPhase)*0.05;
     var swing=Math.sin(legPhase)*(jerky?0.46:0.16)*speedF;
     var hipT=swing-leg.lift*(jerky?0.34:0.12)+(jerky?0:(0.08+0.14*(B.drag||0.6))*speedF);
+    /* swift: the body's own legs fold up under the arch,
+       knees bent hard, stepping against the arms */
+    if(isSwiftMain)hipT=0.85+
+      Math.sin(A.phase*1.6+(i===0?0:Math.PI))*0.34*speedF;
+    /* brute: heavy titan stride, knees barely bending */
+    if(mkd&&mkd.id==="brute")
+      hipT=Math.sin(A.phase*0.82+(i===0?0:Math.PI))*
+        0.5*speedF;
+    /* still: hips locked at uneven angles under the
+       twisted waist, one leg trailing wrong */
+    if(isStillMain)hipT+=(i===0?0.22+0.18*mj2:
+      -0.3+0.15*mj1);
     leg.hip.rotation.x=lerp(leg.hip.rotation.x,hipT,Math.min(1,dt*(jerky?10:5)));
-    leg.hip.rotation.z=leg.side*(0.035+Math.sin(legPhase)*0.025*speedF);
+    leg.hip.rotation.z=leg.side*(0.035+Math.sin(legPhase)*0.025*speedF)+
+      (isStillMain?(i===0?-0.2-0.12*mj3:0.26+0.1*mj2):0);
     var kneeT=clamp(0.12+leg.lift*(jerky?0.78:0.42)+
       Math.max(0,-Math.cos(legPhase))*(jerky?0.34:0.16)*speedF+
       (jerky?0:0.18*(B.drag||0.6)*speedF),0.05,1.05);
+    if(isSwiftMain)kneeT=1.0+
+      Math.sin(A.phase*1.6+(i===0?0:Math.PI)+0.8)*0.22;
+    if(mkd&&mkd.id==="brute")kneeT=0.16+
+      Math.max(0,-Math.cos(A.phase*0.82+(i===0?0:Math.PI)))*
+      0.2*speedF;
+    /* still: one knee bends backward, the other
+       stays folded; ankles roll outward */
+    if(isStillMain)kneeT+=(i===0?-0.55+0.2*mj1:
+      0.55+0.25*mj3);
     if(leg.knee)leg.knee.rotation.x=lerp(leg.knee.rotation.x,kneeT,
       Math.min(1,dt*(jerky?9:4.5)));
     leg.foot.rotation.x=lerp(leg.foot.rotation.x,
-      -swing*0.42-kneeT*0.38-leg.lift*0.34+0.1+(jerky?0:0.24*(B.drag||0.6)*speedF),
+      -swing*0.42-kneeT*0.38-leg.lift*0.34+0.1+(jerky?0:0.24*(B.drag||0.6)*speedF)+
+      (isStillMain?(i===0?0.45*mj2:-0.5*mj1):0),
       Math.min(1,dt*7));
-    leg.foot.rotation.z=leg.side*0.05+Math.sin(legPhase-0.8)*0.04*speedF;
+    leg.foot.rotation.z=leg.side*0.05+Math.sin(legPhase-0.8)*0.04*speedF+
+      (isStillMain?leg.side*(i===0?0.4:0.55):0);
   });
 
   /* hair and hem springs were integrated above from acceleration
      and turning; here they only shape the cloth and hair mass. */
   if(ghostParts.bodyMesh){
-    ghostParts.bodyMesh.rotation.x=clamp(A.hemSwing,-0.09,0.09);
+    /* still's waist is twisted against her hips */
+    ghostParts.bodyMesh.rotation.x=clamp(A.hemSwing,-0.09,0.09)+
+      0.1*mj1;
     ghostParts.bodyMesh.rotation.z=clamp(A.hemSwing*0.45+A.hemSide*0.7,-0.09,0.09)+
-      (reducedMotion?0:Math.sin(A.phase)*0.014*speedF*B.hemSway);
-    ghostParts.bodyMesh.rotation.y=clamp(-A.yawRate*0.025+A.hemSide*0.2,-0.08,0.08);
+      (reducedMotion?0:Math.sin(A.phase)*0.014*speedF*B.hemSway)+
+      0.16*mj3;
+    ghostParts.bodyMesh.rotation.y=clamp(-A.yawRate*0.025+A.hemSide*0.2,-0.08,0.08)+
+      0.3*mj2;
   }
   if(ghostParts.sash)ghostParts.sash.rotation.x=Math.PI/2+0.09+clamp(A.hemSwing*0.8,-0.08,0.08);
   if(ghostParts.hem){
-    ghostParts.hem.rotation.x=clamp(A.hemSwing*1.7,-0.16,0.16)+speedF*0.05;
+    ghostParts.hem.rotation.x=clamp(A.hemSwing*1.7,-0.16,0.16)+speedF*0.05+
+      0.16*mj3;
     ghostParts.hem.rotation.z=clamp(A.hemSwing*0.8+A.hemSide*1.25,-0.16,0.16)+
-      (reducedMotion?0:Math.sin(A.phase)*0.03*speedF*B.hemSway);
-    ghostParts.hem.rotation.y=clamp(A.hemSide*0.55,-0.14,0.14);
+      (reducedMotion?0:Math.sin(A.phase)*0.03*speedF*B.hemSway)+
+      0.3*mj2;
+    ghostParts.hem.rotation.y=clamp(A.hemSide*0.55,-0.14,0.14)-
+      0.28*mj2;
     var flare=(B.hemFlare||1)*(mkd?(mkd.hem||1):1)*(1+speedF*0.07+Math.abs(A.hemSwing)*0.35+Math.abs(A.hemSide)*0.18);
     ghostParts.hem.scale.set(flare,1,flare);
   }
@@ -13982,8 +15276,74 @@ function updateGhostVisual(dt,time,dist){
           Math.max(0,Math.sin(A.phase*3.1-si*1.05))*0.09;});
     if(mkd.kit&&mkd.kit.bridge&&ghostParts.kit.bridgeLegs)
       ghostParts.kit.bridgeLegs.forEach(function(leg,li){
-        leg.rotation.x=
-          Math.sin(A.phase*1.6+(li?Math.PI:0))*0.24;});
+        var lgPh2=A.phase*1.6+(li?Math.PI:0);
+        leg.rotation.x=Math.sin(lgPh2)*0.3;
+        leg.rotation.z=(li?1:-1)*
+          (0.1+Math.max(0,Math.sin(lgPh2+0.7))*0.16);
+        leg.position.y=0.66+
+          Math.max(0,Math.cos(lgPh2))*0.07;});
+    if(isSwiftMain&&ghostParts.kit&&ghostParts.kit.kitArch){
+      var archPulse2=1+Math.sin(time*2.3)*0.05+
+        Math.sin(A.phase*1.6)*0.03;
+      ghostParts.kit.kitArch.scale.set(0.92,
+        0.95*archPulse2,1.85);
+      if(ghostParts.kit.kitSpine)
+        ghostParts.kit.kitSpine.children.forEach(
+          function(vert,vi3){
+            var vp2=1+Math.sin(time*3.4-vi3*0.8)*0.16;
+            vert.scale.set(0.34*vp2,0.3*vp2,0.42);});}
+    /* disgust pieces on the nearest body, same cycles as
+       the pooled bodies */
+    var mk2=ghostParts.kit;
+    if(mkd.id==="screamer"&&mk2.kitCluster){
+      var cp2=1+Math.sin(A.phase*3.1)*0.045;
+      mk2.kitCluster.scale.set(cp2,cp2,1);}
+    if(mkd.id==="normal"&&mk2.kitWet){
+      mk2.kitWet.rotation.z=Math.sin(time*1.7-0.9)*0.05;
+      mk2.kitWet.rotation.x=Math.sin(time*1.3-0.6)*0.04;
+      mk2.kitWet.position.y=Math.sin(time*2.2+1.4)*0.015;}
+    if(isStillMain&&mk2.kitEyes)
+      mk2.kitEyes.position.y=Math.sin(time*7.3)*0.008;
+    if(isStillMain&&mk2.kitTwist){
+      mk2.kitTwist.rotation.y=0.25*mj2;
+      mk2.kitTwist.rotation.z=0.12*mj3;}
+    if(mkd.id==="brute"&&mk2.kitDuoExtra){
+      mk2.kitDuoExtra.rotation.z=Math.sin(time*0.9+2.1)*0.16;
+      mk2.kitDuoExtra.rotation.x=Math.sin(time*0.7+0.6)*0.12;
+      mk2.kitDuoExtra.position.y=
+        Math.sin(time*1.1+1.3)*0.03;}
+    if(mkd.kit&&mkd.kit.wall&&mk2.kitWallFace){
+      var mc2=mk2.kitWallFace.children[2];
+      if(mc2)mc2.scale.x=0.14+
+        Math.max(0,Math.sin(time*0.45))*0.13;
+      mk2.kitWallFace.position.y=
+        Math.sin(time*0.8+0.4)*0.008;}
+    if(mkd.kit&&mkd.kit.wall)
+      animateWallCrowd(mk2.kitWallCrowd,time);
+    /* the nearest body undulates like the pooled ones,
+       and carries the same staging: flies on the worm,
+       lumps under the cloth, the pair's pale spray */
+    if(mkd.id!=="god"){
+      var mAmp=mkd.id==="screamer"?1.2:
+        mkd.id==="tough"?0.25:mkd.id==="still"?0.45:
+        mkd.id==="brute"?0.8:1;
+      var mw1=Math.sin(time*2.3),mw2=Math.sin(time*3.9+1.7),
+        mw3=Math.sin(time*1.6+0.5);
+      if(ghostParts.bodyMesh){
+        var mdw=mkd.dressW||1;
+        ghostParts.bodyMesh.scale.set(
+          mdw*(1+(mw1*0.03+mw2*0.018)*mAmp),
+          1+mw3*0.022*mAmp,
+          mdw*(1-(mw1*0.026-mw2*0.014)*mAmp));
+        if(ghostParts.rimMesh)ghostParts.rimMesh.scale.set(
+          1.032*mdw*(1+(mw1*0.03+mw2*0.018)*mAmp),
+          1.006*(1+mw3*0.022*mAmp),
+          1.032*mdw*(1-(mw1*0.026-mw2*0.014)*mAmp));}
+      animateFlies(mk2.kitFlies,time);
+      animateLump(mk2.kitLump,time,mAmp);
+      if(mkd.id==="brute")animateSpray(mk2.kitSpray,time);
+      if(mkd.id==="normal")animateBlood(mk2.kitBlood,time);
+      if(isStillMain)animateMeltAll(mk2,time);}
   }
 
   /* glow, mist, aura by proximity */
@@ -18080,14 +19440,34 @@ function expose(g,seconds){
  g.exposed=Math.max(g.exposed||0,game.elapsed+seconds);
  g.burst=null;
 }
-// Local to a fight. Keep at most one major cast visible at once.
+// Local to a fight. Casts queue up FIFO, two at a time.
 const enemyArts={
  boost:{stage:2,delay:1.2,r:2.2,color:0x84c6ff,label:'強化　発動前に倒す'},
  wave:{stage:2,delay:1.05,r:2.45,color:0x58eaff,label:'衝撃波　横にかわす'},
  spikes:{stage:4,delay:1.55,r:3.35,color:0xff3761,label:'地棘　赤い陣から出る'},
  call:{stage:5,delay:1.65,r:1.3,color:0xc688ff,label:'増援　紫の門から離れる'},
  bind:{stage:7,delay:1.35,r:1.4,color:0x80ffce,label:'金縛り　緑の光線から外れる'},
+ /* normal family signature: a telegraphed circle; anyone
+    still inside when it fires is rooted for 2s (player and
+    shikigami, no damage). Shares the hunt.bindReady
+    global gate (12s after a root lands) with the bind
+    line so roots cannot chain. */
+ kanashibari:{stage:2,delay:1.5,r:4.2,color:0x9fd8ff,label:'金縛り　円から出る'},
+ /* screamer family signature: a cry every enemy in the
+    current area hears. For 5s they all know where the
+    player is and come straight at them (boss included);
+    when it ends, anyone who cannot actually see or hear
+    the player drops back to random wandering. A 12s
+    global gate stops several screamers chaining it. */
+ gather:{stage:3,delay:1.2,r:2.6,color:0xc688ff,label:'呼び声　全ての敵が寄ってくる'},
  meteor:{stage:8,delay:2.1,r:5.2,color:0xff922b,label:'隕石　防御不可・橙の円から出る'},
+ /* still family signature: the meteor mechanism (same
+    radius, telegraph and 1.55x power, defence ignored)
+    with a ghostly look instead of a falling rock. A pale
+    circle is telegraphed; when it fires, countless hands
+    burst from the ground inside it and drag at whoever is
+    still standing there. */
+ gravehand:{stage:3,delay:2.1,r:5.2,color:0x9fb0c4,label:'引きずり込み　防御不可・円から出る',mul:1.55},
  /* god arts: range is fixed per art, never scaled by
     rank; power rides on atkValue (species x enemy level)
     times mul, well past ordinary arts (1.0, meteor 1.55) */
@@ -18115,7 +19495,8 @@ function godArtSpec(g){
 function artChoices(g,n){
  const list=g.isBoss?HuntRules.enemies.filter(p=>p.rank===HuntRules.cycleRank(challenge.bossCycle)&&(!p.arenaOnly||(challenge.areaIndex===6&&challenge.bossCycle>=2))):[g.profile];
  const pool=list.filter(p=>p&&p.stage<=n&&p.unlock<=n&&
-   (p.art!=='bind'||game.elapsed>=(hunt.bindReady||0))&&
+   ((p.art!=='bind'&&p.art!=='kanashibari')||game.elapsed>=(hunt.bindReady||0))&&
+   (p.art!=='gather'||game.elapsed>=(hunt.gatherReady||0))&&
    (p.art!=='boost'||!g.isBoss)&&
    (p.art!=='call'||(challenge.areaIndex!==6&&(hunt.calls||0)<6&&
     !challenge.ghosts.some(e=>e.reinforcement&&!e.dead))));
@@ -18227,6 +19608,56 @@ function artVisual(a){
      a.portal=part(new THREE.TorusGeometry(big?3.2:1,big?.16:.07,8,36),color,.95);
      a.portal.position.y=big?3.4:1.25;a.portal.rotation.y=camYawNow();a.portal.scale.y=1.28;
      const veil=part(new THREE.CircleGeometry(big?3.2:1,32),0x300842,.72);a.portal.add(veil);
+   }else if(a.key==='gather'){
+     for(const [rr,yy] of [[1.3,1.2],[2.1,1.7],[2.9,2.2]]){
+       const halo=part(new THREE.TorusGeometry(rr,.045,6,40),color,.8);
+       halo.rotation.x=Math.PI/2;halo.position.y=yy;
+     }
+   }else if(a.key==='kanashibari'){
+     /* pale bars standing on the rim: a cage about to close,
+        not spikes about to erupt */
+     for(let i=0;i<10;i++){
+       const t=i*Math.PI/5;
+       const bar=part(new THREE.BoxGeometry(.055,1.7,.055),color,.72);
+       bar.position.set(r*Math.cos(t),.85,r*Math.sin(t));
+     }
+     const halo=part(new THREE.TorusGeometry(r,.035,6,48),color,.85);
+     halo.rotation.x=Math.PI/2;halo.position.y=1.7;
+   }else if(a.key==='gravehand'){
+     /* dark soil inside the pale ring, then the hands:
+        instanced forearms / palms / fingers, three draw
+        calls per circle however many hands there are */
+     const soil=part(new THREE.CircleGeometry(r*.94,40),0x14100e,.5);
+     soil.rotation.x=-Math.PI/2;soil.position.y=.015;
+     const count=Math.max(7,Math.round(r*2.6));
+     const skin=new THREE.MeshStandardMaterial({color:0xc9beb0,
+       roughness:.9,metalness:0,emissive:0x141a22});
+     const armGeo=new THREE.CylinderGeometry(.085,.15,1.55,7);
+     armGeo.translate(0,.775,0);
+     const palmGeo=new THREE.SphereGeometry(.17,10,8);
+     const fingerGeo=new THREE.CylinderGeometry(.026,.046,.42,5);
+     fingerGeo.translate(0,.21,0);
+     const arms=new THREE.InstancedMesh(armGeo,skin,count);
+     const palms=new THREE.InstancedMesh(palmGeo,skin,count);
+     const fingers=new THREE.InstancedMesh(fingerGeo,skin,count*5);
+     const list=[];
+     for(let i=0;i<count;i++){
+       let x=0,z=0;
+       for(let t=0;t<24;t++){
+         const ang=Math.random()*Math.PI*2,
+           rad=r*.86*Math.sqrt(Math.random());
+         x=rad*Math.cos(ang);z=rad*Math.sin(ang);
+         if(list.every(h=>Math.hypot(h.x-x,h.z-z)>.95))break;
+       }
+       list.push({x,z,yaw:Math.random()*Math.PI*2,
+         tilt:rand(.05,.3),scale:rand(.75,1.08),
+         delay:rand(0,.13)});
+     }
+     for(const m of [arms,palms,fingers]){
+       m.frustumCulled=false;m.visible=false;root.add(m);
+     }
+     a.hands={arms,palms,fingers,list};
+     animateGraveHands(a,-1);
    }else if(a.key==='godlight'){
      a.pillar=part(new THREE.CylinderGeometry(r*.55,r*.72,30,24,1,true),color,.12);
      a.pillar.position.y=15;
@@ -18246,14 +19677,67 @@ function artVisual(a){
  }
  scene.add(root);return root;
 }
-function eraseArt(){
- const a=hunt?.art;if(!a)return;
+function animateGraveHands(a,live){
+ const h=a.hands;if(!h)return;
+ const vis=live>=-.02;
+ h.arms.visible=h.palms.visible=h.fingers.visible=vis;
+ if(!vis)return;
+ const dummy=animateGraveHands._d||
+   (animateGraveHands._d=new THREE.Object3D());
+ const handM=animateGraveHands._h||
+   (animateGraveHands._h=new THREE.Matrix4());
+ const local=animateGraveHands._l||
+   (animateGraveHands._l=new THREE.Matrix4());
+ const smooth=t=>{t=Math.min(1,Math.max(0,t));return t*t*(3-2*t)};
+ const fingerLen=[.78,.95,1.05,.92,.7];
+ h.list.forEach((hd,i)=>{
+   const t=live-hd.delay;
+   const rise=smooth(t/.38),sink=smooth((t-.58)/.34);
+   const up=rise*(1-sink);
+   const curl=smooth((t-.3)/.3)*(1-sink*.5);
+   dummy.position.set(hd.x,-2.15*hd.scale*(1-up)-.05,hd.z);
+   dummy.rotation.set(hd.tilt*Math.cos(hd.yaw),hd.yaw,
+     hd.tilt*Math.sin(hd.yaw));
+   dummy.scale.setScalar(hd.scale);
+   dummy.updateMatrix();handM.copy(dummy.matrix);
+   h.arms.setMatrixAt(i,handM);
+   dummy.position.set(0,1.52,0);
+   dummy.rotation.set(-.25*curl,0,0);
+   dummy.scale.set(1,1.3,.55);dummy.updateMatrix();
+   local.multiplyMatrices(handM,dummy.matrix);
+   h.palms.setMatrixAt(i,local);
+   for(let f=0;f<5;f++){
+     dummy.position.set((f-2)*.085,1.66,0);
+     dummy.rotation.set(-(.15+.95*curl),0,
+       (f-2)*.34*(1-.35*curl));
+     dummy.scale.set(1,fingerLen[f],1);dummy.updateMatrix();
+     local.multiplyMatrices(handM,dummy.matrix);
+     h.fingers.setMatrixAt(i*5+f,local);
+   }
+ });
+ h.arms.instanceMatrix.needsUpdate=true;
+ h.palms.instanceMatrix.needsUpdate=true;
+ h.fingers.instanceMatrix.needsUpdate=true;
+}
+/* Enemy arts run through a FIFO queue: every individual
+   may request a cast once its own 10s cooldown is up,
+   requests line up in the order they were made, and at
+   most two arts execute at the same time. A queued
+   request is dropped if its caster dies or leaves the
+   area before its turn comes. */
+const ART_MAX_ACTIVE=2,ART_COOLDOWN=10;
+function isCastingArt(g){return !!hunt?.arts?.some(a=>a.g===g)}
+function eraseOneArt(a){
  a.g.casting=false;
-
  const geos=new Set(),mats=new Set();
- for(const part of a.parts){scene.remove(part.root);part.root.traverse(m=>{if(m.geometry)geos.add(m.geometry);if(m.material)mats.add(m.material)});}
+ for(const part of a.parts){scene.remove(part.root);part.root.traverse(m=>{if(m.geometry)geos.add(m.geometry);if(m.material)mats.add(m.material);if(m.isInstancedMesh&&m.dispose)m.dispose()});}
  geos.forEach(g=>g.dispose());mats.forEach(m=>m.dispose());
- hunt.art=null;
+ if(hunt?.arts)hunt.arts=hunt.arts.filter(x=>x!==a);
+}
+function eraseArt(){
+ if(!hunt)return;
+ for(const a of [...(hunt.arts||[])])eraseOneArt(a);
+ hunt.arts=[];hunt.artQueue=[];
 }
 function inArt(a,p){
  const x=p.x-a.x,z=p.z-a.z,r=a.def.r;
@@ -18264,20 +19748,66 @@ function inArt(a,p){
 function resolveArt(a){
  const {key,g}=a;
  if(key==='call'){callReinforcement(a);return}
+ if(key==='gather'){
+   hunt.gatherReady=game.elapsed+12;
+   for(const e of challenge.ghosts){
+     if(e.dead)continue;
+     e.lureUntil=game.elapsed+5;
+     e.awareness=1;e.state='chase';
+     e.lastX=player.x;e.lastZ=player.z;
+     e.lastAgo=0;e.clueAgo=0;e.flankT=0;
+     e.searchBuilt=false;e.searchQueue=null;
+     e.path=null;e.pathDone=false;e.repathT=0;
+   }
+   if(typeof sndScreamCall==='function')
+     sndScreamCall(g,dist2d(g.x,g.z,player.x,player.z));
+   spawnHitBurst(g.x,1.6,g.z,26);
+   return
+ }
  if(key==='godcall'){godSummon(a);return}
  if(key==='boost'){
    const effect=a.spec.pattern;
    for(const e of challenge.ghosts){
      if(e.dead||e.isBoss||Math.hypot(e.x-g.x,e.z-g.z)>9)continue;
-     if(e!==g&&!['rally','mend'].includes(effect))continue;
-     if(effect==='armor')e.armorUntil=game.elapsed+4;
+     if(e!==g&&effect!=='rally')continue;
+     /* no enemy healing arts: boost is armor/haste only */
+     if(effect==='armor')e.armorUntil=game.elapsed+10;
      else if(effect==='speed'||effect==='rally')e.hasteUntil=game.elapsed+3;
-     else e.hp=Math.min(e.maxHp,e.hp+Math.round(e.maxHp*(effect==='heal'?.25:.13)));
+     else continue;
      spawnHitBurst(e.x,1.5,e.z,6);
    }
    return
  }
  const within=p=>!a.touched.has(p)&&inArt(a,p)&&hasLOS(a.x,a.z,p.x,p.z);
+ if(key==='kanashibari'){
+   /* one cast may root through several circles; the shared
+      touched set carries the cast sentinel so the 12s global
+      gate this cast sets does not block its own later parts */
+   const canRoot=a.touched.has('rootCast')||
+     game.elapsed>=(hunt.bindReady||0);
+   if(canRoot){
+     let rooted=false;
+     if(within(player)&&!(challenge.invulnT>0)&&!(game.grace>0)){
+       a.touched.add(player);
+       hunt.rootUntil=Math.max(hunt.rootUntil||0,game.elapsed+2);
+       rooted=true;
+     }
+     for(let i=_shikiList.length-1;i>=0;i--){
+       const sh=_shikiList[i];
+       if(!sh.gone&&sh.hp>0&&within(sh)){
+         a.touched.add(sh);
+         sh.rootUntil=Math.max(sh.rootUntil||0,game.elapsed+2);
+         rooted=true;
+       }
+     }
+     if(rooted){
+       a.touched.add('rootCast');
+       hunt.bindReady=game.elapsed+12;
+       sndAtkBeam(g,g.distNow);
+     }
+   }
+   return;
+ }
  if(within(player)){
    a.touched.add(player);
    if(key==='bind'){
@@ -18344,7 +19874,7 @@ function artParts(g,spec){
    }
    return parts;
  }
- const line=key==='wave'||key==='bind',source=line||key==='boost'?g:player;
+ const line=key==='wave'||key==='bind',source=line||key==='boost'||key==='gather'?g:player;
  const pos=key==='call'?portalPoint():source;
  if(!pos)return [];
  const angle=Math.atan2(player.x-g.x,player.z-g.z),d=Math.hypot(player.x-g.x,player.z-g.z);
@@ -18377,45 +19907,83 @@ function beginArt(g,spec){
  const parts=artParts(g,spec);if(!parts.length)return false;
  const first=parts[0],key=spec.art;
  for(const a of parts){a.root=artVisual(a);a.root.visible=false}
- hunt.art={g,parts,spec,def:first.def};g.casting=true;
+ const art={g,parts,spec,def:first.def};
+ (hunt.arts??=[]).push(art);g.casting=true;
  if(!g.atkPhase)g.ry=Math.atan2(player.x-g.x,player.z-g.z);
  if(g.isBoss&&!g.atkPhase)g.atkCdT=Math.min(.12,g.atkCdT||0);
  g.speedNow=0;g.shotCd=Math.max(g.shotCd||0,first.def.delay+2);
- sndAtkCue(g,g.distNow,key==='bind'?'still':
-   key==='call'||key==='godcall'?'screamer':'tough');
+ sndAtkCue(g,g.distNow,key==='bind'||key==='kanashibari'||key==='gravehand'?'still':
+   key==='call'||key==='godcall'||key==='gather'?'screamer':'tough');
  if(key==='meteor'||key==='godflame')
    noiseSweep(1.95,160,2000,.14,'bandpass',0,null,null,2);
- return true;
+ return art;
+}
+function artEligible(g,n,now){
+ if(g.dead||g.reinforcement||g.areaIdx!==challenge.areaIndex||
+   (g.atkPhase&&!(g.isBoss&&g.atkPhase===1&&g.atkDef?.area))||
+   g.staggerT>0||g.flameChargeT>0||g.exposed>now||
+   g.distNow>(g.isBoss||g.profile?.family==='god'?31:20)||
+   (!g.isBoss&&!g.seesNow))return false;
+ if(n<2&&g.profile?.family!=='god'&&g.bossKindId!=='god')return false;
+ if(!g.isBoss&&(!g.profile||
+   (g.profile.family!=='god'&&g.profile.unlock>n)))return false;
+ return hasLOS(g.x,g.z,player.x,player.z);
 }
 function tryArt(n,now){
+ /* scan throttle only; pacing now comes from the queue */
  if(now<(hunt.nextArt||4)||challenge.invulnT>0||game.grace>0)return;
  hunt.nextArt=now+.25;
- let best=null;
- for(const g of challenge.ghosts){
-   if(g.dead||g.reinforcement||(g.atkPhase&&!(g.isBoss&&g.atkPhase===1&&g.atkDef?.area))||g.staggerT>0||g.flameChargeT>0||g.exposed>now||
-     g.distNow>(g.isBoss||g.profile?.family==='god'?31:20)||(!g.isBoss&&!g.seesNow)||g.artReady>now||g.checkArt>now)continue;
-   if(n<2&&g.profile?.family!=='god'&&g.bossKindId!=='god')continue;
-   if(!g.isBoss&&(!g.profile||
-     (g.profile.family!=='god'&&g.profile.unlock>n)))continue;
-   if(!hasLOS(g.x,g.z,player.x,player.z))continue;
-   if(!best||g.isBoss||g.distNow<best.distNow)best=g;
+ hunt.artQueue??=[];hunt.arts??=[];
+ const queued=new Set(hunt.artQueue.map(q=>q.g));
+ const casting=new Set(hunt.arts.map(a=>a.g));
+ const ready=challenge.ghosts.filter(g=>
+   !queued.has(g)&&!casting.has(g)&&
+   (g.artReady||0)<=now&&(g.checkArt||0)<=now&&artEligible(g,n,now));
+ /* simultaneous requests enter the queue boss-first,
+    then nearest-first, as the old single-cast pick did */
+ ready.sort((a,b)=>(b.isBoss-a.isBoss)||(a.distNow-b.distNow));
+ for(const g of ready){
+   g.checkArt=now+(g.isBoss?rand(1.1,1.8):rand(2,3.4));
+   if(Math.random()>=HuntRules.castChance(n,g.isBoss))continue;
+   /* gods (and a god boss) cast from the random god pool
+      instead of a fixed signature art, with no stage/unlock
+      gate; any other boss that drew a god profile does too */
+   const godCaster=g.profile?.family==='god'||g.bossKindId==='god';
+   const choices=godCaster?[]:artChoices(g,n);
+   if(!godCaster&&!choices.length)continue;
+   let spec=godCaster?godArtSpec(g):
+     choices[Math.floor(Math.random()*choices.length)];
+   if(!godCaster&&spec.family==='god')spec=godArtSpec(g);
+   hunt.artQueue.push({g,spec});
  }
- if(!best)return;
- const g=best;g.checkArt=now+(g.isBoss?rand(1.1,1.8):rand(2,3.4));
- if(Math.random()>=HuntRules.castChance(n,g.isBoss))return;
- /* gods (and a god boss) cast from the random god pool
-    instead of a fixed signature art, with no stage/unlock
-    gate; any other boss that drew a god profile does too */
- const godCaster=g.profile?.family==='god'||g.bossKindId==='god';
- const choices=godCaster?[]:artChoices(g,n);
- if(!godCaster&&!choices.length)return;
- let spec=godCaster?godArtSpec(g):
-   choices[Math.floor(Math.random()*choices.length)];
- if(!godCaster&&spec.family==='god')spec=godArtSpec(g);
- if(beginArt(g,spec)){
-   g.lastArt=spec.id;
-   if(spec.pattern==='god')g.lastGodArt=spec.art;
-   g.artReady=now+(g.isBoss?5.4:9);
+}
+function startQueuedArts(n,now){
+ if(challenge.invulnT>0||game.grace>0)return;
+ hunt.artQueue??=[];hunt.arts??=[];
+ /* drop requests whose caster died or left the area */
+ hunt.artQueue=hunt.artQueue.filter(q=>
+   !q.g.dead&&q.g.areaIdx===challenge.areaIndex);
+ while(hunt.arts.length<ART_MAX_ACTIVE&&hunt.artQueue.length){
+   const {g,spec}=hunt.artQueue.shift();
+   /* revalidate at execution time: a request that waited
+      in line must not fire from across the map, through a
+      wall, or into a global gate that closed meanwhile
+      (bind/kanashibari and gather keep their 12s gates;
+      a gated request is dropped, not held at the head) */
+   if(!artEligible(g,n,now))continue;
+   if((spec.art==='bind'||spec.art==='kanashibari')&&
+     now<(hunt.bindReady||0))continue;
+   if(spec.art==='gather'&&now<(hunt.gatherReady||0))continue;
+   if(spec.art==='call'&&(challenge.areaIndex===6||
+     (hunt.calls||0)>=6||
+     challenge.ghosts.some(e=>e.reinforcement&&!e.dead)))continue;
+   if(beginArt(g,spec)){
+     g.lastArt=spec.id;
+     if(spec.pattern==='god')g.lastGodArt=spec.art;
+     /* one 10s cooldown per individual, boss included,
+        counted from when the art actually starts */
+     g.artReady=now+ART_COOLDOWN;
+   }
  }
 }
 function updateArt(){
@@ -18424,37 +19992,43 @@ function updateArt(){
  if(n<2&&!challenge.ghosts.some(g=>!g.dead&&
    (g.profile?.family==='god'||g.bossKindId==='god'))){
    eraseArt();return}
- if(!hunt.art){tryArt(n,now);return}
- const {g,parts,spec}=hunt.art;
- if(g.dead||g.areaIdx!==challenge.areaIndex){eraseArt();return}
- for(const a of parts){
-   if(a.finished||now<a.start)continue;
-   a.root.visible=true;
-   const t=now-a.start,f=Math.min(1,t/a.def.delay),live=t-a.def.delay;
-   if(a.timer)a.timer.scale.setScalar(a.def.r*Math.max(.02,1-f));
-   if(a.rock){a.rock.position.y=.6+18*(1-f*f);a.rock.rotation.y=t*3}
-   if(a.spines)for(const m of a.spines){m.scale.y=live<0?.15:.18+Math.sin(Math.min(1,live/.42)*Math.PI)*2.7;m.position.y=m.scale.y*.5}
-   if(a.front)a.front.position.z=
-     a.key==="wave"||a.key==="godflame"?0:a.len*f;
-   if(a.pillar)a.pillar.material.opacity=live<0?.12:.5;
-   if(live<0)continue;
-   if(!a.fired){
-     a.fired=true;sndAtkSlam(g,g.distNow);
-     if(!a.line)spawnHitBurst(a.x,.4,a.z,a.key==='meteor'?65:23);
-     if(a.rock)a.rock.visible=false;
+ hunt.arts??=[];hunt.artQueue??=[];
+ for(const art of [...hunt.arts]){
+   const {g,parts,spec}=art;
+   if(g.dead||g.areaIdx!==challenge.areaIndex){
+     eraseOneArt(art);continue}
+   for(const a of parts){
+     if(a.finished||now<a.start)continue;
+     a.root.visible=true;
+     const t=now-a.start,f=Math.min(1,t/a.def.delay),live=t-a.def.delay;
+     if(a.timer)a.timer.scale.setScalar(a.def.r*Math.max(.02,1-f));
+     if(a.rock){a.rock.position.y=.6+18*(1-f*f);a.rock.rotation.y=t*3}
+     if(a.spines)for(const m of a.spines){m.scale.y=live<0?.15:.18+Math.sin(Math.min(1,live/.42)*Math.PI)*2.7;m.position.y=m.scale.y*.5}
+     if(a.front)a.front.position.z=
+       a.key==="wave"||a.key==="godflame"?0:a.len*f;
+     if(a.hands)animateGraveHands(a,live);
+     if(a.pillar)a.pillar.material.opacity=live<0?.12:.5;
+     if(live<0)continue;
+     if(!a.fired){
+       a.fired=true;sndAtkSlam(g,g.distNow);
+       if(!a.line)spawnHitBurst(a.x,.4,a.z,a.key==='meteor'?65:a.key==='gravehand'?42:23);
+       if(a.rock)a.rock.visible=false;
+     }
+     a.to=a.key==='wave'||a.key==='godflame'?
+       Math.min(a.len,live*(a.speed||14)):a.len;
+     if(a.front)a.front.position.z=a.to;
+     if(a.key==='godflame'&&Math.random()<.7)
+       spawnHitBurst(a.x+a.dx*a.to,1.2,a.z+a.dz*a.to,10);
+     if(a.key==='wave'||a.key==='godflame'||!a.done)resolveArt(a);
+     a.last=a.to;a.done=true;
+     if(a.to>=a.len&&live>=(a.key==='gravehand'?.92:.42)){a.finished=true;a.root.visible=false}
    }
-   a.to=a.key==='wave'||a.key==='godflame'?
-     Math.min(a.len,live*(a.speed||14)):a.len;
-   if(a.front)a.front.position.z=a.to;
-   if(a.key==='godflame'&&Math.random()<.7)
-     spawnHitBurst(a.x+a.dx*a.to,1.2,a.z+a.dz*a.to,10);
-   if(a.key==='wave'||a.key==='godflame'||!a.done)resolveArt(a);
-   a.last=a.to;a.done=true;
-   if(a.to>=a.len&&live>=.42){a.finished=true;a.root.visible=false}
+   if(parts.some(a=>!a.finished))continue;
+   if(g.isBoss&&!parts[0].touched.has(player)&&!['call','boost','godcall','gather'].includes(spec.art))expose(g,1.6);
+   eraseOneArt(art);
  }
- if(parts.some(a=>!a.finished))return;
- if(g.isBoss&&!parts[0].touched.has(player)&&!['call','boost','godcall'].includes(spec.art))expose(g,1.6);
- eraseArt();hunt.nextArt=now+(n>=9?1.4:2.15);
+ tryArt(n,now);
+ startQueuedArts(n,now);
 }
 function nightFx(){
  if(!challenge.active||game.mode==='paused')return;
@@ -18659,7 +20233,7 @@ function travel(i){
  if(i===6)hunt.enterLv=hero.level;
  const progress=challenge.areaIndex===6?hero.level-(hunt.enterLv||hero.level):0;
  for(const g of challenge.ghosts){
-  hideTelegraph(g);releaseChallengeRender(g);g.atkPhase=0;g.atkTargetSh=null;g.state='wander';g.awareness=0;g.seesNow=false;
+  hideTelegraph(g);releaseChallengeRender(g);g.atkPhase=0;g.atkTargetSh=null;g.state='wander';g.awareness=0;g.seesNow=false;g.lureUntil=0;
  }
  clearChallengeGear();clearHealDrops();
  if(hunt.loaded!==stageNo()){
@@ -18870,7 +20444,7 @@ function syncHunt(){
    tip=!weapon.autoFire?'右下をタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'
  }
  if(danger?.atkDef?.area)tip=danger.atkDef.hint;
- if(hunt.art)tip=kindOf(hunt.art.g).name+"・"+hunt.art.spec.skill+'　'+hunt.art.def.label.split('　')[1];
+ if(hunt.arts?.length)tip=kindOf(hunt.arts[0].g).name+"・"+hunt.arts[0].spec.skill+'　'+hunt.arts[0].def.label.split('　')[1]+(hunt.artQueue?.length?'　（待機'+hunt.artQueue.length+'）':'');
  if(hunt.rootUntil>t)tip='金縛り　攻撃可能　'+(hunt.rootUntil-t).toFixed(1)+'秒';
  $('huntTip').textContent=tip;
 }
