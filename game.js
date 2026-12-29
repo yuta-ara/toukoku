@@ -20211,19 +20211,97 @@ const GOD_ARTS=[['godcall','有象無象召喚'],['godflame','天の怒り'],
 function godArtSpec(g){
  let pool=GOD_ARTS.slice();
  if(pool.length>1)pool=pool.filter(([k])=>k!==g.lastGodArt);
- const [art,skill]=pool[Math.floor(Math.random()*pool.length)];
+ let pick;
+ if(g.isBoss){
+   /* a god boss reads the field like any boss: a dense
+      shikigami crowd draws the area arts, a hero in
+      close draws the single-target light */
+   const sit=bossArtSituation(g);
+   pick=weightedPick(pool,([k])=>bossArtWeight(g,
+     {art:k,pattern:'god'},sit));
+ }else pick=pool[Math.floor(Math.random()*pool.length)];
+ const [art,skill]=pick;
  return {id:'god-'+art,family:'god',art,skill,pattern:'god',
    stage:1,unlock:1};
 }
+/* How the boss reads the field before choosing an art.
+   near counts living shikigami within 12m of the boss
+   (capped scan: past 24 the exact number no longer
+   changes the choice); nearest is the closest one, the
+   aim point when the crowd, not the hero, is the
+   problem. playerD is the boss-to-hero distance. */
+function bossArtSituation(g){
+ let near=0,nearest=null,nd=16;
+ for(const sh of _shikiList){
+   if(sh.gone||sh.hp<=0)continue;
+   const d=Math.hypot(sh.x-g.x,sh.z-g.z);
+   if(d<=12&&near<24)near++;
+   if(d<nd){nd=d;nearest=sh}
+   if(near>=24&&nd<=3)break;
+ }
+ return {near,nearest,nd,playerD:g.distNow};
+}
+function countShikiNear(g,r,cap){
+ let n=0;
+ for(const sh of _shikiList){
+   if(sh.gone||sh.hp<=0)continue;
+   if(Math.hypot(sh.x-g.x,sh.z-g.z)<=r&&++n>=cap)break;
+ }
+ return n;
+}
+/* Situation weights for the boss's art draw. The old
+   draw was uniform over the whole pool, so with a
+   shikigami army around her the boss still picked
+   single-target and utility arts as often as area
+   arts, and the 4.2s flame (her ordinary ranged
+   attack) was all that showed. Now: a dense crowd
+   pulls hard toward area arts, a hero in close pulls
+   toward single-target arts, and call/gather fade
+   when the crowd is already here. */
+function bossArtWeight(g,spec,sit){
+ const key=spec.art,pat=spec.pattern;
+ const area=key==='wave'||key==='spikes'||key==='meteor'||
+   key==='gravehand'||key==='kanashibari'||
+   key==='godflame'||key==='godmagma'||
+   pat==='fan'||pat==='ring'||pat==='row'||pat==='cross'||
+   pat==='giant'||pat==='repeat'||pat==='pair'||pat==='fork';
+ const single=key==='bind'||key==='godlight'||pat==='single';
+ let w=1;
+ if(area)w*=1+sit.near*0.45;
+ if(key==='godcall')w*=1+sit.near*0.2;
+ if(single)w*=sit.playerD<=12?4:sit.playerD<=20?2:0.7;
+ if(key==='gather'||key==='call')w*=sit.near>=6?0.35:1.2;
+ if(area&&sit.playerD<=9&&sit.near<3)w*=0.6;
+ return w;
+}
+function weightedPick(list,weightOf){
+ let total=0;
+ const weights=list.map(item=>{
+   const w=Math.max(0.01,weightOf(item));total+=w;return w});
+ let roll=Math.random()*total;
+ for(let i=0;i<list.length;i++){
+   roll-=weights[i];
+   if(roll<=0)return list[i];
+ }
+ return list[list.length-1];
+}
 function artChoices(g,n){
  const list=g.isBoss?HuntRules.enemies.filter(p=>p.rank===HuntRules.cycleRank(challenge.bossCycle)&&(!p.arenaOnly||(challenge.areaIndex===6&&challenge.bossCycle>=2))):[g.profile];
- const pool=list.filter(p=>p&&p.stage<=n&&p.unlock<=n&&
+ let pool=list.filter(p=>p&&p.stage<=n&&p.unlock<=n&&
    ((p.art!=='bind'&&p.art!=='kanashibari')||game.elapsed>=(hunt.bindReady||0))&&
    (p.art!=='gather'||game.elapsed>=(hunt.gatherReady||0))&&
    (p.art!=='boost'||!g.isBoss)&&
    (p.art!=='call'||(challenge.areaIndex!==6&&(hunt.calls||0)<6&&
     !challenge.ghosts.some(e=>e.reinforcement&&!e.dead))));
- return pool.length>1?pool.filter(p=>p.id!==g.lastArt):pool
+ if(pool.length>1)pool=pool.filter(p=>p.id!==g.lastArt);
+ /* the boss also avoids repeating the same art key
+    through a different species profile, when the
+    pool still offers an alternative */
+ if(g.isBoss&&pool.length>1&&g.lastArtKey){
+   const varied=pool.filter(p=>p.art!==g.lastArtKey);
+   if(varied.length)pool=varied;
+ }
+ return pool
 }
 function portalPoint(){
  const dir=camYawNow();
@@ -20664,12 +20742,17 @@ function artEligible(g,n,now,spec){
  if(g.dead||g.reinforcement||g.areaIdx!==challenge.areaIndex||
    (g.atkPhase&&!(g.isBoss&&g.atkPhase===1&&g.atkDef?.area))||
    g.staggerT>0||g.flameChargeT>0||g.exposed>now||
-   g.distNow>(godArt?24:g.isBoss?31:20)||
    (!g.isBoss&&!g.seesNow))return false;
  if(n<2&&g.profile?.family!=='god'&&g.bossKindId!=='god')return false;
  if(!g.isBoss&&(!g.profile||
    (g.profile.family!=='god'&&g.profile.unlock>n)))return false;
- return hasLOS(g.x,g.z,player.x,player.z);
+ if(g.distNow<=(godArt?24:g.isBoss?31:20)&&
+   hasLOS(g.x,g.z,player.x,player.z))return true;
+ /* a boss ringed by shikigami answers the crowd even
+    when the hero is far off or behind cover: before
+    this, that fight showed only the flame, because
+    every art demanded the hero in range and in sight */
+ return g.isBoss&&countShikiNear(g,12,6)>=6;
 }
 function artTargetFor(g,spec){
  /* the main target is the nearer body, hero or
@@ -20678,10 +20761,23 @@ function artTargetFor(g,spec){
     cast); self-centred arts queue on the caster */
  const key=spec.art;
  if(key==='boost'||key==='call'||key==='godcall')return g;
- /* the boss stays outside the queue and keeps
-    aiming at the hero, as its dodge-and-expose
-    fight is built around that */
- if(key==='gather'||g.isBoss)return player;
+ if(key==='gather')return player;
+ if(g.isBoss){
+   /* the boss stays outside the queue. With a dense
+      shikigami crowd around her and the hero not in
+      close, area arts aim into the crowd; otherwise
+      she keeps aiming at the hero, as her
+      dodge-and-expose fight is built around that */
+   const area=key==='wave'||key==='spikes'||key==='meteor'||
+     key==='gravehand'||key==='kanashibari'||
+     key==='godflame'||key==='godmagma';
+   if(area){
+     const sit=bossArtSituation(g);
+     if(sit.near>=6&&sit.playerD>12&&sit.nearest)
+       return sit.nearest;
+   }
+   return player;
+ }
  if(!_shikiList.length)return player;
  const godArt=spec.pattern==='god'||g.profile?.family==='god'||
    g.bossKindId==='god';
@@ -20707,14 +20803,20 @@ function tryArt(n,now){
  ready.sort((a,b)=>(b.isBoss-a.isBoss)||(a.distNow-b.distNow));
  for(const g of ready){
    g.checkArt=now+(g.isBoss?rand(1.1,1.8):rand(2,3.4));
-   if(Math.random()>=HuntRules.castChance(n,g.isBoss))continue;
+   /* a boss ringed by shikigami always answers with an
+      art once her cooldown is up, instead of leaving
+      the flame as her only visible move */
+   const bossCrowd=g.isBoss?bossArtSituation(g):null;
+   if(!(bossCrowd&&bossCrowd.near>=6)&&
+     Math.random()>=HuntRules.castChance(n,g.isBoss))continue;
    /* gods (and a god boss) cast from the random god pool
       instead of a fixed signature art, with no stage/unlock
       gate; any other boss that drew a god profile does too */
    const godCaster=g.profile?.family==='god'||g.bossKindId==='god';
    const choices=godCaster?[]:artChoices(g,n);
    if(!godCaster&&!choices.length)continue;
-   let spec=godCaster?godArtSpec(g):
+   let spec=godCaster?godArtSpec(g):g.isBoss?
+     weightedPick(choices,c=>bossArtWeight(g,c,bossCrowd)):
      choices[Math.floor(Math.random()*choices.length)];
    if(!godCaster&&spec.family==='god')spec=godArtSpec(g);
    hunt.artQueue.push({g,spec,tgt:artTargetFor(g,spec)});
@@ -20753,7 +20855,7 @@ function startQueuedArts(n,now){
      (hunt.calls||0)>=6||
      challenge.ghosts.some(e=>e.reinforcement&&!e.dead)))continue;
    if(beginArt(g,spec,tgt)){
-     g.lastArt=spec.id;
+     g.lastArt=spec.id;g.lastArtKey=spec.art;
      if(spec.pattern==='god')g.lastGodArt=spec.art;
      /* one 10s cooldown per individual, boss included,
         counted from when the art actually starts */
