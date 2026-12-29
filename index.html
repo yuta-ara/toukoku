@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="mark.svg">
+<meta name="description" content="一人称3Dホラーアクション。四人の主人公から一人を選び、乱戦場で鍛え、十の土地を踏破せよ。次の周回でも敵と報酬は上昇し続ける。"><title>逃刻（とうこく）</title>
+<style>
+  :root {--ink:#f2f5f8;--dim:rgba(240,244,248,.8);--faint:rgba(240,244,248,.68);
+    --line:rgba(240,244,248,.4);--accent:#a9dcff;--danger:#e06a6a;
+    /* --u/--v: 1% of the logical (landscape) width/height. JS sets exact px;
+       these defaults keep the first paint correct before the script runs. */
+    --u:1vw;--v:1vh;}
+  @media (orientation:portrait){:root {--u:1vh;--v:1vw;}}
+  /* safe-area insets mapped onto logical edges (remapped when rotated) */
+  body {--sa-t:env(safe-area-inset-top,0px);--sa-r:env(safe-area-inset-right,0px);
+    --sa-b:env(safe-area-inset-bottom,0px);--sa-l:env(safe-area-inset-left,0px);
+    --pad-b:max(var(--sa-b),var(--bottom-padding,0px));--pad-r:var(--sa-r);}
+  /* rotated 90deg clockwise: logical top=physical right,right=physical bottom,bottom=physical left,left=physical top. Host bottom bar then covers the
+     logical right edge,so --bottom-padding moves to --pad-r. */
+  body.rotated {--sa-t:env(safe-area-inset-right,0px);--sa-r:env(safe-area-inset-bottom,0px);
+    --sa-b:env(safe-area-inset-left,0px);--sa-l:env(safe-area-inset-top,0px);
+    --pad-b:var(--sa-b);--pad-r:max(var(--sa-r),var(--bottom-padding,0px));}
+  * {box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body {margin:0;padding:0;height:100%;overflow:hidden;background:#04060a;}
+  body {font-family:"Hiragino Mincho ProN","Yu Mincho","Noto Serif JP",serif;
+    color:var(--ink);user-select:none;-webkit-user-select:none;touch-action:none;overscroll-behavior:none;}
+  /* Always a landscape stage: in portrait the whole stage is rotated 90deg
+     (width/height swapped) so the game plays sideways without orientation
+     lock or fullscreen. JS layout() sets exact px; this media query covers
+     the first paint. */
+  #app {position:fixed;left:0;top:0;width:100%;height:100%;overflow:hidden;
+    transform-origin:center center;}
+  @media (orientation:portrait){
+    #app {width:100vh;height:100vw;left:calc((100vw - 100vh)/2);
+      top:calc((100vh - 100vw)/2);transform:rotate(90deg);}
+  }
+  #gl {position:absolute;inset:0;transform-origin:center center;will-change:transform;}
+  #gl canvas {display:block;width:100%;height:100%;touch-action:none;}
+  button {font-family:inherit;font-size:16px;cursor:pointer;color:inherit;background:none;border:none;}
+  #vignetteBase {position:absolute;inset:0;pointer-events:none;z-index:3;
+    background:radial-gradient(ellipse at center,transparent 60%,rgba(2,5,10,.42) 100%);}
+  #grain {position:absolute;inset:0;pointer-events:none;z-index:8;opacity:.04;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E");}
+  #vignette {position:absolute;inset:0;pointer-events:none;opacity:0;z-index:5;
+    background:radial-gradient(ellipse at center,transparent 58%,rgba(96,4,10,.3) 85%,rgba(44,0,5,.58) 100%);}
+  #darken {position:absolute;inset:0;pointer-events:none;opacity:0;z-index:4;background:#000;}
+  #flash {position:absolute;inset:0;opacity:0;pointer-events:none;z-index:6;
+    background:radial-gradient(ellipse at center,transparent 52%,rgba(110,6,12,.5) 86%,rgba(52,0,6,.78) 100%);}
+  #thunderFlash {position:absolute;inset:0;background:#cfdcf2;opacity:0;pointer-events:none;z-index:6;}
+  #slit {position:absolute;inset:0;pointer-events:none;z-index:7;display:none;
+    background:linear-gradient(180deg,rgba(0,0,0,.97) 0 34%,rgba(0,0,0,.28) 42%,transparent 47% 56%,rgba(0,0,0,.32) 62%,rgba(0,0,0,.98) 70% 100%);}
+  #errBox {position:absolute;left:10px;right:10px;top:10px;z-index:99;display:none;
+    background:rgba(70,8,10,.94);color:#fff;padding:16px;font-size:16px;line-height:1.6;white-space:pre-wrap;}
+
+  /* HUD: level and experience only. Damage,danger and state
+     are read from the scene,sound and screen edge,not labels. */
+  /* above #controls (z11): the HUD itself takes no touches,
+     but the pause button inside it must. Under the controls
+     layer it was visible yet every tap landed on the look
+     surface instead, so the game read as having no pause. */
+  #hud {position:absolute;inset:0;pointer-events:none;z-index:12;display:none;}
+  #hud.on {display:block;}
+  #levelBox {position:absolute;top:calc(12px + var(--sa-t));left:50%;
+    transform:translateX(-50%);text-align:center;opacity:.92;}
+  #weaponLv {display:block;font-size:13px;line-height:1.25;
+    letter-spacing:.14em;text-indent:.14em;color:rgba(238,242,246,.82);
+    text-shadow:0 2px 12px rgba(0,0,0,.95);}
+  #xpBar {display:block;margin:3px auto 0;width:88px;height:3px;
+    border-radius:2px;background:rgba(238,242,246,.2);
+    overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.8);}
+  #xpFill {height:100%;width:0;background:rgba(232,200,120,.95);
+    transition:width .35s ease;}
+  #xpBar.pulse {box-shadow:0 0 14px rgba(232,200,120,.95);}
+  #hpBar {display:block;margin:5px auto 0;width:148px;height:8px;
+    border-radius:2px;background:rgba(238,242,246,.18);
+    overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.8);}
+  #hpFill {height:100%;width:100%;background:rgba(196,84,74,.95);
+    transition:width .3s ease;}
+  #hpNum {margin-top:3px;font-size:13px;line-height:1.2;
+    letter-spacing:.12em;text-indent:.12em;color:rgba(238,242,246,.78);
+    text-shadow:0 2px 10px rgba(0,0,0,.95);}
+  #xpNum {margin-top:2px;font-size:12px;line-height:1.2;
+    letter-spacing:.12em;text-indent:.12em;color:rgba(238,226,190,.78);
+    text-shadow:0 2px 10px rgba(0,0,0,.95);
+    font-variant-numeric:tabular-nums;}
+  /* revives left,small under life/xp: the run ends on the
+     death after this reaches zero */
+  #reviveNum {margin-top:3px;font-size:12px;line-height:1.2;font-weight:600;
+    letter-spacing:.08em;text-indent:.08em;color:rgba(238,242,246,.85);
+    background:rgba(3,6,10,.45);border:1px solid rgba(238,242,246,.28);
+    border-radius:999px;padding:1px 8px;
+    text-shadow:0 2px 10px rgba(0,0,0,.95);
+    font-variant-numeric:tabular-nums;}
+  #reviveNum.none {color:#ffb0a4;border-color:rgba(255,110,90,.9);
+    background:rgba(70,8,8,.62);}
+  #reviveNum.changed {animation:reviveChanged 1.5s ease;}
+  @keyframes reviveChanged{0%,55%{transform:scale(1.22);
+    color:#ffb0a4;border-color:#ff6e5a;}100%{transform:scale(1);}}
+  #deathBanner {position:absolute;left:0;right:0;top:calc(var(--v)*34);
+    z-index:16;text-align:center;pointer-events:none;opacity:0;
+    font-size:clamp(30px,calc(var(--u)*5.2),54px);line-height:1.35;
+    letter-spacing:.16em;text-indent:.16em;color:#fff;
+    text-shadow:0 0 34px rgba(255,70,45,.55),0 3px 18px #000,
+      0 6px 40px #000;}
+  #deathBanner small {display:block;font-size:clamp(17px,calc(var(--u)*2.4),24px);
+    letter-spacing:.2em;text-indent:.2em;color:rgba(255,224,214,.96);}
+  #deathBanner.show {animation:deathBannerIn 2.4s ease forwards;}
+  @keyframes deathBannerIn{0%{opacity:0;transform:scale(1.08);}
+    12%,78%{opacity:1;transform:scale(1);}100%{opacity:0;}}
+  #topRight {position:absolute;top:calc(8px + var(--sa-t));
+    right:calc(12px + var(--pad-r));display:flex;align-items:center;}
+  /* small map,top-left: the shape of the place,hide spots,barriers and where you stand. Ghosts are never drawn. */
+  #minimap {position:absolute;top:calc(12px + var(--sa-t));
+    left:calc(12px + var(--sa-l));width:118px;height:118px;
+    border-radius:10px;opacity:.96;background:#0a1018;
+    border:1px solid rgba(238,242,246,.35);
+    box-shadow:0 2px 14px rgba(0,0,0,.65),
+      inset 0 0 0 1px rgba(238,242,246,.22);}
+  body.compact #minimap {width:96px;height:96px;}
+  /* per-kind kill tally,small under the map; the names
+     themselves are the legend. Challenge only. */
+  #killTally {position:absolute;top:calc(136px + var(--sa-t));
+    left:calc(12px + var(--sa-l));display:none;
+    grid-template-columns:auto auto;gap:1px 12px;
+    font-size:12px;line-height:1.45;letter-spacing:.06em;
+    color:rgba(238,242,246,.78);
+    text-shadow:0 1px 6px #000,0 2px 12px rgba(0,0,0,.9);
+    font-variant-numeric:tabular-nums;white-space:nowrap;}
+  body.challenge #killTally,#hud.on #killTally {display:grid;}
+  body.compact #killTally {top:calc(114px + var(--sa-t));}
+  #killTally .zero {opacity:.42;}
+  #killTally .bossName {grid-column:1/-1;}
+  #killTally .bossName:not(.zero) {color:#ff8a7a;}
+  #killTally b {font-weight:400;color:var(--ink);}
+  #enemyLabels {position:fixed;inset:0;pointer-events:none;z-index:5;overflow:hidden;}
+  .enemyLabel {position:absolute;transform:translate(-50%,-100%);
+    font-size:12px;font-weight:700;line-height:1.25;padding:1px 6px;
+    border-radius:8px;background:rgba(4,7,12,.62);
+    border:1px solid currentColor;white-space:nowrap;display:none;}
+  /* six-area layout,always 1 2 3 / 4 5 6 with the tunnel
+     top-left: number,name and area-colour frame per cell,the current cell lit with your dot inside it */
+  #areaOverview {position:absolute;top:calc(64px + var(--sa-t));
+    right:calc(12px + var(--pad-r));width:132px;display:none;
+    text-align:center;}
+  #areaName {font-size:13px;font-weight:700;margin-top:2px;
+    text-shadow:0 1px 6px #000;}
+  .areaCell {position:relative;min-height:38px;padding:3px 5px;
+    border:1.5px solid var(--ac);border-radius:4px;
+    background:rgba(4,7,12,.58);color:rgba(238,242,246,.88);
+    font-size:11px;line-height:1.3;letter-spacing:.02em;
+    text-shadow:0 1px 6px #000;text-align:left;}
+  .areaCell .num {color:var(--ac);font-weight:700;
+    font-size:13px;margin-right:3px;}
+  .areaCell.cur {box-shadow:inset 0 0 0 1.5px #fff;
+    color:#fff;}
+  .areaCell .dot {position:absolute;width:8px;height:8px;
+    border-radius:50%;background:#fff;
+    border:1.5px solid rgba(4,6,10,.9);
+    transform:translate(-50%,-50%);display:none;}
+  .areaCell.cur .dot {display:block;}
+  /* the mixed arena below the six areas, one wide cell */
+  #areaOverview .areaCell.arena {grid-column:1/-1;min-height:24px;}
+  body.compact #areaOverview {width:112px;
+    top:calc(60px + var(--sa-t));}
+  body.compact #areaCircle {width:112px;height:112px;}
+  body.compact .areaCell {min-height:34px;font-size:10px;}
+  /* the same layout on the select screen,tappable */
+  #areaGridSelect {display:none;width:min(540px,92%);
+    margin:14px auto 0;grid-template-columns:repeat(3,1fr);
+    gap:6px;}
+  body.areaSelect #areaGridSelect {display:grid;}
+  #areaGridSelect .areaCell {min-height:52px;padding:7px 10px;
+    font-size:16px;cursor:pointer;}
+  #areaGridSelect .areaCell .num {font-size:19px;}
+  #areaGridSelect .areaCell.sel {box-shadow:inset 0 0 0 2px #fff;
+    color:#fff;}
+  #areaGridSelect .areaCell.bossDown {opacity:.62;}
+  body.compact #areaGridSelect {margin-top:8px;gap:4px;}
+  body.compact #areaGridSelect .areaCell {min-height:42px;
+    font-size:13px;padding:5px 7px;}
+  body.compact #areaGridSelect .areaCell .num {font-size:15px;}
+  /* the kill itself: the kind's name,large and brief,with its running count under it */
+  #areaBanner {position:absolute;left:0;right:0;
+    top:calc(var(--v)*16);text-align:center;opacity:0;
+    pointer-events:none;
+    font-size:clamp(34px,calc(var(--u)*6),64px);line-height:1.2;
+    letter-spacing:.18em;text-indent:.18em;color:var(--ink);
+    text-shadow:0 0 34px rgba(169,200,235,.45),0 3px 18px #000,
+      0 6px 40px #000;}
+  #areaBanner.show {animation:killBannerIn 3s ease forwards;}
+  #killBanner {position:absolute;left:0;right:0;
+    top:calc(var(--v)*23);text-align:center;opacity:0;
+    pointer-events:none;}
+  #killBannerName {display:block;
+    font-size:clamp(36px,calc(var(--u)*6.4),68px);line-height:1.15;
+    letter-spacing:.2em;text-indent:.2em;color:var(--ink);
+    text-shadow:0 0 34px rgba(169,200,235,.4),0 3px 18px #000,
+      0 6px 40px #000;}
+  #killBannerCount {display:block;margin-top:2px;font-size:17px;
+    letter-spacing:.34em;text-indent:.34em;
+    color:rgba(238,242,246,.86);
+    text-shadow:0 2px 12px #000;
+    font-variant-numeric:tabular-nums;}
+  #killBanner.boss #killBannerName {color:#ff4a38;
+    font-size:clamp(30px,calc(var(--u)*5.6),58px);
+    text-shadow:0 0 40px rgba(255,60,30,.55),0 3px 18px #000,
+      0 6px 44px #000;}
+  #killBanner.boss #killBannerCount {color:#ffb0a4;}
+  #killBanner.show {animation:killBannerIn 1.15s ease forwards;}
+  #killBanner.boss.show {animation-duration:2.3s;}
+  @keyframes killBannerIn{
+    0%{opacity:1;transform:scale(1.09);}
+    16%{opacity:1;transform:scale(1);}
+    74%{opacity:1;}
+    100%{opacity:0;transform:scale(1);}}
+  @media (prefers-reduced-motion:reduce){
+    #killBanner.show {animation-name:killBannerFade;}
+    @keyframes killBannerFade{
+      0%,74%{opacity:1;}100%{opacity:0;}}}
+  .iconBtn {pointer-events:auto;min-width:48px;width:48px;height:48px;padding:0;color:var(--dim);
+    font-size:18px;letter-spacing:.1em;text-shadow:0 2px 12px rgba(0,0,0,.9);}
+  .iconBtn:active {color:var(--ink);}
+  /* pause: top-right, clear of the map (left), the level
+     (centre) and the attack buttons (bottom), so a thumb
+     fighting never lands on it, yet it is always in reach.
+     Words, not a bare glyph: Ⅱ alone read as decoration. */
+  #btnPause {width:auto;min-width:104px;height:52px;padding:0 16px;
+    border-radius:999px;color:var(--ink);font-size:19px;
+    letter-spacing:.18em;text-indent:.18em;
+    background:rgba(4,7,12,.62);
+    box-shadow:inset 0 0 0 1.5px rgba(238,242,246,.55),
+      0 2px 14px rgba(0,0,0,.65);}
+  #btnPause:active {background:rgba(238,242,246,.22);}
+  /* pause screen: resume and title, nothing else */
+  #pauseScreen .overlayInner {height:100%;display:flex;
+    flex-direction:column;align-items:center;justify-content:center;}
+  #pauseScreen h1 {margin:0 0 18px;}
+  #pauseScreen .menuBtn {min-width:min(320px,80vw);min-height:64px;
+    font-size:26px;letter-spacing:.34em;text-indent:.34em;}
+  #pauseScreen .menuBtn.primary {font-size:32px;margin-bottom:14px;}
+  body.paused #killBanner.show,body.paused #areaBanner.show,
+  body.paused #deathBanner.show {animation-play-state:paused;}
+  /* the pause screen is two buttons: the pause button
+     itself and any frozen banner stay out of it */
+  body.paused #topRight {display:none;}
+  body.paused #killBanner,body.paused #areaBanner,
+  body.paused #deathBanner {visibility:hidden;}
+
+  /* touch controls: frameless */
+  /* every in-game touch surface opts out of browser gestures,so a
+     second/third finger (attack,look) is never taken over as a
+     scroll/pinch and cancelled while the stick is held */
+  #app,#controls,.actBtn,.iconBtn {touch-action:none;}
+  #controls {position:absolute;inset:0;z-index:11;display:none;}
+  #controls.on {display:block;}
+  #joyBase {position:absolute;left:calc(32px + var(--sa-l));
+    bottom:calc(48px + var(--pad-b));
+    width:128px;height:128px;border-radius:50%;pointer-events:none;
+    background:radial-gradient(circle,rgba(233,237,241,.05) 0 58%,rgba(233,237,241,.02) 78%,transparent 100%);
+    box-shadow:inset 0 0 0 1px rgba(233,237,241,.16);}
+  #joyBase.dashing {box-shadow:inset 0 0 0 1px rgba(233,237,241,.55);}
+  #joyKnob {position:absolute;left:50%;top:50%;width:52px;height:52px;border-radius:50%;
+    transform:translate(-50%,-50%);background:rgba(233,237,241,.3);}
+  #actBtns {position:absolute;right:calc(24px + var(--pad-r));
+    bottom:calc(24px + var(--pad-b));
+    display:flex;align-items:flex-end;gap:12px;}
+  .actBtn {width:76px;height:76px;border-radius:50%;color:rgba(233,237,241,.82);padding:6px 2px;
+    background:radial-gradient(circle,rgba(8,11,16,.34) 0 62%,transparent 72%);
+    font-size:16px;letter-spacing:.02em;text-indent:.02em;line-height:1.25;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+    text-shadow:0 2px 10px rgba(0,0,0,.9);}
+  .actBtn svg {width:25px;height:25px;fill:none;stroke:currentColor;stroke-width:1.4;
+    stroke-linecap:round;stroke-linejoin:round;}
+  .actBtn.active {color:var(--accent);}
+  .actBtn.held {color:#fff;background:radial-gradient(circle,rgba(233,237,241,.16) 0 62%,transparent 72%);}
+  /* challenge only: one switch,one attack. Nothing else joins
+     the HUD; the buttons themselves carry the weapon name. */
+  .weaponBtn {display:none;}
+  body.challenge .weaponBtn {display:flex;}
+  body.challenge .actBtn {width:66px;height:66px;}
+  body.challenge #btnAttack {width:96px;height:96px;color:rgba(238,242,246,.94);}
+  /* in challenge the kill tally sits under the map,so the view switch steps below it */
+  body.challenge #btnAttack svg {width:29px;height:29px;}
+  #btnAttack.cooling {color:rgba(233,237,241,.38);}
+  /* the shikigami order rides on the summon button
+     itself: a small tag at its corner, nothing else
+     on screen. Swipe up on the button for attack,
+     down for guard; a plain tap still summons. */
+  #btnWeaponSwitch {position:relative;touch-action:none;}
+  #btnWeaponSwitch.shikiGuard {
+    box-shadow:inset 0 0 0 1.5px rgba(169,220,255,.4);}
+  #btnWeaponSwitch.shikiAttack {
+    box-shadow:inset 0 0 0 1.5px rgba(255,140,110,.65);}
+  #shikiMode {position:absolute;top:-7px;right:-9px;
+    display:none;pointer-events:none;
+    font-size:11px;font-weight:700;line-height:1.5;
+    letter-spacing:.1em;text-indent:.1em;
+    padding:0 6px;border-radius:999px;color:#cfeaff;
+    background:rgba(4,7,12,.72);
+    box-shadow:inset 0 0 0 1px rgba(169,220,255,.6),
+      0 1px 6px rgba(0,0,0,.6);
+    text-shadow:0 1px 4px rgba(0,0,0,.9);}
+  #shikiMode.on {display:block;}
+  #shikiMode.attack {color:#ffb0a4;
+    box-shadow:inset 0 0 0 1px rgba(255,140,110,.85),
+      0 1px 6px rgba(0,0,0,.6);}
+
+  /* screens: title and choices only */
+  .overlay {position:absolute;inset:0;z-index:20;overflow-y:auto;touch-action:pan-y;display:none;
+    background:linear-gradient(180deg,rgba(3,5,8,.34),rgba(3,5,8,.72) 58%,rgba(3,5,8,.92));
+    padding:calc(24px + var(--sa-t)) calc(24px + var(--pad-r))
+            calc(24px + var(--pad-b))
+            calc(24px + var(--sa-l));}
+  .overlay.on {display:block;animation:screenIn .4s ease;}
+  body.rotated .overlay {touch-action:pan-x pan-y;}
+  @keyframes screenIn{from{opacity:0}to{opacity:1}}
+  /* title: the name, three dropdowns, one large
+     start button, centred in a column. Nothing else
+     on the screen; the town behind stays the picture. */
+  #titleScreen {background:radial-gradient(ellipse 72% 62% at 50% 46%,rgba(3,5,8,.52),rgba(3,5,8,0) 78%),linear-gradient(180deg,rgba(3,5,8,.18),rgba(3,5,8,.42));}
+  #titleScreen .overlayInner {height:100%;max-width:none;
+    display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:18px;}
+  #titleScreen .gameTitle {margin:0 0 10px;text-align:center;
+    font-size:clamp(72px,18vw,118px);}
+  .titleForm {width:min(340px,86vw);display:flex;
+    flex-direction:column;gap:14px;}
+  .titleField {display:flex;align-items:center;gap:14px;}
+  .titleField label {flex:0 0 92px;font-size:19px;
+    letter-spacing:.14em;color:var(--ink);
+    text-shadow:0 2px 10px #000;}
+  .titleField select {flex:1;min-width:0;height:56px;
+    font-family:inherit;font-size:20px;color:var(--ink);
+    background:rgba(4,7,12,.68);
+    border:1px solid rgba(238,242,246,.45);
+    border-radius:10px;padding:0 40px 0 16px;
+    appearance:none;-webkit-appearance:none;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='10'%3E%3Cpath d='M1 1l7 7 7-7' fill='none' stroke='%23eef2f6' stroke-width='2'/%3E%3C/svg%3E");
+    background-repeat:no-repeat;
+    background-position:right 14px center;}
+  .titleField select:focus-visible {outline:2px solid var(--accent);
+    outline-offset:2px;}
+  #titleScreen #btnStartWorld {width:min(340px,86vw);
+    min-height:72px;margin:8px 0 0;padding:14px 20px;
+    font-size:34px;letter-spacing:.42em;text-indent:.42em;
+    color:var(--ink);text-align:center;
+    background:rgba(4,7,12,.55);
+    border:1px solid rgba(238,242,246,.55);
+    border-radius:12px;}
+  #titleScreen #btnStartWorld:active {background:rgba(238,242,246,.2);}
+  @media (max-height:520px){
+    #titleScreen .overlayInner{gap:10px;}
+    #titleScreen .gameTitle{font-size:52px;margin-bottom:2px;}
+    .titleForm{gap:9px;}
+    .titleField select{height:46px;font-size:18px;}
+    .titleField label{font-size:17px;}
+    #titleScreen #btnStartWorld{min-height:56px;font-size:27px;}
+  }
+  .overlayInner {max-width:980px;margin:0 auto;}
+  .gameTitle {margin:calc(var(--v)*5) 0 0;text-align:center;font-size:clamp(76px,calc(var(--u)*16),132px);font-weight:400;
+    letter-spacing:.22em;text-indent:.22em;line-height:1.05;
+    text-shadow:0 0 52px rgba(169,200,235,.42),0 3px 18px rgba(0,0,0,.95),0 8px 40px #000;}
+  .menuBtn {display:block;width:fit-content;min-width:240px;margin:0 auto 4px;padding:10px 16px;min-height:52px;
+    font-size:20px;font-weight:400;letter-spacing:.5em;text-indent:.5em;color:rgba(238,242,246,.88);
+    text-shadow:0 2px 16px #000,0 0 26px rgba(0,0,0,.85);transition:color .25s;}
+  .menuBtn.primary {font-size:36px;color:var(--ink);border-bottom:1px solid var(--line);margin-bottom:30px;padding:14px 20px;}
+  .menuBtn:active {color:#fff;}
+  .menuSubRow {display:flex;gap:8px;justify-content:center;margin-top:14px;}
+  .menuBtn.sub {min-width:0;margin:0;padding:10px 14px;min-height:48px;
+    font-size:17px;letter-spacing:.34em;text-indent:.34em;color:var(--faint);}
+  .densityBtn {min-width:min(340px,86vw);letter-spacing:.28em;text-indent:.28em;}
+  .screenTitle {text-align:center;font-size:clamp(28px,calc(var(--u)*6),40px);font-weight:400;letter-spacing:.42em;text-indent:.42em;
+    margin:calc(var(--v)*3) 0 8px;text-shadow:0 4px 24px #000;}
+  .screenSub {text-align:center;font-size:16px;line-height:1.6;color:var(--dim);letter-spacing:.34em;text-indent:.34em;margin:0 0 24px;}
+  #mapCards {display:grid;grid-template-columns:1fr;gap:12px;margin-top:16px;
+    overflow-y:auto;max-height:calc(var(--vh,100vh) - 190px);padding:2px;}
+  body.wide #mapCards {grid-template-columns:repeat(5,1fr);gap:16px 24px;}
+  .mapTrait {font-size:16px;line-height:1.5;color:var(--dim);letter-spacing:.1em;}
+  body.compact .mapArt {height:52px;}
+  /* stage select: one place fills the screen (its own 3D stage
+     behind),name large,trait one line,arrows at the edges.
+     Ten places are visited,not listed. */
+  /* free select: the place fills the upper frame; only the lower
+     band where the name sits is quieted {color:#e58a82;}
+  body.areaSelect #sizeBtns {display:none;}
+  .mapInner {height:100%;display:flex;flex-direction:column;
+    justify-content:flex-end;align-items:center;
+    padding:24px calc(20px + var(--pad-r)) calc(18px + var(--pad-b))
+      calc(20px + var(--sa-l));}
+  .mapStage {width:min(1120px,100%);display:flex;align-items:center;
+    justify-content:space-between;gap:8px;}
+  .mapFocus {text-align:center;flex:1;min-width:0;padding:0 8px;
+    background:radial-gradient(ellipse 62% 96% at 50% 58%,
+      rgba(2,4,7,.34),rgba(2,4,7,0) 72%);}
+  /* free select text: three colour systems only (ink / dim / faint),the same three the rest of the game speaks in */
+  #mapIndex {font-size:16px;letter-spacing:.34em;text-indent:.34em;
+    color:var(--faint);margin-bottom:10px;}
+  #areaDensityBtns {display:none;gap:8px;justify-content:center;
+    flex-wrap:wrap;margin-top:10px;}
+  body.areaSelect #areaDensityBtns {display:flex;}
+  body.areaSelect #sizeBtns {display:none;}
+  @keyframes mapNameIn{from{opacity:0;transform:translateY(8px)}
+    to{opacity:1;transform:none}}
+  #mapTrait {font-size:19px;letter-spacing:.14em;text-indent:.14em;
+    color:var(--dim);margin:14px 0 0;
+    text-shadow:0 2px 18px rgba(0,0,0,.9);}
+  #mapDots {display:flex;gap:8px;justify-content:center;margin-top:22px;}
+  #mapDots i {width:7px;height:7px;border-radius:4px;
+    background:var(--faint);transition:all .3s;}
+  #mapDots i.on {width:26px;background:var(--ink);}
+  #sizeBtns {display:flex;gap:34px;justify-content:center;margin-top:18px;}
+  .sizeBtn {min-width:64px;min-height:52px;padding:8px 10px;font-size:21px;
+    letter-spacing:.3em;text-indent:.3em;color:var(--faint);
+    text-shadow:0 2px 14px rgba(0,0,0,.95);}
+  .sizeBtn.selected {color:var(--ink);border-bottom:1px solid var(--line);}
+  .mapArrow {flex:none;width:72px;height:132px;font-size:56px;
+    color:var(--ink);background:none;border:none;
+    text-shadow:0 2px 10px rgba(0,0,0,.95),0 4px 26px rgba(0,0,0,.9);}
+  .mapArrow:active {color:#fff;}
+  body.compact .mapInner {padding-top:8px;padding-bottom:10px;}
+  body.compact #mapTrait {font-size:16px;margin-top:8px;}
+  body.compact #mapDots {margin-top:12px;}
+  body.compact #sizeBtns {margin-top:8px;}
+  body.compact .sizeBtn {min-height:48px;font-size:19px;}
+  body.compact .mapArrow {width:60px;height:96px;font-size:44px;}
+  body.compact .mapBody {padding:6px 2px 2px;}
+  body.compact .mapBody h2 {font-size:18px;padding-bottom:3px;letter-spacing:.12em;text-indent:.12em;}
+  body.compact .mapTrait {font-size:16px;letter-spacing:0;}
+  body.compact #mapCards {flex:1;min-height:0;max-height:none;margin-top:8px;
+    grid-template-rows:1fr 1fr;overflow:hidden;}
+  body.compact .mapArt {display:none;}
+  .mapArt {height:148px;position:relative;overflow:hidden;}
+  .mapArt.school {background:linear-gradient(180deg,#0a1120,#131e33 58%,#0a0f18 59%,#070b12);}
+  .mapArt.forest {background:linear-gradient(180deg,#0b1614,#12241e 58%,#0a1712 59%,#060f0b);}
+  .mapArt.factory {background:linear-gradient(180deg,#101418,#1c242c 58%,#111417 59%,#080a0c);}
+  .mapArt.shrine {background:linear-gradient(180deg,#0d1812,#16281e 58%,#0e1712 59%,#060c09);}
+  .mapArt.housing {background:linear-gradient(180deg,#0b1420,#152236 58%,#0d1410 59%,#070b09);}
+  .mapArt.arcade {background:linear-gradient(180deg,#0c1218,#18222c 58%,#0c0f12 59%,#07090c);}
+  .mapArt.gym {background:linear-gradient(180deg,#0e1622,#1a2638 58%,#141210 59%,#0a0908);}
+  .mapArt.library {background:linear-gradient(180deg,#141118,#221c26 58%,#100d14 59%,#08070c);}
+  .mapArt.station {background:linear-gradient(180deg,#0c1422,#162238 58%,#0a0f18 59%,#070b12);}
+  .mapArt::before {content:"";position:absolute;top:16px;right:24px;width:24px;height:24px;border-radius:50%;
+    background:#e8e4d4;box-shadow:0 0 30px 7px rgba(232,228,212,.28);}
+  .mapArt::after {content:"";position:absolute;left:0;right:0;bottom:0;height:82px;background:#05080e;
+    clip-path:polygon(0 100%,0 48%,10% 48%,10% 24%,20% 24%,20% 48%,34% 48%,34% 100%,42% 100%,42% 34%,50% 34%,50% 12%,58% 12%,58% 34%,74% 34%,74% 100%,82% 100%,82% 44%,90% 44%,90% 20%,97% 20%,97% 100%);}
+  .mapArt.forest::after {clip-path:polygon(0 100%,4% 100%,10% 28%,16% 100%,24% 100%,32% 12%,40% 100%,48% 100%,55% 32%,62% 100%,70% 100%,78% 16%,86% 100%,92% 100%,97% 38%,100% 100%);}
+  .mapBody {padding:16px 4px 4px;}
+  .mapBody h2 {display:inline-block;margin:0;padding-bottom:9px;font-size:29px;font-weight:400;letter-spacing:.3em;text-indent:.3em;}
+  body:not(.wide) .mapArt {height:92px;}
+  body:not(.wide) .mapBody {text-align:left;padding:0 0 0 24px;}
+  body:not(.wide) .mapBody h2 {font-size:24px;}
+  #levelBtns {display:grid;grid-template-columns:repeat(3,1fr);gap:16px;max-width:720px;margin:calc(var(--v)*6) auto 0;}
+  .navRow {display:flex;gap:32px;justify-content:center;align-items:center;margin-top:calc(var(--v)*6);flex-wrap:wrap;}
+  .navBtn {padding:12px 16px;min-width:96px;min-height:56px;font-size:21px;font-weight:400;letter-spacing:.42em;text-indent:.42em;
+    color:rgba(233,237,241,.8);text-shadow:0 2px 14px rgba(0,0,0,.9);}
+  .navBtn.primary {font-size:29px;color:var(--ink);border-bottom:1px solid var(--line);}
+  .navBtn:active {color:#fff;}
+  .panel {max-width:680px;margin:calc(var(--v)*4) auto 0;}
+  .panel ul {margin:0;padding:0;list-style:none;font-size:16.5px;line-height:2.05;color:rgba(233,237,241,.88);}
+  .panel li {padding:8px 0;border-bottom:1px solid rgba(233,237,241,.12);}
+  .panel li:last-child {border-bottom:none;}
+  .panel b {color:var(--ink);font-weight:400;}
+  .panel table {width:100%;border-collapse:collapse;font-size:16px;}
+  .panel th,.panel td {padding:11px 6px;border-bottom:1px solid rgba(233,237,241,.14);text-align:center;font-weight:400;}
+  .panel th {color:var(--dim);font-size:16px;line-height:1.5;letter-spacing:.24em;}
+  .setRow {display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px 0;
+    border-bottom:1px solid rgba(238,242,246,.16);font-size:18px;line-height:1.6;letter-spacing:.24em;}
+  .setRow:last-child {border-bottom:none;}
+  .setRow input[type=range] {width:min(calc(var(--u)*46),240px);height:48px;min-height:48px;accent-color:#cfd8e2;}
+  .segBtns {display:flex;gap:12px;}
+  .segBtn {padding:12px 8px;min-width:56px;min-height:48px;font-size:16.5px;line-height:1.5;letter-spacing:.2em;color:var(--dim);opacity:.84;}
+  .segBtn.selected {color:var(--ink);opacity:1;border-bottom:1px solid var(--line);}
+  .note {font-size:16px;line-height:1.7;color:var(--faint);margin-top:16px;letter-spacing:.14em;}
+
+  #countdown {position:absolute;inset:0;z-index:18;display:none!important;align-items:center;justify-content:center;
+    flex-direction:column;pointer-events:none;background:rgba(2,4,8,.28);}
+  #countdown.on {display:flex;}
+  #countNum {font-size:clamp(96px,calc(var(--u)*24),176px);font-weight:300;line-height:1.1;
+    text-shadow:0 0 44px rgba(169,200,235,.45),0 6px 32px #000;}
+  #loading {position:absolute;inset:0;z-index:30;display:none;align-items:center;justify-content:center;
+    background:#04060a;font-size:20px;letter-spacing:.5em;text-indent:.5em;color:var(--dim);}
+  #loading.on {display:flex;}
+
+  .endBox {text-align:center;}
+  /* challenge result is one number: the seconds. Nothing else.
+     Size it from the logical stage (--v),never vh: in portrait the
+     stage is rotated,so vh is the long edge and 72vh pushed the
+     buttons past the logical bottom edge. Height 100% of the
+     overlay's padded box keeps number + buttons inside at any
+     rotation,landscape or desktop. */
+  #resultScreen:has(#resultBox.challengeResult) {overflow:hidden;}
+  #resultBox.challengeResult {display:flex;flex-direction:column;
+    align-items:center;justify-content:center;
+    height:100%;min-height:0;max-height:100%;}
+  #resultBox.challengeResult #resultTitle {
+    font-size:min(clamp(84px,calc(var(--u)*17),168px),calc(var(--v)*40));
+    line-height:1.05;margin:0;
+    letter-spacing:.04em;text-indent:.04em;color:var(--ink);
+    text-shadow:0 0 44px rgba(169,200,235,.3),0 6px 34px #000;}
+  #resultBox.challengeResult .navRow {margin-top:calc(var(--v)*4);
+    flex:none;flex-wrap:nowrap;}
+  .endBox h1 {font-size:clamp(40px,calc(var(--u)*9),62px);margin:calc(var(--v)*3) 0 6px;font-weight:400;letter-spacing:.3em;text-indent:.3em;
+    text-shadow:0 4px 28px #000;}
+  .endBox.win h1 {color:#ece5cf;}
+  .endBox.lose h1 {color:var(--danger);}
+
+  /* one protagonist,concentrated: her figure stands on the
+     result screen; the title is first-person,katana hand in frame */
+  /* no filter here: it would isolate the group and break the
+     screen blend that melts her black backdrop into the scene */
+  .heroFigure {position:absolute;pointer-events:none;z-index:15;
+    right:calc(3% + var(--pad-r));bottom:0;height:min(calc(var(--v)*88),600px);
+    opacity:.97;display:none;}
+  .heroFigure.on {display:block;}
+  body.compact .heroFigure {height:calc(var(--v)*92);right:0;opacity:.88;}
+  .heroFigure svg {height:100%;width:auto;display:block;}
+  /* painted figure on pure black,screened into the scene so she
+     stands in the same night as the place behind her */
+  .heroFigure img {height:100%;width:auto;display:block;
+    filter:drop-shadow(-16px 12px 28px rgba(0,0,0,.85));}
+  #charLayout {display:grid;grid-template-columns:minmax(250px,340px) 1fr;
+    gap:calc(var(--u)*3.5);flex:1;min-height:0;width:100%;
+    max-width:1060px;margin:calc(var(--v)*1.5) auto 0;text-align:left;}
+  #charDetail {min-height:0;overflow:hidden;display:flex;flex-direction:column;
+    align-items:center;text-align:center;padding:4px 10px 0;}
+  #charDetail .charFigure {height:min(calc(var(--v)*34),210px);width:100%;}
+  #charDetail .charFigure svg {height:100%;}
+  .charFigure {display:flex;align-items:flex-end;justify-content:center;
+    background:radial-gradient(ellipse 62% 88% at 50% 62%,rgba(190,208,224,.16),transparent 72%);}
+  .charFigure svg {filter:brightness(1.3);width:auto;}
+  #charDetailName {font-size:27px;letter-spacing:.18em;text-indent:.18em;margin-top:8px;}
+  #charDetailRole {font-size:16px;line-height:1.5;color:var(--dim);letter-spacing:.34em;text-indent:.34em;margin-top:3px;}
+  #charDetailSkill {font-size:16px;letter-spacing:.24em;text-indent:.24em;
+    color:var(--accent);margin-top:8px;}
+  .charBars {margin-top:12px;display:grid;gap:6px;width:min(280px,100%);}
+  .charBar {display:flex;align-items:center;gap:12px;font-size:16px;line-height:1.5;color:var(--dim);
+    letter-spacing:.2em;}
+  .charBar .segs {flex:1;display:flex;gap:3px;}
+  .charBar .segs i {flex:1;height:4px;background:rgba(233,237,241,.16);}
+  .charBar .segs i.on {background:rgba(233,237,241,.88);}
+  .charBar .barVal {font-size:16px;color:var(--ink);min-width:14px;text-align:right;
+    font-variant-numeric:tabular-nums;}
+  .charName {font-size:17px;letter-spacing:.1em;white-space:nowrap;}
+  .charRole {font-size:16px;line-height:1.5;color:var(--dim);letter-spacing:.06em;margin-top:3px;overflow-wrap:anywhere;}
+  .charSkill {font-size:16px;line-height:1.5;letter-spacing:.06em;color:var(--accent);margin-top:4px;overflow-wrap:anywhere;}
+  /* story list: number and title only. A deeper shade behind the
+     two columns does the separating; no frames,no commentary.
+     Locked and finished episodes stay readable {background:radial-gradient(ellipse 78% 72% at 50% 48%,rgba(2,4,7,.5),rgba(2,4,7,.08) 82%),linear-gradient(180deg,rgba(3,5,8,.12),rgba(3,5,8,.22) 60%,rgba(3,5,8,.5));}
+  #charSub {text-align:center;font-size:16px;color:var(--dim);letter-spacing:.2em;
+    margin:2px 0 0;min-height:22px;line-height:1.6;padding:0 8px;}
+  #charSub b {color:var(--ink);font-weight:400;}
+  #endingLine {display:none;text-align:center;font-size:21px;letter-spacing:.4em;
+    text-indent:.4em;color:#ece5cf;margin-top:14px;}
+  /* resume code: display/copy on its own line,restore row below {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;
+    align-items:center;width:min(760px,100%);margin:10px auto 0;flex:none;}
+  #resumeCode {grid-column:1/-1;font-size:16px;letter-spacing:.08em;color:var(--ink);
+    padding:11px 12px;min-height:48px;line-height:1.6;overflow-wrap:anywhere;
+    background:rgba(233,237,241,.045);box-shadow:inset 0 0 0 1px rgba(233,237,241,.16);}
+  #resumeCode:active {color:#fff;}
+  /* story intro / ending: same dark stage as everywhere else.
+     The strangeness lives in the text; the screen stays readable.
+     No inversion,no blue wash,no tilted type during play or here. */
+  .storyScreen {background:linear-gradient(180deg,rgba(3,5,8,.06),rgba(3,5,8,.14) 52%,rgba(3,5,8,.68));}
+  /* episode opening: number,title,start/back {background:linear-gradient(102deg,rgba(2,4,7,.62) 0%,
+    rgba(2,4,7,.28) 42%,rgba(2,4,7,0) 68%),
+    linear-gradient(180deg,rgba(3,5,8,.04),rgba(3,5,8,.12) 54%,rgba(3,5,8,.66));}
+  .storyScreen .overlayInner {position:relative;height:100%;max-width:820px;
+    text-align:center;display:flex;flex-direction:column;
+    justify-content:flex-end;padding-bottom:calc(var(--v)*4);}
+  .clueMotif {position:absolute;left:50%;top:calc(var(--v)*1);width:190px;height:190px;
+    transform:translateX(-50%);opacity:.16;pointer-events:none;}
+  .clueMotif svg {width:100%;height:100%;}
+  .storyEpNo {position:relative;font-size:17px;line-height:1.5;letter-spacing:.5em;text-indent:.5em;color:rgba(238,242,246,.66);text-shadow:0 2px 14px #000;}
+  .storyTitle {position:relative;font-size:clamp(42px,calc(var(--u)*7.4),68px);letter-spacing:.22em;
+    text-indent:.22em;margin:16px 0 0;font-weight:400;line-height:1.25;
+    text-shadow:0 4px 34px rgba(0,0,0,.9);white-space:nowrap;}
+  .storyMeta {position:relative;font-size:16px;letter-spacing:.2em;color:var(--dim);line-height:1.7;}
+  .storyThread {height:1px;background:var(--line);width:120px;
+    margin:calc(var(--v)*4) auto 0;opacity:.8;}
+  .storyClue {position:relative;margin-top:calc(var(--v)*3);font-size:16px;line-height:1.6;
+    letter-spacing:.38em;text-indent:.38em;color:var(--accent);}
+  body.compact .clueMotif {width:130px;height:130px;}
+  body.compact .storyScreen .overlayInner {padding-top:calc(var(--v)*1.5);}
+  body.compact .storyTitle {font-size:36px;margin:8px 0 0;}
+  body.compact .storyScreen .overlayInner {padding-bottom:calc(var(--v)*2);}
+  body.compact .storyThread {margin-top:calc(var(--v)*2.5);}
+  body.compact .storyClue {margin-top:calc(var(--v)*2);}
+
+  /* compact: logical height <= 480px (landscape phones,rotated or not) */
+  body.compact .actBtn {width:72px;height:72px;}
+  body.compact #joyBase {width:112px;height:112px;bottom:calc(48px + var(--pad-b));}
+  body.compact #titleScreen {padding-top:calc(8px + var(--sa-t));padding-bottom:calc(8px + var(--pad-b));}
+  body.compact #titleScreen .overlayInner {gap:9px;}
+  body.compact #titleScreen .gameTitle {font-size:52px;
+    line-height:1.05;margin-bottom:0;}
+  body.compact .titleForm {gap:8px;}
+  body.compact .titleField select {height:44px;font-size:17px;}
+  body.compact #titleScreen #btnStartWorld {min-height:54px;
+    font-size:25px;margin-top:2px;}
+  body.compact .menuBtn {padding:8px 16px;min-height:48px;font-size:18px;line-height:1.3;margin-bottom:2px;}
+  body.compact .menuBtn.primary {font-size:25px;min-height:52px;margin-bottom:8px;padding:8px 16px;}
+  body.compact .mapArt {height:104px;}
+  body.compact #levelBtns {margin-top:calc(var(--v)*3);}
+  body.compact .navRow {margin-top:calc(var(--v)*3.5);}
+  body.compact .navBtn {min-height:48px;min-width:88px;padding:8px 12px;font-size:19px;line-height:1.4;}
+  body.compact #charSub {font-size:16px;min-height:24px;}
+  body.compact .screenTitle {font-size:26px;}
+  body.compact #charLayout {grid-template-columns:minmax(215px,285px) 1fr;gap:16px;margin-top:4px;}
+  body.compact #charDetail .charFigure {height:min(calc(var(--v)*18),76px);}
+  body.compact #charDetailName {font-size:22px;margin-top:4px;}
+  body.compact #charDetailRole {font-size:16px;}
+  body.compact #charDetailSkill {font-size:16px;margin-top:4px;}
+  body.compact .charBars {margin-top:8px;gap:8px;width:100%;
+    grid-template-columns:repeat(4,1fr);}
+  body.compact .charBar {font-size:16px;gap:4px;letter-spacing:.06em;
+    flex-direction:column;align-items:stretch;text-align:center;}
+  body.compact .charName {font-size:16px;line-height:1.4;}
+  body.compact .charRole {font-size:16px;}
+  body.compact .charSkill {font-size:16px;}
+  body.compact #charSub {font-size:16px;min-height:24px;}
+  body.compact #resumeCode {grid-column:auto;font-size:16px;min-height:48px;
+    padding:6px 10px;line-height:1.5;}
+  button:focus-visible,input:focus-visible {outline:2px solid var(--accent);outline-offset:2px;}
+  body.compact #resultScreen {padding-top:calc(8px + var(--sa-t));
+    padding-bottom:calc(8px + var(--pad-b));}
+  body.compact .endBox h1 {font-size:34px;line-height:1.15;margin:0 0 4px;}
+  body.compact #resultScreen .navRow {margin-top:8px;}
+  body.compact .panel {margin-top:8px;}
+  body.compact .setRow {padding:8px 0;font-size:17px;}
+  body.compact .panel ul {font-size:16px;line-height:1.75;}
+  body.compact .panel li {padding:6px 0;}
+  body.compact .panel th,body.compact .panel td {padding:8px 4px;}
+  body.largeText .panel ul,body.largeText .screenSub {font-size:18px;}
+  body.largeText .menuBtn {font-size:25px;}
+  body.largeText .navBtn {font-size:23px;}
+  @media (prefers-reduced-motion:reduce){
+    .overlay.on {animation:none;}
+    .menuBtn {transition:none;}
+  }
+</style>
+<link rel="stylesheet" href="hunt.css"><style>
+#btnAttack,#btnWeaponSwitch{touch-action:none}
+#attackLabel{font-size:15px;font-weight:700;white-space:nowrap}
+#weaponName{font-size:13px;white-space:nowrap}
+body.challenge #btnWeaponSwitch[aria-pressed="true"],body.challenge #btnAttack[aria-pressed="true"]{color:#fff6e3;border:2px solid #ffb19e;background:radial-gradient(#c13728dc,#580f14ce);box-shadow:inset 0 0 0 4px #5c1014,0 0 14px #e838225e}
+#btnWeaponSwitch.cooling svg{opacity:.4}
+</style></head>
+<body><style>
+@font-face{font-family:ink;src:url(ink.woff)}
+#front{position:absolute;inset:0;z-index:5000;background:#050809 url(threshold.webp) 58% center/cover;color:#f3efe5;font-family:ink,serif;overflow:hidden;touch-action:pan-y}
+#front:before{content:'';position:absolute;inset:0;background:linear-gradient(0deg,#020506bd,transparent 30%),linear-gradient(90deg,#04060988,transparent 67%)}
+#rain{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#front button{display:flex;align-items:center;justify-content:center;gap:.75em;letter-spacing:.16em;transition:.22s;color:inherit}
+#front button:hover{color:white;text-shadow:0 0 14px #fff;filter:brightness(1.3)}
+#front button:active{transform:scale(.96)}
+#front svg.i{width:1.35em;height:1.35em;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;flex:none}
+#menu{position:absolute;left:26%;top:49%;transform:translate(-50%,-50%);width:min(calc(31 * var(--u)),calc(54 * var(--v)),460px);text-align:center;font-size:min(calc(13.9 * var(--u)),calc(24 * var(--v)),208px)}
+#logo{position:relative;line-height:1.16;white-space:nowrap;letter-spacing:.04em;margin:0;font-size:inherit;font-weight:400;filter:url(#rough);transform:skew(-4deg) rotate(-3deg);color:#f4f1e8}
+#logo small{position:absolute;right:-.47em;bottom:14%;writing-mode:vertical-rl;border:.1em solid;color:#ed3c31;padding:.18em .06em;font-size:.137em;line-height:1.14;letter-spacing:.08em;transform:rotate(6deg)}
+#roman{font:normal .085em Georgia,serif;letter-spacing:.62em;display:flex;gap:1.1em;align-items:center;justify-content:center;margin:.92em 5% 0;color:#e5e0d5}
+#roman:before,#roman:after{content:'';height:1px;background:linear-gradient(90deg,transparent,#d9342b);flex:1}
+#roman:after{transform:scaleX(-1);margin-left:-.62em}
+#front .go{isolation:isolate;position:relative;width:100%;height:clamp(44px,calc(8 * var(--v)),76px);font-size:clamp(18px,calc(2.9 * var(--v)),27px);letter-spacing:.28em;color:#fff}
+.go:before{content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(101deg,#841212,#bc201c 45%,#931410);filter:url(#brush);clip-path:polygon(0 7%,12% 5%,6% 2%,99% 0,96% 8%,100% 9%,98% 80%,100% 91%,92% 92%,97% 96%,1% 100%,4% 92%,0 89%,2% 22%)}
+#front #begin{margin:clamp(26px,calc(7 * var(--v)),80px) auto 0;width:94%;gap:.9em}
+#front[hidden],#titleScreen,#heroFigure{display:none!important}
+#menu{width:min(calc(30 * var(--u)),calc(48 * var(--v)),424px);font-size:min(calc(12.5 * var(--u)),calc(19 * var(--v)),174px);top:49%}
+#logo small{right:.2em}
+#roman{margin-top:.55em}
+#front .titleForm{width:100%;margin-top:clamp(20px,calc(5.6 * var(--v)),64px);gap:0}
+#front .titleField{position:relative;gap:0;background:linear-gradient(90deg,#071114b3,#101b1ec4 70%,#060b0e8a);border-bottom:1px solid #adbfbc59;height:clamp(42px,calc(7.3 * var(--v)),66px)}
+#front .titleField:first-child{border-top:1px solid #adbfbc59}
+#front label{pointer-events:none;position:absolute;left:6%;font:normal clamp(13px,calc(1.13 * var(--u)),17px) ink,serif;letter-spacing:.2em;color:#d2d5d1;display:flex;align-items:center;gap:.95em}
+#front .titleField select{width:100%;height:100%;font:normal clamp(16px,calc(1.48 * var(--u)),21px) ink,serif;color:#fff;letter-spacing:.14em;background-color:transparent;background-size:13px;background-position:right 6% center;border:none;padding:0 13% 0 0;text-align:right;text-align-last:right;border-radius:0}
+#front option{background:#071013}
+#front .titleField:hover{background:#32444899}
+#btnStartWorld{margin-top:clamp(15px,calc(3.6 * var(--v)),40px);text-indent:.4em;font-size:clamp(21px,calc(3.3 * var(--v)),30px)!important;letter-spacing:.45em!important}
+#btnStartWorld:after,#btnStartWorld span:after{content:'';position:absolute;top:46%;width:.31em;height:.31em;border:1px solid #fff9;transform:rotate(45deg);right:20%}
+#btnStartWorld span:after{right:auto;left:20%}
+#target{position:absolute;left:50%;top:calc(106px + var(--sa-t));transform:translateX(-50%);color:#f8eee2;text-shadow:0 2px 5px black;background:linear-gradient(90deg,transparent,#0009,transparent);padding:4px 22px;white-space:nowrap;font-size:13px;letter-spacing:.06em}
+#target b{display:inline-block;color:#ff685b;margin-right:8px}
+#impact{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:32px;height:32px;opacity:0}
+#impact:before,#impact:after{content:'';position:absolute;inset:0;background:linear-gradient(to right,currentColor 28%,transparent 28% 72%,currentColor 72%) center/100% 2px no-repeat;transform:rotate(45deg)}
+#impact:after{transform:rotate(-45deg)}
+#killBannerName,#killBanner.boss #killBannerName{font-size:clamp(19px,calc(var(--v)*5),34px)}
+#killBannerCount{font-size:13px;letter-spacing:.12em}
+#killBanner{top:calc(var(--v)*32)}
+#levelBox{display:grid;grid-template-columns:auto auto;gap:3px 10px;background:linear-gradient(90deg,transparent,#02080bcc,transparent);padding:4px 20px}
+#hpBar,#xpBar{grid-column:1/3;width:100%;margin:0;min-width:154px}
+#weaponLv{grid-row:1;grid-column:1;text-align:left}
+#reviveNum{grid-column:2;grid-row:1;margin:0;font-size:11px}
+#hpNum,#xpNum{font-size:11px;letter-spacing:.03em;margin:0}
+#hpFill{background:#c8332d}#xpFill{background:#f6da89}
+#target{top:calc(72px + var(--sa-t))}
+#killTally{background:#0409094d;padding:4px;gap:0 6px;font-size:11px}
+#killTally .zero{opacity:.72}
+#resultScreen,#pauseScreen{background:linear-gradient(#020708a8,#010405ed),url(night.webp) center/cover}
+
+#btnAttack{background:radial-gradient(#7a1818a1,#3710166b);border:1px solid #eea39b99}
+#btnPause{background:#09101380;border-radius:2px;border:1px solid #fff4}
+@media(max-height:520px), (orientation:portrait) and (max-width:520px){
+#menu{width:min(calc(39 * var(--u)),calc(83 * var(--v)));font-size:calc(23 * var(--v));left:26%}
+#front .titleForm{margin-top:calc(3.5 * var(--v))}
+#front .titleField{height:calc(12.5 * var(--v))}
+#btnStartWorld{height:calc(14 * var(--v))!important;margin-top:calc(4 * var(--v))}
+#target{font-size:11px}#killTally{font-size:10px;line-height:1.27}
+}
+</style>
+<div id="app"><div id="front">
+<svg width="0" height="0" style="position:absolute"><defs>
+<filter id="rough" x="-10%" width="130%"><feTurbulence type="fractalNoise" baseFrequency=".09 .38" numOctaves="4" result="noise"/><feDisplacementMap in="SourceGraphic" in2="noise" scale="5" xChannelSelector="R" yChannelSelector="B" result="rag"/><feColorMatrix in="noise" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 4 4 0 0 -2.05" result="grit"/><feComposite in="rag" in2="grit" operator="in"/></filter>
+<filter id="brush"><feTurbulence type="fractalNoise" baseFrequency=".028 .45" numOctaves="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="13" xChannelSelector="R" yChannelSelector="B"/></filter></defs></svg>
+<canvas id="rain"></canvas>
+<div id="menu"><h1 id="logo">逃刻<small aria-hidden="true">逃刻</small></h1><div id="roman">TOUKOKU</div><div class="titleForm">
+        <div class="titleField">
+          <label for="selHero">主人公</label>
+          <button class="pick" id="selHero" type="button" value="samurai" aria-haspopup="dialog" aria-label="主人公　侍">侍</button>
+        </div>
+        <div class="titleField">
+          <label for="selDensity">敵の数</label>
+          <button class="pick" id="selDensity" type="button" value="normal" aria-haspopup="dialog" aria-label="敵の数　普通">普通</button>
+        </div>
+        <div class="titleField">
+          <label>画質</label>
+          <span style="margin-left:auto;padding-right:13%;font:normal clamp(16px,1.48vw,21px) ink,serif;letter-spacing:.14em">最高</span>
+        </div>
+      </div>
+      <button class="go" id="btnStartWorld" type="button"><span>開始</span></button>
+</div><div id="picker" role="dialog" aria-modal="true" aria-labelledby="pickTitle" hidden><div class="pickBox"><header><span id="pickTitle"></span><button id="dismiss" aria-label="閉じる">×</button></header><div id="pickList"></div></div></div></div><script>
+(()=>{
+let el=id=>document.getElementById(id),icon=d=>'<svg class="i" viewBox="0 0 24 24"><path d="'+d+'"/></svg>';
+const icons={samurai:'M4 3l15 15 2 4-4-2L3 6zM14 20l6-6M5 22l5-5M4 14l6 6M14 9l7-6-2 5-4 4',gun:'M2 6h20v5H10l-3 9H2l3-10H2zM10 14h4v-3',ninja:'M12 1l3 8 8 3-8 3-3 8-3-8-8-3 8-3zM14 12a2 2 0 1 1-4 0 2 2 0 0 1 4 0',onmyo:'M12 2l6 18L3 9h18L6 20z'};
+let labels=document.querySelectorAll('#front label');
+const panel=el('picker'),list=el('pickList');
+let active=null;
+function closeChoices(){
+ panel.hidden=true;el('menu').inert=false;active?.focus({preventScroll:true});active=null;
+}
+el('dismiss').onclick=closeChoices;
+panel.onclick=e=>{if(e.target===panel)closeChoices()};
+panel.onkeydown=e=>{if(e.key==='Escape')closeChoices()};
+function choices(id,title,options){
+ const button=el(id);
+ button.onclick=()=>{
+   active=button;el('pickTitle').textContent=title;list.replaceChildren();
+   for(const [value,name] of Object.entries(options)){
+     let row=document.createElement('button');row.type='button';row.textContent=name;
+     row.setAttribute('aria-pressed',String(value===button.value));
+     row.onclick=()=>{
+       button.value=value;button.textContent=name;button.setAttribute('aria-label',title+'　'+name);
+       button.dispatchEvent(new Event('change',{bubbles:true}));closeChoices()
+     };
+     list.appendChild(row)
+   }
+   panel.hidden=false;el('menu').inert=true;list.querySelector('[aria-pressed=true]').focus({preventScroll:true});
+ }
+}
+choices('selHero','主人公',{samurai:'侍',gun:'レンジャー',ninja:'忍者',onmyo:'陰陽師'});
+choices('selDensity','敵の数',{low:'少ない',normal:'普通',high:'多い'});
+function heroIcon(){labels[0].innerHTML=icon(icons[el("selHero").value])+'主人公'}
+heroIcon();el("selHero").addEventListener('change',heroIcon);
+labels[1].innerHTML=icon('M4 21V10a8 8 0 1 1 16 0v11l-4-3-4 3-4-3zM9 10v2m6-2v2')+'敵の数';
+labels[2].innerHTML=icon('M2 4h20v13H2zM8 21h8m-4-4v4')+'画質';
+let c=el('rain'),ctx=c.getContext('2d'),drops=Array.from({length:125},()=>[Math.random(),Math.random(),Math.random()]),t=0;
+function rain(now){requestAnimationFrame(rain);if(el('front').hidden||now-t<32)return;t=now;
+if(c.width!==c.clientWidth||c.height!==c.clientHeight){c.width=c.clientWidth;c.height=c.clientHeight}
+ctx.clearRect(0,0,c.width,c.height);ctx.strokeStyle='#b2e1ea31';ctx.lineWidth=.65;ctx.beginPath();
+for(let [u,v,w] of drops){let y=((v+now*(.0006+w*.0009))%1.1)*c.height,x=u*c.width-y*.06;ctx.moveTo(x,y);ctx.lineTo(x+1+w,y-12-w*24)}ctx.stroke()}
+if(!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(rain)
+})();
+</script>
+
+
+  <div id="gl"></div><canvas id="nightFx" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2"></canvas>
+  <div id="darken"></div>
+  <div id="vignetteBase"></div>
+  <div id="vignette"></div>
+  <div id="flash"></div>
+  <div id="thunderFlash"></div>
+  <div id="slit"></div>
+  <div id="grain"></div>
+  <div id="errBox"></div>
+
+  <div id="hud"><i id="dot"></i><div id="signal" hidden></div><div id="huntTip"></div><div id="enemyHealth" hidden><span id="enemyName"></span><i><b id="enemyBar"></b></i></div><div id="target"></div><div id="impact"></div>
+    <canvas id="minimap" width="168" height="168" aria-label="マップ"></canvas>
+
+
+    <div id="areaOverview" aria-label="エリア配置"></div>
+    <div id="areaBanner" aria-live="polite"></div>
+    <div id="killBanner" aria-live="polite">
+      <span id="killBannerName"></span>
+      <span id="killBannerCount"></span>
+    </div>
+    <div id="levelBox">
+      <div id="weaponLv">Lv1</div>
+      <div id="xpBar"><div id="xpFill"></div></div>
+      <div id="hpBar"><div id="hpFill"></div></div>
+      <div id="hpNum">体力 100/100</div>
+      <div id="xpNum">経験値 0/10</div>
+      <div id="shikiCount" hidden></div><div id="reviveNum">復活 残り3回</div>
+    </div>
+    <div id="topRight">
+      <button class="iconBtn" id="btnPause" type="button" aria-label="一時停止">Ⅱ ポーズ</button>
+    </div>
+  </div>
+
+  <div id="controls">
+    <div id="joyBase"><div id="joyKnob"></div></div>
+    <div id="actBtns">
+      <button class="actBtn weaponBtn" id="btnWeaponSwitch" type="button" aria-label="特殊攻撃">
+        <svg viewBox="0 0 24 24"><path d="M12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9Z"/></svg>
+        <span id="weaponName">弓</span>
+        <span id="shikiMode" aria-hidden="true">守れ</span>
+      </button>
+      <button class="actBtn weaponBtn" id="btnAttack" type="button" aria-label="刀の自動攻撃" aria-pressed="false">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6.5"/><path d="M12 2.5v4M12 17.5v4M2.5 12h4M17.5 12h4"/></svg>
+        <span id="attackLabel">刀 OFF</span>
+      </button>
+    </div>
+  </div>
+
+  <div id="deathBanner" aria-live="assertive"></div>
+  <div id="countdown"><div id="countNum">3</div></div>
+  <div id="loading" role="status" style="z-index:9000;letter-spacing:.12em">読み込み中</div>
+  <div class="heroFigure" id="heroFigure" aria-hidden="true"></div>
+  <div class="overlay on" id="titleScreen">
+    <div class="overlayInner" id="gameTitleWrap">
+      <h1 class="gameTitle">逃刻</h1>
+      </div></div>
+  <div class="overlay" id="settingsScreen">
+    <div class="overlayInner">
+      <h2 class="screenTitle">設定</h2>
+      <div class="panel">
+        <div class="setRow"><span>音量</span><input type="range" id="setVolume" min="0" max="100" value="90"></div>
+        <div class="setRow"><span>音</span>
+          <div class="segBtns">
+            <button class="segBtn selected" id="setMuteOff" type="button">あり</button>
+            <button class="segBtn" id="setMuteOn" type="button">なし</button>
+          </div>
+        </div>
+        <div class="setRow"><span>画質</span>
+          <div class="segBtns" id="setQuality">
+            <button class="segBtn" data-q="high" type="button">高画質</button>
+            <button class="segBtn selected" data-q="mid" type="button">標準</button>
+            <button class="segBtn" data-q="low" type="button">軽量</button>
+          </div>
+        </div>
+        <div class="setRow"><span>視点</span><input type="range" id="setSens" min="50" max="170" value="100"></div>
+        <div class="setRow"><span>揺れ</span>
+          <div class="segBtns" id="setShake">
+            <button class="segBtn" data-s="0" type="button">なし</button>
+            <button class="segBtn selected" data-s="0.5" type="button">弱</button>
+            <button class="segBtn" data-s="1" type="button">標準</button>
+          </div>
+        </div>
+        <div class="setRow"><span>文字</span>
+          <div class="segBtns" id="setText">
+            <button class="segBtn selected" data-t="0" type="button">標準</button>
+            <button class="segBtn" data-t="1" type="button">大</button>
+          </div>
+        </div>
+      </div>
+      <div class="navRow"><button class="navBtn" data-back="title" type="button">戻る</button></div>
+    </div>
+  </div>
+
+  <section id="fall" hidden role="dialog" aria-labelledby="fallTitle">
+<div id="fallScene"></div><h2 id="fallTitle"></h2><p id="fallHelp"></p>
+<div><button id="again"></button><button id="train"></button></div>
+<button id="giveUp">諦める</button></section>
+<section id="blessing" hidden><div id="districtWin"></div><h2>加護を一つ選べ</h2><div id="boons"></div><footer>選択後に体力全快　／　加護はこの戦いが終わるまで有効</footer></section>
+<div class="overlay" id="pauseScreen">
+    <div class="overlayInner endBox">
+      <div class="pauseMenu"><header class="pauseHead"><h1 style="color:var(--ink)">一時停止</h1><button id="swapHero" type="button" aria-controls="heroRoster" aria-expanded="false">主人公変更</button></header>
+      <div class="sight"><label><input type="checkbox" id="horizon" checked>水平固定</label><label>視点感度<input id="sense" type="range" min="40" max="160" value="100" step="5"></label></div><div id="runInfo"></div><div id="techInfo" hidden></div>
+<div id="rankControls" hidden><button id="rankDown" aria-label="修行の階級を下げて固定">−</button><button id="rankMode" aria-label="自動昇級と固定を切り替え"></button><button id="rankUp" aria-label="修行の階級を上げて固定">＋</button></div>
+<button class="menuBtn primary" id="btnResume" type="button">再開</button>
+      <button class="menuBtn" id="road"></button><button class="menuBtn" id="btnPauseTitle" type="button">タイトルへ戻る</button></div>
+<section id="heroRoster" hidden aria-label="主人公変更">
+<h2>主人公変更</h2>
+<div><button data-job="samurai">侍<small>刀・弓</small></button><button data-job="gun">レンジャー<small>銃・榴弾</small></button>
+<button data-job="ninja">忍者<small>鎖鎌・手裏剣</small></button><button data-job="onmyo">陰陽師<small>お札・式神</small></button></div>
+<p>体力の割合・Lv・加護を引き継ぎます。<br>式神は陰陽師に戻るまで待機します。</p>
+</section>
+<section class="ledger" id="pauseLedger"><header>討伐記録 <span id="killTotal"></span></header><div id="killTally"></div><footer>世の理の外れしモノ <b id="bossCount"></b></footer></section>
+    </div>
+  </div>
+
+  <div class="overlay" id="resultScreen">
+    <div class="overlayInner endBox" id="resultBox">
+      <h1 id="resultTitle">0秒</h1>
+      <div class="navRow">
+        <button class="navBtn primary" id="btnRetry" type="button">再挑戦</button>
+        <button class="navBtn" id="btnResultTitle" type="button">タイトル</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<template id="mediaPaths"><source src="area6.mp3" data-key="area6"><source src="area4.mp3" data-key="area4"><source src="area2.mp3" data-key="area2"><source src="area3.mp3" data-key="area3"><source src="area5.mp3" data-key="area5"><source src="area1.mp3" data-key="area1"><source src="boss.mp3" data-key="boss"><source src="chase.mp3" data-key="chase"><source src="area0.mp3" data-key="area0"><source src="audio/wail.mp3" data-key="wail"><source src="audio/drill.mp3" data-key="drill"><source src="audio/clang.mp3" data-key="clang"><source src="audio/slice.mp3" data-key="slice"><img src="assets/textures/plant2_diff.webp" data-key="plant2_diff"><img src="assets/textures/inu_sliding_diff.webp" data-key="inu_sliding_diff"><img src="assets/textures/screamer_diff.webp" data-key="screamer_diff"><img src="assets/textures/storm_diff.webp" data-key="storm_diff"><img src="assets/textures/cabinet_diff.webp" data-key="cabinet_diff"><img src="assets/textures/village_diff.webp" data-key="village_diff"><img src="assets/textures/clay_roof_tiles_diff.webp" data-key="clay_roof_tiles_diff"><img src="assets/textures/tunnel_diff.webp" data-key="tunnel_diff"><img src="assets/textures/gravel_diff.webp" data-key="gravel_diff"><img src="assets/textures/door2_diff.webp" data-key="door2_diff"><img src="assets/textures/plant_diff.webp" data-key="plant_diff"><img src="assets/textures/denim_fabric_diff.webp" data-key="denim_fabric_diff"><img src="assets/textures/wet_diff.webp" data-key="wet_diff"><img src="assets/textures/concrete_wall_008_diff.webp" data-key="concrete_wall_008_diff"><img src="assets/textures/normal_diff.webp" data-key="normal_diff"><img src="assets/textures/silk_diff.webp" data-key="silk_diff"><img src="assets/textures/ivy_diff.webp" data-key="ivy_diff"><img src="assets/textures/rusted_shutter_diff.webp" data-key="rusted_shutter_diff"><img src="assets/textures/damaged_plaster_diff.webp" data-key="damaged_plaster_diff"><img src="assets/textures/inu_rear_diff.webp" data-key="inu_rear_diff"><img src="assets/textures/ceiling_diff.webp" data-key="ceiling_diff"><img src="assets/textures/leafy_grass_diff.webp" data-key="leafy_grass_diff"><img src="assets/textures/japanese_cedar_bark_diff.webp" data-key="japanese_cedar_bark_diff"><img src="assets/textures/shroud_diff.webp" data-key="shroud_diff"><img src="assets/textures/asphalt_02_diff.webp" data-key="asphalt_02_diff"><img src="assets/textures/island2_diff.webp" data-key="island2_diff"><img src="assets/textures/brute_diff.webp" data-key="brute_diff"><img src="assets/textures/japanese_wooden_wall_diff.webp" data-key="japanese_wooden_wall_diff"><img src="assets/textures/still_diff.webp" data-key="still_diff"><img src="assets/textures/village2_diff.webp" data-key="village2_diff"><img src="assets/textures/island_diff.webp" data-key="island_diff"><img src="assets/textures/blade_diff.webp" data-key="blade_diff"><img src="assets/textures/shrine_diff.webp" data-key="shrine_diff"><img src="assets/textures/concrete_block_wall_diff.webp" data-key="concrete_block_wall_diff"><img src="assets/textures/brown_leather_diff.webp" data-key="brown_leather_diff"><img src="assets/textures/rusty_metal_02_diff.webp" data-key="rusty_metal_02_diff"><img src="assets/textures/swift_diff.webp" data-key="swift_diff"><img src="assets/textures/tough_diff.webp" data-key="tough_diff"><img src="assets/textures/mossy_stone_wall_diff.webp" data-key="mossy_stone_wall_diff"><img src="assets/textures/shrine2_diff.webp" data-key="shrine2_diff"><img src="assets/textures/inu_prayers_diff.webp" data-key="inu_prayers_diff"><img src="assets/textures/forest2_diff.webp" data-key="forest2_diff"><img src="assets/textures/forest_ground_04_diff.webp" data-key="forest_ground_04_diff"><img src="assets/textures/inu_closed_diff.webp" data-key="inu_closed_diff"></template><script src="three.js"></script>
+<script src="rules.js"></script><script src="game.js"></script>
+
+</body>
+</html>
