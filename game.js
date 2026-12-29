@@ -295,7 +295,7 @@ try{
 function canvasRenderer(){
  softwareGL=true;
  const canvas=document.createElement('canvas'),ctx=canvas.getContext('2d',{alpha:false}),cache=new WeakMap();
- let w,h,img,depth,F,pr=1;
+ let w,h,img,depth,F,pr=1,activeCamera;
  const vp=new THREE.Matrix4(),mv=new THREE.Matrix4(),fr=new THREE.Frustum();
  function tex(t){
    if(!t||!t.image||!t.image.width||t.isDataTexture)return null;
@@ -336,7 +336,7 @@ function canvasRenderer(){
  function draw(o){
   if(!o.isMesh||o.isInstancedMesh||!o.material.color||o.material.opacity<.49||!fr.intersectsObject(o))return;
   let geo=o.geometry,a=geo.attributes.position;if(!a||a.count>32000)return;
-  mv.multiplyMatrices(camera.matrixWorldInverse,o.matrixWorld);
+  mv.multiplyMatrices(activeCamera.matrixWorldInverse,o.matrixWorld);
   let e=mv.elements,m=o.material,idx=geo.index&&geo.index.array,uv=geo.attributes.uv,nn=geo.attributes.normal,t=tex(m.map),rx=t?512*m.map.repeat.x:0,ry=t?512*m.map.repeat.y:0;
   let p=[];
   for(let k=0;k<a.count;k++){
@@ -350,8 +350,14 @@ function canvasRenderer(){
   }
  }
  function render(scene,camera){
+  activeCamera=camera;
   camera.updateMatrixWorld(true);vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);fr.setFromProjectionMatrix(vp);
   F=h*.5*camera.projectionMatrix.elements[5];depth.fill(0);
+  if(scene.name==='toukoku-study'){
+    scene.updateMatrixWorld(true);const p=img.data;
+    for(let i=0;i<p.length;i+=4){p[i]=19;p[i+1]=25;p[i+2]=30;p[i+3]=255;}
+    scene.traverseVisible(draw);ctx.putImageData(img,0,0);return;
+  }
   if(camera.layers.mask===1){
    scene.updateMatrixWorld();let p=img.data;
    for(let y=0;y<h;y++){let k=Math.min(1,.13+y/h*1.7);for(let i=y*w*4;i<(y+1)*w*4;i+=4){p[i]=47*k;p[i+1]=80*k;p[i+2]=85*k;p[i+3]=255}}
@@ -21265,7 +21271,7 @@ const apparitions=(()=>{
  async function study(){
    await prepare();
    const room=new T.Scene(),cam=new T.PerspectiveCamera(52,1,.055,90);
-   room.background=new T.Color(0x13191e);room.fog=new T.FogExp2(0x13191e,.019);
+   room.name='toukoku-study';room.background=new T.Color(0x13191e);room.fog=new T.FogExp2(0x13191e,.019);
    const fill=new T.HemisphereLight(0x95accb,0x44333c,.6);
    const key=new T.DirectionalLight(0xffebe0,1.45),rim=new T.DirectionalLight(0x91cfff,1.8);
    key.position.set(4,6,3);rim.position.set(-2,3,-4);room.add(fill,key,rim);
@@ -21313,7 +21319,7 @@ const apparitions=(()=>{
    }
    requestAnimationFrame(show)
  }
- return {draw,focus,study,inspect:enabled&&query.get('study')==='1'}
+ return {draw,focus,study,inspect:query.get('study')==='1'}
 })();
 
 startup=(apparitions.inspect?apparitions.study():titleSetup()).catch(e=>{bootError=e;issue(e)});
