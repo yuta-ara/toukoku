@@ -1624,6 +1624,14 @@ var weapon={kind:"katana",cd:0,swingT:0,recoil:0,switchT:0,level:1,
    strength rises by area and with each return, so
    levelling never makes her untouchable. */
 var hero={level:1,xp:0};
+/* debug mode (settings toggle): life and attack become
+   ~9.9999999999e30 so the tester cannot die and one hit
+   ends anything. It never writes into saves: snapshots
+   clamp life to the normal maximum, and turning it off
+   restores the normal life pool at once. */
+var DEBUG_STAT=9.9999999999e30;
+var DEBUG_MODE=false;
+try{DEBUG_MODE=localStorage.toukokuDebug==='on'}catch{}
 function heroGrow(){
   return Math.max(0,(hero.level-1)/98);}
 function xpNeed(lv){return HuntRules.levelCost(lv,1)}
@@ -1671,10 +1679,16 @@ function heroWalk(){
 function heroDash(){
   return (HERO_PARAMS[selectedHero]||HERO_PARAMS.samurai).dash*heroSpeedMul();}
 function heroParam(key){
+  if(DEBUG_MODE&&key!=="life")return DEBUG_STAT;
   var hp=HERO_PARAMS[selectedHero]||HERO_PARAMS.samurai;
   return (hp[key]||0)*hero.level;}
-function heroLifeMax(){return heroParam("life");}
-function katanaAtk(lv=hero.level){return HERO_PARAMS.samurai.katana*lv;}
+function heroLifeMaxNormal(){
+  var hp=HERO_PARAMS[selectedHero]||HERO_PARAMS.samurai;
+  return hp.life*hero.level;}
+function heroLifeMax(){
+  return DEBUG_MODE?DEBUG_STAT:heroLifeMaxNormal();}
+function katanaAtk(lv=hero.level){
+  return DEBUG_MODE?DEBUG_STAT:HERO_PARAMS.samurai.katana*lv;}
 /* counts grow on a straight line with level and are
    capped at 9999 for performance; damage numbers are
    coefficient x level with no ceiling. Talismans:
@@ -1716,22 +1730,22 @@ function shikiPowerMul(lv){
    the damage/HP ratio holds at every level. */
 function gunVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 15*lv;}
+  return DEBUG_MODE?DEBUG_STAT:15*lv;}
 function grenadeVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 60*lv;}
+  return DEBUG_MODE?DEBUG_STAT:60*lv;}
 function shurikenVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 18*lv;}
+  return DEBUG_MODE?DEBUG_STAT:18*lv;}
 /* one sweep lands once on a body: 22xLv, every enemy
    in the sweep taking the same. Reach grows on its
    own line with a cap. */
 function kamaAtk(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return HERO_PARAMS.ninja.kama*lv;}
+  return DEBUG_MODE?DEBUG_STAT:HERO_PARAMS.ninja.kama*lv;}
 function shikiAtk(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 20*lv*shikiPowerMul(lv);}
+  return DEBUG_MODE?DEBUG_STAT:20*lv*shikiPowerMul(lv);}
 function shikiLife(lv,form){
   if(typeof lv==="string"){form=lv;lv=null;}
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
@@ -1760,9 +1774,9 @@ function kamaAngleDeg(lv){
 function samuraiWaveCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return Math.min(9999,1+Math.floor(lv/100));}
-function bowAtk(){return 8;}
+function bowAtk(){return DEBUG_MODE?DEBUG_STAT:8;}
 function bowVolleyCap(){
-  return Math.max(8,Math.round(6.4*hero.level));}
+  return DEBUG_MODE?DEBUG_STAT:Math.max(8,Math.round(6.4*hero.level));}
 function bowCd(){return .22}
 var CAST_SPEED_MUL=0.12;
 function bowHitMul(hitIndex){
@@ -4457,7 +4471,7 @@ async function initChallenge(densityId,opts){
   updateKillTally();
   if(challenge.areaMode&&!snap)
     challenge.areaSnapshot={level:hero.level,xp:hero.xp,exact:hero.exact,
-      life:challenge.life,
+      life:Math.min(challenge.life,heroLifeMaxNormal()),
       bonusSec:challenge.bonusSec||0,
       elapsedBase:challenge.elapsedBase||0,
       kills:weapon.kills,
@@ -5875,6 +5889,7 @@ function challengeDamagePlayer(g,reason,dmgMul){
   if(weapon.kind==="katana"&&reason!=="meteor"&&reason!=="gravehand"&&HuntRules.duel(g,player,challenge.ghosts))
     dmgTaken=Math.max(1,Math.round(dmgTaken*.4));
   hunt.damageReadyAt=game.elapsed+.35;
+  if(DEBUG_MODE)dmgTaken=0;
   challenge.life=Math.max(0,challenge.life-dmgTaken);
   challenge.hitsTaken++;
   challenge.lastHitKind=atk.id;challenge.lastHitDmg=dmgTaken;
@@ -8179,7 +8194,7 @@ function swingKama(){
    talisman is its own body in the air. */
 function ofudaVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 12*lv;}
+  return DEBUG_MODE?DEBUG_STAT:12*lv;}
 var OFUDA_ENTITY_MAX=600;
 function throwOfuda(){
   weapon.cd=0.55;weapon.shots++;
@@ -18536,6 +18551,25 @@ document.querySelectorAll("#setShake .segBtn").forEach(function(btn){
     sndClick();
   });
 });
+/* debug toggle: applies at once, even mid-run. Turning it
+   off clamps life back into the normal pool. */
+function applyDebugMode(){
+  challenge.lifeMax=heroLifeMax();
+  challenge.life=DEBUG_MODE?DEBUG_STAT:
+    clamp(challenge.life,1,challenge.lifeMax);
+  document.querySelectorAll("#setDebug .segBtn").forEach(function(b){
+    b.classList.toggle("selected",
+      (b.getAttribute("data-d")==="1")===DEBUG_MODE);});
+  if(typeof updateLifeUI==="function")updateLifeUI();
+}
+document.querySelectorAll("#setDebug .segBtn").forEach(function(btn){
+  btn.addEventListener("click",function(){
+    DEBUG_MODE=btn.getAttribute("data-d")==="1";
+    try{localStorage.toukokuDebug=DEBUG_MODE?'on':'off'}catch{}
+    applyDebugMode();sndClick();
+  });
+});
+applyDebugMode();
 document.querySelectorAll("#setText .segBtn").forEach(function(btn){
   btn.addEventListener("click",function(){
     settings.largeText=btn.getAttribute("data-t")==="1";
