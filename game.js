@@ -2360,7 +2360,7 @@ function bossEnraged(g){
    pity. Roll the item type separately after a successful drop. */
 function enemyDropChance(g){
   var kd=kindOf(g);
-  if(kd.bossKind)return 1;
+  if(kd.bossKind||kd.id==="god")return 1;
   var base=kd.id==="tough"?0.45:kd.id==="brute"?0.38:
     (kd.id==="screamer"||kd.id==="still")?0.16:
     kd.id==="swift"?0.10:CHALLENGE_DROP_CHANCE;
@@ -4873,8 +4873,9 @@ function spawnSupplyDrop(x,z,type){
   challenge.dropsSpawned++;
 }
 function spawnEnemyDrop(x,z){
-  const roll=Math.floor(Math.random()*100);
-  spawnSupplyDrop(x,z,roll<80?'heal':BOONS[Math.floor((roll-80)/4)].key);
+  const roll=Math.random();
+  spawnSupplyDrop(x,z,roll<0.99?'heal':
+    BOONS[Math.min(BOONS.length-1,Math.floor((roll-0.99)/0.002))].key);
 }
 function supplyWanted(type){
   return type!=='heal'||challenge.life<challenge.lifeMax;
