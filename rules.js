@@ -303,7 +303,7 @@ const HuntRules=(()=>{
  function predict(x,z,vx,vz,time){
    return {x:x+vx*time,z:z+vz*time}
  }
- function damage(raw,chain,ferocity){return raw*1.01**ferocity*(1+.035*Math.min(6,Math.max(0,chain-1)))}
+ function damage(raw,chain,ferocity){return raw*1.03**ferocity*(1+.035*Math.min(6,Math.max(0,chain-1)))}
  function duel(g,player,ghosts){
    const close=e=>(e.x-player.x)**2+(e.z-player.z)**2<=100;
    return close(g)&&!ghosts.some(e=>e!==g&&!e.dead&&close(e));
