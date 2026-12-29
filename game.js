@@ -20442,17 +20442,24 @@ function animateGraveHands(a,live){
  h.palms.instanceMatrix.needsUpdate=true;
  h.fingers.instanceMatrix.needsUpdate=true;
 }
-/* Enemy arts run through a FIFO queue: every individual
-   may request a cast once its own 10s cooldown is up,
-   and requests line up in the order they were made.
-   Apart from the boss, at most one art is in progress
-   at a time, counted from the start of the chant: the
-   next caster only begins chanting once the previous
-   art has finished. The boss is outside this queue and
-   may chant while a minion art is in progress. A queued
-   request is dropped if its caster dies or leaves the
-   area before its turn comes. */
-const ART_MAX_ACTIVE=1,ART_COOLDOWN=10;
+/* Enemy arts run through a FIFO queue keyed by the
+   main target: every individual may request a cast
+   once its own 10s cooldown is up, and requests line
+   up in the order they were made. Against any one
+   target -- the hero or a single shikigami, treated
+   equally -- at most one art is in progress at a
+   time, counted from the start of the chant: the next
+   caster aiming at that same body only begins
+   chanting once the previous art has finished. Arts
+   aimed at different bodies may chant in parallel.
+   Area arts are queued by their main target even
+   though the blast may catch bystanders. The boss is
+   outside this queue and may chant while a minion art
+   is in progress, and a boss art never blocks a
+   minion art aimed at the same body. A queued request
+   is dropped if its caster dies or leaves the area,
+   or its target shikigami falls, before its turn. */
+const ART_COOLDOWN=10;
 function isCastingArt(g){return !!hunt?.arts?.some(a=>a.g===g)}
 function eraseOneArt(a){
  a.g.casting=false;
@@ -20551,12 +20558,13 @@ function resolveArt(a){
    }
  }
 }
-function artParts(g,spec){
+function artParts(g,spec,tgt=player){
  const key=spec.art,base=enemyArts[key],pattern=spec.pattern;
  if(pattern==='god'){
    /* fixed range per art, whatever the god's rank */
    const parts=[],touched=new Set();
-   const angle=Math.atan2(player.x-g.x,player.z-g.z);
+   const aim=tgt===g?player:tgt;
+   const angle=Math.atan2(aim.x-g.x,aim.z-g.z);
    const clampArena=(x,z)=>{
      if(challenge.areaIndex!==ARENA_INDEX)return {x,z};
      const r=Math.hypot(x,z);
@@ -20577,11 +20585,11 @@ function artParts(g,spec){
    }else if(key==='godcall'){
      mk(g.x,g.z,false,0);
    }else if(key==='godlight'){
-     mk(player.x+(player.velX||0)*1.3,
-        player.z+(player.velZ||0)*1.3,false,0);
+     mk(aim.x+((aim.velX??aim.vx)||0)*1.3,
+        aim.z+((aim.velZ??aim.vz)||0)*1.3,false,0);
    }else{ /* godmagma: rings where they are about to walk */
-     const spots=[{x:player.x+(player.velX||0)*1.2,
-                   z:player.z+(player.velZ||0)*1.2}];
+     const spots=[{x:aim.x+((aim.velX??aim.vx)||0)*1.2,
+                   z:aim.z+((aim.velZ??aim.vz)||0)*1.2}];
      const shiki=_shikiList.filter(sh=>!sh.gone&&sh.hp>0);
      for(let i=shiki.length-1;i>0;i--){
        const j=Math.floor(Math.random()*(i+1));
@@ -20591,8 +20599,8 @@ function artParts(g,spec){
        spots.push({x:sh.x+(sh.vx||0)*1.2,z:sh.z+(sh.vz||0)*1.2});
      for(let t=0;spots.length<8&&t<40;t++){
        const ang=rand(0,Math.PI*2),rad=rand(6,14);
-       const x=player.x+Math.cos(ang)*rad,
-             z=player.z+Math.sin(ang)*rad;
+       const x=aim.x+Math.cos(ang)*rad,
+             z=aim.z+Math.sin(ang)*rad;
        if(areaAtPos(x,z)!==challenge.areaIndex||
          pointBlocked(x,z,.18,false))continue;
        spots.push({x,z});
@@ -20601,10 +20609,12 @@ function artParts(g,spec){
    }
    return parts;
  }
- const line=key==='wave'||key==='bind',source=line||key==='boost'||key==='gather'?g:player;
+ const line=key==='wave'||key==='bind';
+ const aim=tgt===g?player:tgt;
+ const source=line||key==='boost'||key==='gather'?g:aim;
  const pos=key==='call'?portalPoint():source;
  if(!pos)return [];
- const angle=Math.atan2(player.x-g.x,player.z-g.z),d=Math.hypot(player.x-g.x,player.z-g.z);
+ const angle=Math.atan2(aim.x-g.x,aim.z-g.z),d=Math.hypot(aim.x-g.x,aim.z-g.z);
  const parts=[],touched=new Set();
  function add(side=0,depth=0,rotation=0,wait=0,scale=1){
    const a=angle+rotation,dx=Math.sin(a),dz=Math.cos(a);
@@ -20630,13 +20640,14 @@ function artParts(g,spec){
  }else add(0,0,0,0,pattern==='giant'?1.32:1);
  return parts
 }
-function beginArt(g,spec){
- const parts=artParts(g,spec);if(!parts.length)return false;
+function beginArt(g,spec,tgt=player){
+ const parts=artParts(g,spec,tgt);if(!parts.length)return false;
  const first=parts[0],key=spec.art;
  for(const a of parts){a.root=artVisual(a);a.root.visible=false}
- const art={g,parts,spec,def:first.def};
+ const art={g,parts,spec,def:first.def,tgt};
  (hunt.arts??=[]).push(art);g.casting=true;
- if(!g.atkPhase)g.ry=Math.atan2(player.x-g.x,player.z-g.z);
+ const aim=tgt===g?player:tgt;
+ if(!g.atkPhase)g.ry=Math.atan2(aim.x-g.x,aim.z-g.z);
  if(g.isBoss&&!g.atkPhase)g.atkCdT=Math.min(.12,g.atkCdT||0);
  g.speedNow=0;g.shotCd=Math.max(g.shotCd||0,first.def.delay+2);
  sndAtkCue(g,g.distNow,key==='bind'||key==='kanashibari'||key==='gravehand'?'still':
@@ -20659,6 +20670,27 @@ function artEligible(g,n,now,spec){
  if(!g.isBoss&&(!g.profile||
    (g.profile.family!=='god'&&g.profile.unlock>n)))return false;
  return hasLOS(g.x,g.z,player.x,player.z);
+}
+function artTargetFor(g,spec){
+ /* the main target is the nearer body, hero or
+    shikigami, named the same way ordinary attacks
+    name theirs (a knight in taunt range draws the
+    cast); self-centred arts queue on the caster */
+ const key=spec.art;
+ if(key==='boost'||key==='call'||key==='godcall')return g;
+ /* the boss stays outside the queue and keeps
+    aiming at the hero, as its dodge-and-expose
+    fight is built around that */
+ if(key==='gather'||g.isBoss)return player;
+ if(!_shikiList.length)return player;
+ const godArt=spec.pattern==='god'||g.profile?.family==='god'||
+   g.bossKindId==='god';
+ const near=nearestShikigamiTo(g,godArt?24:g.isBoss?31:20);
+ if(!near)return player;
+ const taunt=near.sh.form==='knight'&&!g.isBoss&&
+   near.d<=SHIKI_CFG.knight.tauntR;
+ if(player.hiddenEffective||taunt||near.d<g.distNow)return near.sh;
+ return player;
 }
 function tryArt(n,now){
  /* scan throttle only; pacing now comes from the queue */
@@ -20685,7 +20717,7 @@ function tryArt(n,now){
    let spec=godCaster?godArtSpec(g):
      choices[Math.floor(Math.random()*choices.length)];
    if(!godCaster&&spec.family==='god')spec=godArtSpec(g);
-   hunt.artQueue.push({g,spec});
+   hunt.artQueue.push({g,spec,tgt:artTargetFor(g,spec)});
  }
 }
 function startQueuedArts(n,now){
@@ -20694,13 +20726,20 @@ function startQueuedArts(n,now){
  /* drop requests whose caster died or left the area */
  hunt.artQueue=hunt.artQueue.filter(q=>
    !q.g.dead&&q.g.areaIdx===challenge.areaIndex);
- /* one non-boss art at a time, from chant to finish;
-    the boss is not counted and never waits in line */
- let minionBusy=hunt.arts.some(a=>!a.g.isBoss);
+ /* one non-boss art per target body at a time, from
+    chant to finish; arts aimed at other bodies start
+    in parallel. The boss is not counted and never
+    waits in line, and its art blocks nobody */
+ const busyTgt=new Set(hunt.arts.filter(a=>!a.g.isBoss)
+   .map(a=>a.tgt??player));
  for(let i=0;i<hunt.artQueue.length;){
    const {g,spec}=hunt.artQueue[i];
-   if(!g.isBoss&&minionBusy){i++;continue}
+   const tgt=hunt.artQueue[i].tgt??player;
+   if(!g.isBoss&&busyTgt.has(tgt)){i++;continue}
    hunt.artQueue.splice(i,1);
+   /* a target shikigami that fell while waiting drops
+      the request; the caster's cooldown is untouched */
+   if(tgt!==player&&tgt!==g&&(tgt.gone||tgt.hp<=0))continue;
    /* revalidate at execution time: a request that waited
       in line must not fire from across the map, through a
       wall, or into a global gate that closed meanwhile
@@ -20713,13 +20752,13 @@ function startQueuedArts(n,now){
    if(spec.art==='call'&&(challenge.areaIndex===6||
      (hunt.calls||0)>=6||
      challenge.ghosts.some(e=>e.reinforcement&&!e.dead)))continue;
-   if(beginArt(g,spec)){
+   if(beginArt(g,spec,tgt)){
      g.lastArt=spec.id;
      if(spec.pattern==='god')g.lastGodArt=spec.art;
      /* one 10s cooldown per individual, boss included,
         counted from when the art actually starts */
      g.artReady=now+ART_COOLDOWN;
-     if(!g.isBoss)minionBusy=true;
+     if(!g.isBoss)busyTgt.add(tgt);
    }
  }
 }
