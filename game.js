@@ -1671,119 +1671,60 @@ function heroParam(key){
   return (hp[key]||0)*hero.level;}
 function heroLifeMax(){return heroParam("life");}
 function katanaAtk(lv=hero.level){return HERO_PARAMS.samurai.katana*lv;}
-/* the talisman throw grows by count, on a straight
-   line: one throw brings 1 + floor((level-1)/2)
-   talismans, one more every two levels, with no
-   ceiling on the count itself.
-     Lv1=1  Lv3=2  Lv10=5  Lv50=25
-     Lv100=50  Lv300=150  Lv1000=500  Lv10000=5000
-   Each talisman keeps its own 6xLv. Talismans fly
-   as instanced meshes and are dealt at most
-   2 x (1+Lv/100) to a ghost (the per-enemy volley
-   cap, ofudaVolleyCap), and only past 600 in one throw
-   are they bundled into sheaves, the way the bow
-   bundles arrows, with the damage summed so the
-   line still holds. The shikigami batch is a
-   separate, slower line (shikigamiCount below):
-   fewer, stronger bodies, because an army that
-   fills the screen is a wall, not an ally. */
+/* counts grow on a straight line with level and are
+   capped at 9999 for performance; damage numbers are
+   coefficient x level with no ceiling. Talismans:
+   1+floor((Lv-1)/2) a throw (Lv100=50, Lv1000=500),
+   each 6xLv, at most 2 dealt to one ghost and at most
+   ofudaVolleyCap (12xLv) taken by one enemy per throw.
+   Past 600 in one throw they bundle into sheaves. */
 function onmyoCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 1+Math.floor((lv-1)/2);}
-/* every hero's attack grows on a straight line with
-   level, in count or reach as well as in damage, so
-   nobody is left behind by the bow's fan and the
-   onmyoji's army:
-     shuriken  1+floor((Lv-1)/2) blades, the onmyoji
-               count (Lv10=5, Lv100=50, Lv1000=500),
-               fanned across at most 90 degrees
-     gun       1+floor((Lv-1)/10) pellets a shot
-               (Lv100=10, Lv1000=100), lightly spread
-     grenade   1+floor((Lv-1)/20) bombs a throw
-               (Lv100=5, Lv1000=50), scattered ahead
-     kusarigama radius 7+0.02*(Lv-1)m capped at 30m
-               (Lv100=9m, Lv1000=27m), sweep widening
-               from 210 degrees to the full 360 at
-               Lv1000
-   Count x damage would square against one body, so
-   each volley caps what one enemy can take from it.
-   The cap itself carries the samurai's second
-   factor, (1+Lv/100), the smooth form of the bow
-   cap's (1+floor(Lv/100)) and the katana's wave
-   count: shuriken 10xLv, gun 6xLv, grenade 60xLv,
-   talismans 12xLv and one kusarigama sweep 12xLv,
-   each times (1+Lv/100). Without it those five
-   stayed linear against one body while the katana
-   and bow grew quadratically, and with no level
-   cap the gap widened forever; with it every
-   hero's single-body line is Lv x (1+Lv/100) and
-   only the coefficient (the personality) differs.
-   The crowd still pays the full linear count.
-   Past a few dozen projectiles they fly
-   bundled into sheaves (one simulated body stands
-   for several, drawn thicker, damage summed under
-   the same cap), so the count in the calculation
-   is always the full linear count while the frame
-   only ever pays for the sheaves. */
+  return Math.min(9999,1+Math.floor((lv-1)/2));}
+/* shuriken 1+floor((Lv-1)/2), gun pellets
+   1+floor((Lv-1)/10), grenades 1+floor((Lv-1)/20),
+   all capped at 9999. Single-enemy volley caps are
+   coefficient x level (see below); the crowd pays the
+   full linear count, bundled into sheaves past a few
+   dozen projectiles so the frame only pays for sheaves. */
 function shurikenCount(lv){return onmyoCount(lv);}
-/* the shikigami batch is an army in the making:
-   1+floor(Lv/100) bodies a summoning
-   (Lv1=1, Lv100=2, Lv1000=11, Lv99999=1000),
-   and each body carries a strength multiplier
-   M=1+min(19,floor(Lv/10))+Lv/10000 (Lv1=1,
-   Lv100=11, Lv190=20, Lv99999=30, Lv1000000=120)
-   on attack 20xLv and life 100xLv. The Lv/10000
-   term is the army's share of the single-body
-   alignment above: the head count stops at
-   10,000, so without it each body's line went
-   linear once M capped at 20 and the army fell
-   behind the quadratic weapons however large it
-   grew; with it the per-body line bends up on
-   the same slow scale the batch count uses. The count fell by about twentyfold from
-   the old 1+floor((Lv-1)/5) line and M gives the
-   fire back to the fewer bodies, so one summoning
-   totals about what it did at the levels where the
-   old line was measured. A body has no lifespan:
-   it stays until it falls or a newer summoning
-   pushes the army past 10,000 alive and the oldest
-   return. One summoning is 1+floor(Lv/100) bodies
-   and stops at the same 10,000 ceiling (Lv999900
-   and past fields the whole army in one chant);
-   attack and life keep growing with level past
-   that, only the head count stops. The talisman
-   count is unchanged (onmyoCount). */
+/* the shikigami batch: 1+floor(Lv/100) bodies a
+   summoning, +1 per 100 levels, capped at 9999
+   (Lv1=1, Lv100=2, Lv1000=11, Lv999800+=9999).
+   Each body also carries the strength coefficient
+   M=1+min(19,floor(Lv/10))+Lv/10000 on attack 20xLv
+   and life 100xLv: M is the army's coefficient, kept
+   so the army does not fall behind at high level once
+   the head count stops. No lifespan: a body stays
+   until it falls or a newer summoning pushes the army
+   past 9999 alive and the oldest return. */
 function shikigamiCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return Math.min(10000,1+Math.floor(lv/100));}
+  return Math.min(9999,1+Math.floor(lv/100));}
 function shikiPowerMul(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return 1+Math.min(19,Math.floor(lv/10))+lv/10000;}
-/* the single-body factor every hero shares (see the
-   count comment above): 1.01 at Lv1, 1.5 at Lv50,
-   2 at Lv100, 101 at Lv10000, about 1001 at
-   Lv99999. The katana and bow take it as the wave
-   count 1+floor(Lv/100); the other five take it
-   smooth, on the per-enemy volley cap. */
-function singleTargetMul(lv){
-  lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 1+lv/100;}
+/* every hero's single-body line is coefficient x level:
+   counts grow on their own line (capped at 9999 for
+   performance), damage numbers have no ceiling, and no
+   second level factor is multiplied in. Enemy HP in
+   rules.js is likewise coefficient x enemy level, so
+   the damage/HP ratio holds at every level. */
 function gunVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 15*lv*singleTargetMul(lv);}
+  return 15*lv;}
 function grenadeVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 60*lv*singleTargetMul(lv);}
+  return 60*lv;}
 function shurikenVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 18*lv*singleTargetMul(lv);}
-/* one sweep lands once on a body, so the cap is
-   the damage itself: 22xLv x (1+Lv/100), every
-   enemy in the sweep taking the same, the way
-   every enemy in the katana's fan takes every
-   wave. Reach still grows on its own line. */
+  return 18*lv;}
+/* one sweep lands once on a body: 22xLv, every enemy
+   in the sweep taking the same. Reach grows on its
+   own line with a cap. */
 function kamaAtk(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return HERO_PARAMS.ninja.kama*lv*singleTargetMul(lv);}
+  return HERO_PARAMS.ninja.kama*lv;}
 function shikiAtk(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return 20*lv*shikiPowerMul(lv);}
@@ -1795,51 +1736,34 @@ function shikiLife(lv,form){
   return 100*lv*shikiPowerMul(lv)*hpMul;}
 function gunPelletCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 1+Math.floor((lv-1)/10);}
+  return Math.min(9999,1+Math.floor((lv-1)/10));}
 function grenadeCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 1+Math.floor((lv-1)/20);}
+  return Math.min(9999,1+Math.floor((lv-1)/20));}
 function kamaRadius(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return Math.min(48,9+0.12*(lv-1));}
 function kamaAngleDeg(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return 240+120*Math.min(1,(lv-1)/149);}
-/* the bow grows by count and, on the same slow line
-   as the katana's shockwaves and the shikigami batch,
-   by power: one arrow is 8 x (1+floor(Lv/100)) (8 at
-   Lv1, 16 at Lv100, 88 at Lv1000, 8008 at Lv99999,
-   and on past that with no ceiling),
-   and the fan is Lv arrows across 90 degrees. The
-   samurai's other weapons grow by count times power
-   (shuriken, talismans, the shikigami army), so a
-   purely linear bow and katana fell behind by the
-   count factor; this line gives it back. Repeated
-   hits on the same body in one volley decay (1,
-   0.71, 0.58, 0.5, ...) and the whole volley can
-   never take more than bowVolleyCap off one enemy.
-   The cap scales with the same multiplier, keeping
-   its old ratio to one katana swing: 6.4 x Lv x
-   (1+floor(Lv/100)), 64% of a swing's 10 x Lv x
-   waves, at every level. Unscaled, the cap would be
-   0.06% of a swing at Lv99999 and the bow would
-   stop existing against one body; scaled, the
-   katana still kills one strong ghost faster and
-   the bow still rakes the crowd. The fan is
-   centre-dense, so enough arrows reach one body at
-   fighting distance to approach the cap. */
+/* the bow grows by count: Lv arrows a volley, capped
+   at 9999, fanned across 90 degrees, each arrow a
+   fixed 8 and repeated hits on one body decaying
+   (1, 0.71, 0.58, ...). The volley cap on one enemy
+   is 6.4xLv. Katana waves are 1+floor(Lv/100),
+   capped at 9999; waves widen coverage, and one
+   enemy takes at most katanaAtk (28xLv) a swing. */
 function samuraiWaveCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 1+Math.floor(lv/100);}
-function bowAtk(){return 8*samuraiWaveCount();}
+  return Math.min(9999,1+Math.floor(lv/100));}
+function bowAtk(){return 8;}
 function bowVolleyCap(){
-  return Math.max(8,Math.round(
-    6.4*hero.level*samuraiWaveCount()));}
-function bowCd(){return Math.max(.12,.22-.1*heroGrow())}
+  return Math.max(8,Math.round(6.4*hero.level));}
+function bowCd(){return .22}
 var CAST_SPEED_MUL=0.12;
 function bowHitMul(hitIndex){
   return 1/Math.sqrt(hitIndex+1);}
-function arrowCount(){return hero.level;}
+function arrowCount(){return Math.min(9999,hero.level);}
 function arrowSpeed(){return 120;}
 function arrowPierce(){return 1;}
 function katanaRange(lv=hero.level){
@@ -6280,7 +6204,7 @@ function meleeRangeDmg(dx,dz,fx,fz,lv,stage=1){
   const d=Math.hypot(dx,dz),sectorR=bladeReach(lv,stage);
   if(d>sectorR)return 0;
   var waves=samuraiWaveCount(lv);
-  if(d<=0.6)return katanaAtk(lv)*waves;
+  if(d<=0.6)return katanaAtk(lv);
   const halfRad=bladeAngle(lv,stage);
   /* her angle off the facing, signed */
   var cross=fx*dz-fz*dx;
@@ -6296,7 +6220,7 @@ function meleeRangeDmg(dx,dz,fx,fz,lv,stage=1){
   var iLo=Math.max(0,Math.ceil(lo-1e-9));
   var iHi=Math.min(waves-1,Math.floor(hi+1e-9));
   var hits=Math.max(0,iHi-iLo+1);
-  return katanaAtk(lv)*hits;
+  return katanaAtk(lv)*hits/waves;
 }
 function sndThrow(){
   if(!playSfx("swish",0.42,0,1.35))
@@ -6393,9 +6317,9 @@ var bladeWaves=[],bladeEchoes=[];
 function cutBurst(g,w,base){
   // Group simultaneous cuts, keeping every hit even when the render frame is slow.
   const count=w.cuts,parts=Math.min(count,3),damage=Math.round(base*w.mul);
-  const packets=Math.floor(count/parts),extra=count%parts;
+  const packets=Math.floor(damage/parts),extra=damage%parts;
   for(let j=0;j<parts;j++){
-    const amount=damage*(packets+(j<extra?1:0));
+    const amount=packets+(j<extra?1:0);
     if(!j)damageChallengeGhost(g,amount,true,1,w.x,w.z,'wave');
     else if(!g.dead)bladeEchoes.push({g,amount,x:w.x,z:w.z,delay:j*.035});
   }
@@ -6655,7 +6579,7 @@ function shootGun(){
      that widens with level. Straight line, no drop,
      no piercing: a wall stops a pellet and the ghost
      behind the wall is safe. One body can take at
-     most gunVolleyCap (15xLv x (1+Lv/100)) from
+     most gunVolleyCap (15xLv) from
      one shot, however many pellets land on her;
      the rest of
      the spread rakes the crowd at full value. Past
@@ -6744,7 +6668,7 @@ function throwBomb(){
   challengeGear.projectiles.push({kind:"shell",t:0,x:player.x,z:player.z,
     y:groundHeightAt(player.x,player.z)+player.camH-.14,
     vx:-Math.sin(yaw)*Math.cos(pitch)*54,vz:-Math.cos(yaw)*Math.cos(pitch)*54,
-    vy:Math.sin(pitch)*54,dmg:tech.hit*tech.count/tech.interval*1.6});
+    vy:Math.sin(pitch)*54,dmg:108*hero.level});
   tone(175,48,.18,"triangle",.23);noiseSweep(.18,1400,150,.14,"lowpass",0,null,null,1);
   updateWeaponUI();
 }
@@ -6789,7 +6713,7 @@ function throwShuriken(){
      five hundred at Lv1000, fanned across at most
      90 degrees, each 5xLv and piercing three bodies.
      One body can take at most shurikenVolleyCap
-     (10xLv x (1+Lv/100)) from one throw; a blade
+     (18xLv) from one throw; a blade
      that reaches a
      body already at the cap passes through her and
      keeps its pierce for the crowd behind. Past 170
@@ -6833,7 +6757,7 @@ function throwShuriken(){
 }
 /* no cooldown either: the chain sweep's own motion is
    the interval, 0.62s at Lv1 quickening to 0.48s at
-   Lv99. Damage is kamaAtk, 12 x level x (1+Lv/100)
+   Lv99. Damage is kamaAtk, 22 x level
    to every enemy in the sweep (one landing a body,
    so the shared single-body cap is the damage);
    what also grows on the line is the reach: radius
@@ -6971,12 +6895,12 @@ function swingKama(){
    rakes a crowd instead of stacking on one body.
    Count x power would square against a lone boss, so
    one throw can take at most ofudaVolleyCap (12xLv
-   x (1+Lv/100)) off any one enemy, the same bargain
+   off any one enemy, the same bargain
    the bow makes: the crowd pays full, the single
    body is capped. Interval stays 0.55s, each
    talisman 6xLv.
    The dealing follows the cap: a ghost is dealt at
-   most 2 x (1+Lv/100) talismans from one throw, so
+   most 2 talismans from one throw, so
    the cap is actually reachable against a lone
    boss (dealt only two, the throw stayed linear
    however high the cap rose). The surplus is not
@@ -6997,7 +6921,7 @@ function swingKama(){
    talisman is its own body in the air. */
 function ofudaVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 12*lv*singleTargetMul(lv);}
+  return 12*lv;}
 var OFUDA_ENTITY_MAX=600;
 function throwOfuda(){
   weapon.cd=0.55;weapon.shots++;
@@ -7007,7 +6931,7 @@ function throwOfuda(){
   var n=onmyoCount();
   var yaw=camYawNow(),fx=-Math.sin(yaw),fz=-Math.cos(yaw);
   /* deal the fan to different ghosts: nearest within
-     homing reach first, at most 2 x (1+Lv/100)
+     homing reach first, at most 2
      talismans to a ghost. One scan per throw, not
      one per talisman
      per frame. The volley state rides on every
@@ -7034,9 +6958,9 @@ function throwOfuda(){
   var bundle=Math.max(1,Math.ceil(n/Math.min(OFUDA_ENTITY_MAX,Math.max(48,cand.length*3))));
   var entities=Math.ceil(n/bundle);
   /* her share of one throw, in talismans and in
-     simulated sheaves: 2 x (1+Lv/100) talismans,
+     simulated sheaves: 2 talismans,
      enough sheaves to reach ofudaVolleyCap */
-  var assignCap=2*singleTargetMul();
+  var assignCap=2;
   var perGhost=Math.max(1,Math.ceil(assignCap/bundle));
   var vs={id:weapon.ofudaVolley,assignCap:assignCap,
     assign:new Map(),dmg:new Map()};
@@ -7114,7 +7038,7 @@ function throwOfuda(){
    100xLv x M, M=shikiPowerMul). A body has no
    lifespan: it stays until it falls, or a newer
    summoning pushes the total past the hard ceiling
-   of 10,000 alive and the oldest return first.
+   of 9999 alive and the oldest return first.
    The frame cost is bounded however large the army
    grows: a batch materialises over frames on a
    time budget (never one frozen lump, never a body
@@ -7184,10 +7108,10 @@ var SHIKI_ORDERS={
 var _shikiOrder="guard";
 function shikiOrder(){return SHIKI_ORDERS[_shikiOrder]||
   SHIKI_ORDERS.guard;}
-/* never more than ten thousand alive at once, and
+/* never more than 9999 alive at once, and
    no lifespan: the ceiling and death are the only
    ways a body leaves */
-var SHIKI_MAX=10000;
+var SHIKI_MAX=9999;
 var _shikiSeq=0;
 var SHIKI_FORMS=["knight","dog","dragon","fox",
   "crow","tiger","snake","oni"];
@@ -10848,7 +10772,7 @@ function advanceRain(dt){
 }
 function shootArrows(){
   const yaw=camYawNow(),pitch=settings.levelLook?0:player.pitch;
-  const power=katanaAtk()*samuraiWaveCount()*HuntRules.technique("samurai",hero.level).count;
+  const power=64*hero.level;
   weapon.cd=weapon.rain ? .52 : bowCd();
   weapon.throwT=.14;weapon.shots++;weapon.swingT=weapon.swingDur=.12;
   weapon.volley=(weapon.volley||0)+1;
@@ -10857,7 +10781,7 @@ function shootArrows(){
   else{
     const speed=arrowSpeed(),fx=-Math.sin(yaw),fz=-Math.cos(yaw);
     challengeGear.projectiles.push({kind:"arrow",straight:true,power,volley:weapon.volley,
-      pierce:1,hitSet:{},bundle:Math.min(hero.level,9),life:4,
+      pierce:1,hitSet:{},bundle:Math.min(arrowCount(),9),life:4,
       x:player.x+fx*.45,y:groundHeightAt(player.x,player.z)+player.camH-.08,z:player.z+fz*.45,
       vx:fx*Math.cos(pitch)*speed,vy:Math.sin(pitch)*speed,vz:fz*Math.cos(pitch)*speed,t:0});
   }
@@ -11206,7 +11130,7 @@ function updateChallengeGear(dt){
          the throw. A surplus talisman, or one whose
          ghost died under it, earns a fresh scan: the
          nearest ghost this throw has not already dealt
-         its full share (2 x (1+Lv/100) talismans) to,
+         its full share (2 talismans) to,
          inside homing reach. Scans
          are budgeted a frame, so five hundred surplus
          talismans never mean five hundred full ghost
@@ -11300,8 +11224,7 @@ function updateChallengeGear(dt){
           var hitDmg=(p.dmg||1)*(p.bundle||1);
           if(p.volleyState||p.kind==="ofuda"){
             /* one volley, one body: at most the
-               volley's cap (two projectiles' worth
-               times (1+Lv/100)), however many of the
+               volley's cap, however many of the
                fan converge on her. A bundled sheaf
                sums its projectiles under the same
                cap. The accounting lives
@@ -11358,7 +11281,7 @@ function updateChallengeGear(dt){
           /* a bundled sheaf sums its arrows at full
              value: against the crowd the volley is
              worth 8 x level however it is bundled, so
-             Lv10000's 10000 arrows are 80000 of crowd
+             9999 arrows are about 80000 of crowd
              damage in 170 sheaves. Against one body
              the decay counts sheaves, not arrows (the
              first sheaf full, then 0.71, 0.58, ...),
@@ -12148,7 +12071,10 @@ function strikeRetinue(ninja,tech){
   retinue.turn++;
   for(const [g,dmg] of hits){
     if(hunt.pending.length)break;
-    if(!g.dead)damageChallengeGhost(g,Math.max(1,Math.round(dmg)),false,0,player.x,player.z,ninja?'clone':'support');
+    // per-enemy cap is coefficient x level (4 units' worth),
+    // however many clones/turrets converge on one body
+    const capped=Math.min(dmg,tech.hit*4);
+    if(!g.dead)damageChallengeGhost(g,Math.max(1,Math.round(capped)),false,0,player.x,player.z,ninja?'clone':'support');
   }
 }
 function updateRetinue(dt){

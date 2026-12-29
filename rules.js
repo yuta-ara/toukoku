@@ -54,41 +54,58 @@ const HuntRules=(()=>{
  function speedScale(level){return 1+.22*(1-1/Math.sqrt(Math.max(1,level)))}
  function castChance(n,boss){return boss?Math.min(.74,.52+n*.022):Math.min(.44,.2+n*.024)}
  const arenaMax=999;
- // Exact, rounded per-level prices for ordinary levels. For huge awards use
- // one integral cumulative threshold per level, independent of payout order.
- const prefix=[0n,0n],cut=10000n;
- for(let i=1;i<Number(cut);i++)
-   prefix.push(prefix[i]+BigInt(Math.round(20*i**1.2)));
- function integerRoot(value,k){
+ // XP cost is piecewise linear by digit segment: levels
+ // 1-9, 10-99, 100-999, 1000-9999, ... each segment's
+ // slope (the per-level increase of the cost) doubles,
+ // and the cost itself is continuous at every boundary.
+ //   Lv1-9:     cost = 20 x Lv
+ //   Lv10-99:   cost = 200 + 40 x (Lv-10)
+ //   Lv100-999: cost = 3800 + 80 x (Lv-100)
+ //   Lv1000-:   cost = 75800 + 160 x (Lv-1000), and so on.
+ // All arithmetic is BigInt, so huge levels stay exact.
+ // Segment d covers [10^d, 10^(d+1)) for d>=1, and [1,10)
+ // for d=0; slope(d)=20*2^d; cost at the segment start is
+ // built up segment by segment to keep continuity.
+ function xpSegment(d){
+   let start=1n,cost=20n,slope=20n;
+   for(let j=1;j<=d;j++){
+     const next=10n**BigInt(j);
+     cost+=slope*(next-start);
+     start=next;slope*=2n;
+   }
+   return {start,cost,slope};
+ }
+ function xpCost(L){
+   const level=BigInt(L);
+   if(level<1n)return 0n;
+   const d=level.toString().length-1;
+   const seg=xpSegment(d);
+   return seg.cost+seg.slope*(level-seg.start);
+ }
+ // Cumulative XP needed to reach level L from level 1:
+ // sum of xpCost(i) for i=1..L-1, exact in BigInt.
+ function threshold(L){
+   const level=BigInt(L);
+   if(level<=1n)return 0n;
+   const d=level.toString().length-1;
+   let total=0n;
+   for(let j=0;j<d;j++){
+     const seg=xpSegment(j),next=xpSegment(j+1).start;
+     const n=next-seg.start;
+     total+=n*seg.cost+seg.slope*n*(n-1n)/2n;
+   }
+   const seg=xpSegment(d),n=level-seg.start;
+   total+=n*seg.cost+seg.slope*n*(n-1n)/2n;
+   return total;
+ }
+ function isqrt(value){
    if(value<2n)return value;
-   // Start Newton above the root using the leading digits, even beyond 1e308.
-   const s=value.toString(),lead=s.slice(0,15),digits=s.length-lead.length;
-   const exp=Math.floor(digits/k),scale=10n**BigInt(exp);
-   let x=BigInt(Math.ceil(((Number(lead)+1)*10**(digits%k))**(1/k)*(1e12+2))+2)*scale;
-   x=(x+999999999999n)/1000000000000n;
-   const degree=BigInt(k);
-   if(x**degree<value)x*=2n;
+   let x=1n<<BigInt(Math.ceil(value.toString(2).length/2));
    for(;;){
-     const next=((degree-1n)*x+value/x**(degree-1n))/degree;
+     const next=(x+value/x)/2n;
      if(next>=x)return x;
      x=next;
    }
- }
- // Euler–Maclaurin for sum(20*i^(6/5), i<L), omitting the constant.
- // Round cumulative totals so individual costs differ by less than 1 XP.
- function tail(L){
-   const poly=100n*L*L-110n*L+22n;
-   return (integerRoot(L*poly**5n,5)+5n)/11n;
- }
- const offset=prefix[Number(cut)]-tail(cut);
- const thresholds=new Map();
- function threshold(L){
-   if(L<=cut)return prefix[Number(L)];
-   if(thresholds.has(L))return thresholds.get(L);
-   if(thresholds.size>=256)thresholds.clear();
-   const cost=tail(L)+offset;
-   thresholds.set(L,cost);
-   return cost;
  }
  function levelCost(L,n){
    const level=BigInt(L);
@@ -96,22 +113,24 @@ const HuntRules=(()=>{
  }
  function awardXp(L,amount){
    const start=BigInt(L),total=threshold(start)+BigInt(amount);
-   let level=start;
-   if(total>=threshold(start+1n)){
-     if(total<prefix[Number(cut)]){
-       let lo=Number(start),hi=Number(cut);
-       while(hi-lo>1){
-         const mid=(lo+hi)>>1;
-         if(prefix[mid]<=total)lo=mid;else hi=mid;
-       }
-       level=BigInt(lo);
-     }else{
-       // Invert the leading term, then settle against the actual thresholds.
-       level=integerRoot(((total-offset)*11n/100n)**5n,11);
-       while(level>start&&threshold(level)>total)level--;
-       while(threshold(level+1n)<=total)level++;
-     }
+   // Find the digit segment whose cumulative range holds
+   // total, then solve the segment's quadratic exactly.
+   let d=0;
+   while(threshold(xpSegment(d+1).start)<=total)d++;
+   const seg=xpSegment(d);
+   let base=0n;
+   for(let j=0;j<d;j++){
+     const s=xpSegment(j),n=xpSegment(j+1).start-s.start;
+     base+=n*s.cost+s.slope*n*(n-1n)/2n;
    }
+   const rem=total-base;
+   // Largest n with n*cost + slope*n*(n-1)/2 <= rem.
+   const b=2n*seg.cost-seg.slope;
+   let n=(isqrt(b*b+8n*seg.slope*rem)-b)/(2n*seg.slope);
+   const sumTo=k=>k*seg.cost+seg.slope*k*(k-1n)/2n;
+   while(sumTo(n+1n)<=rem)n++;
+   while(n>0n&&sumTo(n)>rem)n--;
+   const level=seg.start+n;
    return {level,xp:total-threshold(level)};
  }
  function levelAt(xp){return Number(awardXp(1,Math.floor(xp)).level)}
@@ -154,7 +173,7 @@ const HuntRules=(()=>{
  }
  function baseCurve(area,rank,cycle,chapter){
    const n=(cycle-1)*10+chapter;
-   const power=L=>L*(1+L/100);
+   const power=L=>L; // enemy HP is coefficient x enemy level
    if(area===6){
     const base=1,mul=arenaFactor(rank);
     return {base,target:Math.ceil(base*1.15),mul,hp:mul*Math.round(27*power(base)),bossHp:mul*Math.round(108*power(base)),atk:mul*Math.max(9,Math.round(8*base)),bossAtk:mul*Math.round(13*base)}
@@ -179,17 +198,20 @@ const HuntRules=(()=>{
    return {base,target:goal,hp:Math.round((38+2*n)*power(base)),bossHp:Math.round((145+18*n)*power(goal)),atk:(11+n)*base,bossAtk:(18+n)*goal}
  }
  // Keep the under-level penalty but reward rapid weapon hits near the boss target.
- // Learn the technique at level one. After 50k each doubling adds a cohort.
+ // Technique counts grow on a straight line, +1 per 100
+ // levels, capped at 9999 for performance. Hit damage is
+ // coefficient x level with no ceiling; reach is linear
+ // with its existing cap; interval is fixed.
  function technique(job,lv){
-   const x=Math.max(0,lv-1)/49999;
-   const growth=x<=1?x**.65:1+Math.log2(x)*.26;
-   const power=lv*(1+lv/100),ramp=Math.min(1,Math.sqrt(x));
-   if(job==='samurai')return {name:'次元斬',unit:'段',count:2+Math.floor(48*growth),
-     reach:Math.min(200,6+.48*(lv-1)),interval:Math.max(.10,.34-(lv-1)*.00185)};
-   if(job==='ninja')return {name:'影分身',unit:'体',count:1+Math.floor(49*growth),
-     reach:Math.min(84,13+.11*(lv-1)),interval:.34-.16*ramp,hit:Math.round(power*(9+57*ramp))};
-   if(job==='gun')return {name:'浮遊砲台',unit:'基',count:1+Math.floor(99*growth),
-     reach:Math.min(145,20+.14*(lv-1)),interval:.32-.16*ramp,hit:Math.round(power*(8+32*ramp))};
+   lv=Math.max(1,Math.floor(lv)||1);
+   const count=Math.min(9999,1+Math.floor(lv/100));
+   if(job==='samurai')return {name:'次元斬',unit:'段',
+     count:Math.min(9999,2+Math.floor(lv/100)),
+     reach:Math.min(200,6+.48*(lv-1)),interval:.34};
+   if(job==='ninja')return {name:'影分身',unit:'体',count,
+     reach:Math.min(84,13+.11*(lv-1)),interval:.34,hit:9*lv};
+   if(job==='gun')return {name:'浮遊砲台',unit:'基',count,
+     reach:Math.min(145,20+.14*(lv-1)),interval:.32,hit:8*lv};
    return null;
  }
  function weaponMastery(level,goal){
@@ -215,6 +237,6 @@ const HuntRules=(()=>{
    const close=e=>(e.x-player.x)**2+(e.z-player.z)**2<=100;
    return close(g)&&!ghosts.some(e=>e!==g&&!e.dead&&close(e));
  }
- return {duel,arenaMax,awardXp,trainingProfile,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,resolve,road,pressure,enemyLevel,yieldXp,target,bossFactor,predict,reward,curve,levelAt,damage}
+ return {duel,arenaMax,awardXp,xpCost,trainingProfile,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,resolve,road,pressure,enemyLevel,yieldXp,target,bossFactor,predict,reward,curve,levelAt,damage}
 })();
 if(typeof module!=='undefined')module.exports=HuntRules;
