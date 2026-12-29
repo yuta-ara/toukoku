@@ -4872,10 +4872,11 @@ function spawnSupplyDrop(x,z,type){
     t:rand(0,6),life:60});
   challenge.dropsSpawned++;
 }
-function spawnEnemyDrop(x,z){
-  const roll=Math.random();
-  spawnSupplyDrop(x,z,roll<0.99?'heal':
-    BOONS[Math.min(BOONS.length-1,Math.floor((roll-0.99)/0.002))].key);
+function spawnEnemyDrop(x,z,god){
+  const roll=Math.random(),heal=god?0.8:0.99;
+  spawnSupplyDrop(x,z,roll<heal?'heal':
+    BOONS[Math.min(BOONS.length-1,
+      Math.floor((roll-heal)/((1-heal)/BOONS.length)))].key);
 }
 function supplyWanted(type){
   return type!=='heal'||challenge.life<challenge.lifeMax;
@@ -5771,7 +5772,8 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     /* she does not vanish on the hit: she folds, sinks and
        comes apart over most of a second, then is gone */
     spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+1.1,g.z,30);
-    if(!g.isBoss&&Math.random()<enemyDropChance(g))spawnEnemyDrop(g.x,g.z);
+    if(!g.isBoss&&Math.random()<enemyDropChance(g))
+      spawnEnemyDrop(g.x,g.z,kindOf(g).id==="god");
     assignChallengeRender();
     var bonus=0;
     weapon.kills++;
