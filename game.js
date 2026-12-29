@@ -1787,9 +1787,12 @@ function kamaAtk(lv){
 function shikiAtk(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return 20*lv*shikiPowerMul(lv);}
-function shikiLife(lv){
+function shikiLife(lv,form){
+  if(typeof lv==="string"){form=lv;lv=null;}
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 100*lv*shikiPowerMul(lv);}
+  var hpMul=(typeof SHIKI_CFG!=="undefined"&&form&&
+    SHIKI_CFG[form])?SHIKI_CFG[form].hpMul:1;
+  return 100*lv*shikiPowerMul(lv)*hpMul;}
 function gunPelletCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return 1+Math.floor((lv-1)/10);}
@@ -4771,7 +4774,7 @@ function strikeCrowd(g,def){
 }
 function nearestShikigamiTo(g,maxR){
   if(!_shikiList.length)return null;
-  var best=null,bd=maxR,scanned=0;
+  var best=null,bd=maxR,bs=maxR,scanned=0;
   var cx=Math.floor(g.x/8),cz=Math.floor(g.z/8);
   var cellR=Math.ceil(maxR/8);
   /* centre cell first, then rings outward, so a
@@ -4792,10 +4795,15 @@ function nearestShikigamiTo(g,maxR){
           var sh=cell[i];
           if(sh.gone||sh.hp<=0)continue;
           var dd=dist2d(sh.x,sh.z,g.x,g.z);
-          if(dd<bd){bd=dd;best=sh;}
+          /* a knight inside 8m is named first: the shield
+             draws the blow. Bosses are exempt — no forced
+             retargeting on a boss, ever. */
+          var score=(sh.form==="knight"&&!g.isBoss&&
+            dd<=SHIKI_CFG.knight.tauntR)?dd-6:dd;
+          if(score<bs&&dd<maxR){bs=score;bd=dd;best=sh;}
         }
       }
-    if(best&&bd<ring*8)return {sh:best,d:bd};
+    if(best&&bs<ring*8-6)return {sh:best,d:bd};
   }
   return best?{sh:best,d:bd}:null;
 }
@@ -4962,7 +4970,9 @@ function updateGhostAttack(g,stepDt,d,sees){
   var targetSh=null,targetD=1e9;
   if(nearSh&&nearD<=trig&&nearD>=trigMin){
     targetSh=nearSh.sh;targetD=nearD;}
-  if(playerNear&&d<=trig&&d>=trigMin&&(d<targetD||(g.isBoss&&sees))){
+  if(playerNear&&d<=trig&&d>=trigMin&&(d<targetD||(g.isBoss&&sees))&&
+     !(targetSh&&targetSh.form==="knight"&&!g.isBoss&&
+       nearD<=SHIKI_CFG.knight.tauntR)){
     targetSh=null;targetD=d;}
   if(targetD>trig)return;
   if(!targetSh&&(def.type==="beam"||
@@ -5717,12 +5727,14 @@ function updateChallenge(dt){
     }
     /* one base speed in every area; the kind's factor
        (boss 1.1x, swift 1.45x, brute 0.7x) is already in */
-    speed*=speedMul*(g.speedBase||1)*(g.hasteUntil>game.elapsed?1.28:1);
+    speed*=speedMul*(g.speedBase||1)*(g.hasteUntil>game.elapsed?1.28:1)*
+      (g._shikiSlowUntil>game.elapsed?(g._shikiSlowMul||1):1);
     if(g.flameChargeT>0)speed*=0.22;
     if(g.atkPhase===1)speed*=0.1;
     if(g.atkPhase===2){
       speed=(ATTACK_DEF.swift.dashSpeed)*
-        (g.isBoss?1.12:1);
+        (g.isBoss?1.12:1)*
+        (g._shikiSlowUntil>game.elapsed?(g._shikiSlowMul||1):1);
       tx=g.x+(g.atkDirX||0)*8;tz=g.z+(g.atkDirZ||0)*8;
       g.speedNow=speed;
     }
@@ -7148,10 +7160,13 @@ function throwOfuda(){
    great tail, the crow beating low over the street,
    the tiger crouched striped and heavy, the great
    snake rearing its hood, the red oni swinging his
-   club. Same numbers for all eight: attack and life
-   above, a strike every 0.8s. Only the shape, the
-   colour and the motion differ, and the shapes read
-   from across the street. */
+   club. The base attack/life formulas above are
+   shared; each form then takes its role numbers
+   from SHIKI_CFG (life multiplier, speed, strike
+   interval, per-hit share of the base attack, and
+   range), so the eight fight as one army of front,
+   flank, mid and rear ranks instead of eight copies
+   of the same melee body. */
 var SHIKI_CD=10,SHIKI_CAST=1;
 /* the two orders: guard keeps them at her side,
    attack sends them hunting the whole map. Radii
@@ -7182,15 +7197,49 @@ var SHIKI_NAMES={knight:"黒騎士",dog:"犬神",
 var SHIKI_GLOW={knight:0x35c8ff,dog:0xffb03a,
   dragon:0x2fe8c8,fox:0xffd9a0,crow:0x8a5cff,
   tiger:0xff7a26,snake:0x51d88a,oni:0xff3b30};
-/* per-form body numbers that are not strength:
-   where it stands off its prey, how fast it closes,
-   how far its strike lunges, where its centre sits
-   for the view fade, and its glow's size and height.
-   Attack, life and strike interval are shared. */
-var SHIKI_STAND={knight:1.9,dog:1.65,dragon:2.15,
-  fox:1.55,crow:1.7,tiger:1.7,snake:2.0,oni:1.9};
-var SHIKI_SPEED={knight:5.4,dog:6.6,dragon:6,
-  fox:6.8,crow:7.2,tiger:6.2,snake:5.8,oni:5.2};
+/* ---- role table: the one place to tune a form ----
+   hpMul multiplies the shared life formula (the eight
+   average 1.0, so the army's total life is unchanged);
+   dmgMul is one hit's share of the shared base attack
+   and never exceeds 1 — a long interval is paid for
+   with range, pierce, area, slow or healing, not with
+   a bigger number. Speeds are ordinary combat pace,
+   around the onmyoji's walk 2.8 / dash 4.0; the dog
+   and tiger only exceed it in their short pounce.
+   stand is the preferred distance from the target. */
+var SHIKI_CFG={
+  knight:{role:"front",hpMul:1.6,speed:3.4,interval:0.8,
+    dmgMul:1,range:3,stand:2.0,windup:0.5,hitDelay:0.18,
+    tauntR:8},
+  dog:{role:"flank",hpMul:0.85,speed:4.6,interval:0.6,
+    dmgMul:0.75,range:3,stand:1.6,windup:0.42,hitDelay:0.15,
+    dashR:8,dashSpeed:9.2,dashTime:0.34},
+  dragon:{role:"rear",hpMul:1,speed:3.8,interval:2.4,
+    dmgMul:1,range:35,stand:22,minStand:12,windup:0.85,
+    hitDelay:0.62,pierce:5,pierceMul:0.5},
+  fox:{role:"rear",hpMul:0.65,speed:4.2,interval:1.2,
+    dmgMul:1,range:15,stand:10,minStand:6,windup:0.55,
+    hitDelay:0.34,healInterval:3,healCount:5,healFrac:0.05},
+  crow:{role:"rear",hpMul:0.55,speed:4.8,interval:1.4,
+    dmgMul:1,range:25,stand:18,minStand:10,windup:0.6,
+    hitDelay:0.3},
+  tiger:{role:"flank",hpMul:0.85,speed:4.6,interval:0.7,
+    dmgMul:0.9,range:4,stand:1.8,windup:0.46,hitDelay:0.17,
+    backMul:1.5,dashR:7,dashSpeed:8.4,dashTime:0.3},
+  snake:{role:"mid",hpMul:1.2,speed:3.6,interval:1.6,
+    dmgMul:1,range:12,stand:9,minStand:6,windup:0.62,
+    hitDelay:0.3,slowTime:2,slowMul:0.6,bossSlowMul:0.9},
+  oni:{role:"front",hpMul:1.4,speed:3.2,interval:2.0,
+    dmgMul:1,range:8,stand:3.2,windup:0.78,hitDelay:0.42,
+    areaR:8,areaCount:8,areaMul:0.5}
+};
+function shikiCfg(form){
+  return SHIKI_CFG[form]||SHIKI_CFG.knight;}
+var SHIKI_STAND={},SHIKI_SPEED={};
+SHIKI_FORMS.forEach(function(f){
+  SHIKI_STAND[f]=SHIKI_CFG[f].stand;
+  SHIKI_SPEED[f]=SHIKI_CFG[f].speed;
+});
 var SHIKI_LUNGE={knight:0.3,dog:0.95,dragon:0.85,
   fox:0.9,crow:1.0,tiger:0.85,snake:0.85,oni:0.45};
 var SHIKI_CENTRE_Y={knight:1.15,dog:0.85,dragon:0,
@@ -7473,6 +7522,7 @@ function resetShikigamiArmy(){
     releaseShikiBody(sh);
   });
   if(_shikiLights)_shikiLights.points.visible=false;
+  clearShikiFx();
   _shikiList=[];_shikiCastT=0;_shikiSummonCd=0;
   _shikiPending=0;_shikiPendingQueue=[];
   _shikiInit=false;
@@ -8888,7 +8938,9 @@ function spawnShikigami(announce,opts){
     z:opts.z!=null?opts.z:
       player.z+Math.cos(a)*(opts.radius||1.4),
     vx:0,vz:0,faceYaw:a,cd:0.3,atkT:0,pending:null,
-    swingSide:1,hp:shikiLife(),maxHp:shikiLife(),
+    swingSide:1,hp:shikiLife(null,form),
+    maxHp:shikiLife(null,form),atkDur:0.5,healCd:rand(0.4,2.2),
+    dashCd:0,dashT:0,guardPose:0,healTarget:null,fxT:0,
     hurtFlash:0,target:null,
     pickT:rand(0,0.3),runPhase:rand(0,6),orbitDir:
     Math.random()<0.5?-1:1,orbitA:rand(0,Math.PI*2),
@@ -8966,7 +9018,7 @@ function summonShikigami(){
   updateWeaponUI();
 }
 function shikiAtkPhase(sh){
-  return sh.atkT>0?1-sh.atkT/0.5:0;
+  return sh.atkT>0?1-sh.atkT/(sh.atkDur||0.5):0;
 }
 function shikiLunge(sh){
   if(sh.atkT<=0)return 0;
@@ -8991,8 +9043,16 @@ function animateShiki(sh,dt,time){
     P.hips.position.y=1.04+Math.abs(Math.sin(rp))*0.07*sn+
       Math.sin(time*2.1)*0.012;
     P.torso.rotation.x=0.1*sn+(sh.atkT>0?0.14:0);
-    P.armL.rotation.x=-swing*0.7-0.15;
-    P.armL.rotation.z=-0.3;
+    if(sh.guardPose>0.3){
+      /* shield up, braced toward the enemy */
+      P.armL.rotation.x=-1.18*sh.guardPose-
+        swing*0.2*(1-sh.guardPose);
+      P.armL.rotation.z=-0.08;
+      P.torso.rotation.x+=0.1*sh.guardPose;
+    }else{
+      P.armL.rotation.x=-swing*0.7-0.15;
+      P.armL.rotation.z=-0.3;
+    }
     var sd=sh.swingSide;
     if(sh.atkT>0){
       if(p<0.36){
@@ -9054,6 +9114,12 @@ function animateShiki(sh,dt,time){
     P.legs[1].rotation.x=Math.sin(rp+0.35)*0.85*sn;
     P.legs[2].rotation.x=Math.sin(rp+Math.PI)*0.8*sn;
     P.legs[3].rotation.x=Math.sin(rp+Math.PI+0.35)*0.8*sn;
+    if(sh.dashT>0){
+      P.body.rotation.x-=0.16;
+      P.head.rotation.x=-0.12;
+      P.jaw.rotation.x=0.65;
+      P.earL.rotation.x-=0.7;P.earR.rotation.x-=0.7;
+    }
     P.tail.rotation.y=Math.sin(time*(sh.target?4:7))*0.4;
     P.tail.rotation.x=-0.1-sn*0.35;
     P.earL.rotation.x=Math.sin(rp-1)*0.22*sn-0.05;
@@ -9104,7 +9170,13 @@ function animateShiki(sh,dt,time){
     P.earL.rotation.x=Math.sin(rp-1)*0.2*sn-0.05;
     P.earR.rotation.x=Math.sin(rp-1.3)*0.2*sn-0.05;
     P.ofuda.rotation.z=Math.sin(time*3.4)*0.16;
-    if(sh.atkT>0){
+    if(!tiger&&sh.pending&&sh.pending.kind==="heal"){
+      /* head raised, tail fanned: the heal cast */
+      P.head.rotation.x=-0.38;
+      P.jaw.rotation.x=0.25;
+      P.tail.rotation.x-=0.45;
+      P.tail.rotation.y=Math.sin(time*9)*0.22;
+    }else if(sh.atkT>0){
       if(p<0.36){
         var wk3=p/0.36;
         P.body.position.y-=wk3*(tiger?0.16:0.1);
@@ -9116,6 +9188,11 @@ function animateShiki(sh,dt,time){
         P.tail.rotation.x-=wk3*0.25;
       }else if(p<0.58){
         var sk3=(p-0.36)/0.22;
+        if(tiger){
+          /* forelegs rake down through the claw marks */
+          P.legs[0].rotation.x=-1.5+sk3*1.9;
+          P.legs[1].rotation.x=-1.2+sk3*1.6;
+        }
         P.body.rotation.x-=0.3*Math.sin(sk3*Math.PI);
         P.head.rotation.x=-0.16;
         P.head.rotation.z=Math.sin(p*44)*0.15;
@@ -9138,7 +9215,7 @@ function animateShiki(sh,dt,time){
       (0.35+0.45*Math.max(sn,0.45));
     P.wingL.rotation.z=-beat-0.08;
     P.wingR.rotation.z=beat+0.08;
-    var sweep=sh.atkT>0&&p>=0.36&&p<0.75?0.55:0.12*sn;
+    var sweep=sh.atkT>0&&p>=0.36&&p<0.75?0.85:0.12*sn;
     P.wingL.rotation.y=-sweep;
     P.wingR.rotation.y=sweep;
     P.body.position.y=Math.sin(time*11+sh.id)*0.045;
@@ -9214,16 +9291,23 @@ function animateShiki(sh,dt,time){
     if(sh.atkT>0){
       if(p<0.36){
         var wk5=p/0.36;
-        P.armR.rotation.x=-0.4-wk5*1.7;
-        P.armR.rotation.y=-sdO*wk5*1.1;
-        P.torso.rotation.y=-sdO*wk5*0.5;
+        /* club hauled overhead with both shoulders */
+        P.armR.rotation.x=-0.4-wk5*2.15;
+        P.armR.rotation.y=-sdO*wk5*0.35;
+        P.armL.rotation.x=-0.2-wk5*1.5;
+        P.torso.rotation.y=-sdO*wk5*0.22;
+        P.torso.rotation.x-=wk5*0.14;
         P.jaw.rotation.x=wk5*0.5;
       }else if(p<0.58){
         var sk5=(p-0.36)/0.22;
         var easeO=1-Math.pow(1-sk5,3);
-        P.armR.rotation.x=-2.1+easeO*1.5;
-        P.armR.rotation.y=sdO*(-1.1+easeO*2.2);
-        P.torso.rotation.y=sdO*(-0.5+easeO*1.0);
+        /* slammed down into the ground in front */
+        P.armR.rotation.x=-2.55+easeO*2.35;
+        P.armR.rotation.y=sdO*(-0.35+easeO*0.7);
+        P.armL.rotation.x=-1.7+easeO*1.3;
+        P.torso.rotation.y=sdO*(-0.22+easeO*0.44);
+        P.torso.rotation.x+=easeO*0.3;
+        P.hips.position.y-=easeO*0.12;
         P.jaw.rotation.x=0.5-sk5*0.4;
       }else{
         var rk5=(p-0.58)/0.42;
@@ -9258,14 +9342,13 @@ function animateShiki(sh,dt,time){
     P.head.rotation.y=sh.faceYaw;
     var rear=0;
     if(sh.atkT>0){
-      if(p<0.36){
-        rear=p/0.36;
-        P.jaw.rotation.x=rear*0.8;
-      }else if(p<0.58){
-        rear=1-(p-0.36)/0.22;
-        P.jaw.rotation.x=Math.max(0,0.8-(p-0.36)*4);
+      if(p<0.72){
+        /* mouth opens and holds while the light gathers */
+        rear=Math.min(1,p/0.4);
+        P.jaw.rotation.x=rear*1.05;
       }else{
-        P.jaw.rotation.x=0.1*Math.sin(p*24);
+        rear=1-(p-0.72)/0.28;
+        P.jaw.rotation.x=Math.max(0.15,1.05-(p-0.72)*3.2);
       }
     }else{
       P.jaw.rotation.x=0.07+Math.sin(time*3.1)*0.05;
@@ -9457,8 +9540,273 @@ function applyShikiLOD(sh,detail){
     if(sh.parts.arc2)sh.parts.arc2.visible=false;
   }
 }
-function canShikiHit(sh,g,stand){
-  return !!g&&!g.dead&&dist2d(g.x,g.z,sh.x,sh.z)<Math.max(4.4,stand+2.4)&&hasLOS(sh.x,sh.z,g.x,g.z);
+function canShikiHit(sh,g,range){
+  return !!g&&!g.dead&&
+    dist2d(g.x,g.z,sh.x,sh.z)<=(range||3)+0.6&&
+    hasLOS(sh.x,sh.z,g.x,g.z);
+}
+/* ---- role effects: one bounded pool for every form ----
+   Beams, feathers, heal lights, claw marks, binding
+   rings, shockwaves and dash afterimages are pooled
+   meshes with shared geometry, spawned only near the
+   player and capped per kind, so ten thousand bodies
+   cannot turn the screen white. Combat judgement never
+   depends on a visual slot being free. */
+var _shikiFx=[],_shikiFxGeo=null,_shikiFxBudget=32;
+var _shikiFxV1=null,_shikiFxV2=null;
+var SHIKI_FX_CAPS={beam:20,orb:36,feather:28,ring:14,
+  crack:10,claw:36,bind:24,after:40,charge:16,shield:16};
+function shikiFxGeo(kind){
+  if(!_shikiFxGeo){
+    _shikiFxGeo={
+      beam:new THREE.CylinderGeometry(1,1,1,10,1,true),
+      ring:new THREE.RingGeometry(0.82,1,44),
+      crack:new THREE.CircleGeometry(1,26),
+      claw:new THREE.PlaneGeometry(0.09,1.15),
+      feather:new THREE.ConeGeometry(0.09,0.62,6),
+      bind:new THREE.TorusGeometry(0.62,0.045,8,26),
+      shield:new THREE.CircleGeometry(1.05,22,
+        -Math.PI*0.42,Math.PI*0.84)
+    };
+  }
+  return _shikiFxGeo[kind]||_shikiFxGeo.beam;
+}
+function spawnShikiFx(kind,o){
+  if(_shikiFxBudget<=0)return null;
+  o=o||{};
+  var ax=o.x1!=null?o.x1:(o.x||0),az=o.z1!=null?o.z1:(o.z||0);
+  if(dist2d(ax,az,player.x,player.z)>52&&
+     dist2d(o.x2||ax,o.z2||az,player.x,player.z)>52)
+    return null;
+  var cap=SHIKI_FX_CAPS[kind]||16,active=0,slot=null;
+  for(var i=0;i<_shikiFx.length;i++){
+    var s=_shikiFx[i];
+    if(s.t<s.dur&&s.kind===kind)active++;
+    if(!slot&&s.t>=s.dur&&s.kind===kind)slot=s;
+  }
+  if(active>=cap)return null;
+  if(!slot){
+    var mesh;
+    if(kind==="orb"||kind==="after"||kind==="charge"){
+      mesh=new THREE.Sprite(new THREE.SpriteMaterial({
+        map:softDotTexture(),color:0xffffff,transparent:true,
+        opacity:0,depthWrite:false,
+        blending:THREE.AdditiveBlending}));
+    }else{
+      mesh=new THREE.Mesh(shikiFxGeo(kind),
+        new THREE.MeshBasicMaterial({color:0xffffff,
+          transparent:true,opacity:0,depthWrite:false,
+          side:THREE.DoubleSide,
+          blending:kind==="feather"||kind==="crack"?
+            THREE.NormalBlending:THREE.AdditiveBlending}));
+    }
+    mesh.visible=false;mesh.renderOrder=7;
+    scene.add(mesh);
+    slot={kind:kind,mesh:mesh,t:1e9,dur:1};
+    _shikiFx.push(slot);
+  }
+  _shikiFxBudget--;
+  slot.t=0;slot.dur=o.dur||0.35;
+  slot.x1=ax;slot.y1=o.y1!=null?o.y1:1.2;slot.z1=az;
+  slot.x2=o.x2!=null?o.x2:ax;
+  slot.y2=o.y2!=null?o.y2:slot.y1;
+  slot.z2=o.z2!=null?o.z2:az;
+  slot.target=o.target||null;slot.sh=o.sh||null;
+  slot.radius=o.radius||1;slot.arc=o.arc||0;
+  slot.spin=o.spin||0;slot.baseOpacity=o.opacity||0.85;
+  slot.mesh.material.color.setHex(o.color||0xffffff);
+  slot.mesh.visible=true;
+  placeShikiFx(slot,0);
+  return slot;
+}
+function orientShikiBeam(mesh,x1,y1,z1,x2,y2,z2,r){
+  var dx=x2-x1,dy=y2-y1,dz=z2-z1;
+  var len=Math.sqrt(dx*dx+dy*dy+dz*dz)||0.1;
+  mesh.position.set((x1+x2)/2,(y1+y2)/2,(z1+z2)/2);
+  mesh.scale.set(r,len,r);
+  if(!_shikiFxV1){
+    _shikiFxV1=new THREE.Vector3(0,1,0);
+    _shikiFxV2=new THREE.Vector3();
+  }
+  mesh.quaternion.setFromUnitVectors(
+    _shikiFxV1,_shikiFxV2.set(dx/len,dy/len,dz/len));
+}
+function placeShikiFx(s,k){
+  var m=s.mesh;
+  var fade=Math.sin(Math.min(1,k)*Math.PI);
+  if(s.kind==="beam"){
+    orientShikiBeam(m,s.x1,s.y1,s.z1,s.x2,s.y2,s.z2,
+      s.radius*(0.55+0.45*fade));
+    m.material.opacity=s.baseOpacity*fade;
+  }else if(s.kind==="orb"||s.kind==="feather"){
+    var tx=s.target?s.target.x:s.x2;
+    var tz=s.target?s.target.z:s.z2;
+    var ty=s.target?(s.y2||1.2):s.y2;
+    var e=k*k*(3-2*k);
+    m.position.set(s.x1+(tx-s.x1)*e,
+      s.y1+(ty-s.y1)*e+Math.sin(k*Math.PI)*s.arc,
+      s.z1+(tz-s.z1)*e);
+    if(s.kind==="feather"){
+      m.rotation.set(Math.PI/2.4,Math.atan2(tx-s.x1,tz-s.z1),
+        s.spin+k*9);
+      m.scale.set(1,1,0.35);
+    }else{
+      var os=s.radius*(0.75+0.45*fade);
+      m.scale.set(os,os,1);
+    }
+    m.material.opacity=s.baseOpacity*
+      (k<0.12?k/0.12:k>0.88?(1-k)/0.12:1);
+  }else if(s.kind==="ring"||s.kind==="crack"){
+    var rr=s.radius*(s.kind==="ring"?
+      (0.15+0.85*(1-Math.pow(1-k,3))):1);
+    m.position.set(s.x1,groundHeightAt(s.x1,s.z1)+0.06,s.z1);
+    m.rotation.set(-Math.PI/2,0,s.spin);
+    m.scale.set(rr,rr,1);
+    m.material.opacity=s.baseOpacity*(1-k);
+  }else if(s.kind==="claw"){
+    m.position.set(s.x1,s.y1,s.z1);
+    m.rotation.set(0,s.spin,-0.65);
+    m.scale.set(1,0.7+0.5*fade,1);
+    m.material.opacity=s.baseOpacity*fade;
+  }else if(s.kind==="bind"){
+    var bx=s.target?s.target.x:s.x1;
+    var bz=s.target?s.target.z:s.z1;
+    m.position.set(bx,0.55+Math.sin(k*Math.PI*2)*0.35,bz);
+    m.rotation.set(Math.PI/2.25,k*7+s.spin,0);
+    var bs=s.radius*(1.25-0.35*k);
+    m.scale.set(bs,bs,bs);
+    m.material.opacity=s.baseOpacity*fade;
+  }else if(s.kind==="after"){
+    m.position.set(s.x1,s.y1,s.z1);
+    var as2=s.radius*(1+k*0.8);
+    m.scale.set(as2*1.7,as2*0.75,1);
+    m.material.opacity=s.baseOpacity*(1-k);
+  }else if(s.kind==="charge"){
+    var cx=s.sh?s.sh.x:s.x1,cz=s.sh?s.sh.z:s.z1;
+    var cy=s.sh?(s.sh._fxY||1.6):s.y1;
+    m.position.set(cx,cy,cz);
+    var cs=s.radius*(0.35+0.85*k);
+    m.scale.set(cs,cs,1);
+    m.material.opacity=s.baseOpacity*(0.35+0.65*k);
+  }else if(s.kind==="shield"){
+    var sx=s.sh?s.sh.x:s.x1,sz=s.sh?s.sh.z:s.z1;
+    var yaw=s.sh?s.sh.faceYaw:s.spin;
+    m.position.set(sx+Math.sin(yaw)*0.85,1.15,sz+Math.cos(yaw)*0.85);
+    m.rotation.set(0,yaw,Math.PI/2);
+    m.scale.set(1,1,1);
+    m.material.opacity=s.baseOpacity*fade;
+  }
+}
+function updateShikiFx(dt){
+  _shikiFxBudget=32;
+  for(var i=0;i<_shikiFx.length;i++){
+    var s=_shikiFx[i];
+    if(s.t>=s.dur){s.mesh.visible=false;continue;}
+    s.t+=dt;
+    if(s.t>=s.dur){s.mesh.visible=false;continue;}
+    placeShikiFx(s,s.t/s.dur);
+  }
+}
+function clearShikiFx(){
+  _shikiFx.forEach(function(s){
+    s.t=1e9;s.mesh.visible=false;});
+}
+function queueShikiDamage(g,amount,sh){
+  if(!g||g.dead||amount<=0)return;
+  var sq=_shikiStrikeQueue.get(g);
+  if(!sq){sq={g:g,dmg:0,x:sh?sh.x:g.x,z:sh?sh.z:g.z};
+    _shikiStrikeQueue.set(g,sq);}
+  sq.dmg+=Math.max(1,Math.round(amount));
+}
+/* ghosts near a point, read from the shared 20m hash;
+   the scan is capped so a dense map stays bounded */
+function shikiGhostsNear(x,z,r,hash,cap){
+  var out=[];
+  if(!hash)return out;
+  var cx=Math.floor(x/20),cz=Math.floor(z/20);
+  var cellR=Math.max(0,Math.ceil(r/20));
+  var scanned=0;
+  for(var ox=-cellR;ox<=cellR;ox++)
+  for(var oz=-cellR;oz<=cellR;oz++){
+    var cell=hash.get((cx+ox+64)*256+(cz+oz+64));
+    if(!cell)continue;
+    for(var i=0;i<cell.length;i++){
+      if(++scanned>(cap||256))return out;
+      var g=cell[i];
+      if(!g.dead&&dist2d(g.x,g.z,x,z)<=r)out.push(g);
+    }
+  }
+  return out;
+}
+/* shared per-army knowledge, refreshed on a stride:
+   ghost density/cluster centres for the oni, dog and
+   dragon, and the most wounded allies for the fox.
+   One pass each, never one pass per body. */
+var _shikiDensityT=0,_shikiWounded=[],_shikiWoundedT=0;
+function refreshShikiSharedKnowledge(time,candG,hash){
+  if(time>=_shikiDensityT){
+    _shikiDensityT=time+0.4;
+    for(var i=0;i<candG.length;i++){
+      var g=candG[i];
+      var near=shikiGhostsNear(g.x,g.z,10,hash,96);
+      g._shikiDensity=near.length;
+      if(near.length){
+        var sx=0,sz=0;
+        for(var j=0;j<near.length;j++){
+          sx+=near[j].x;sz+=near[j].z;}
+        g._clusterX=sx/near.length;
+        g._clusterZ=sz/near.length;
+      }else{g._clusterX=g.x;g._clusterZ=g.z;}
+    }
+  }
+  if(time>=_shikiWoundedT){
+    _shikiWoundedT=time+0.4;
+    var buckets=[[],[],[],[],[],[],[],[],[],[]];
+    for(var a=0;a<_shikiList.length;a++){
+      var sh=_shikiList[a];
+      if(sh.gone||sh.hp<=0||sh.hp>=sh.maxHp)continue;
+      var frac=sh.hp/Math.max(1,sh.maxHp);
+      var b=Math.min(9,Math.floor(frac*10));
+      if(buckets[b].length<40)buckets[b].push(sh);
+    }
+    _shikiWounded=[];
+    for(var b2=0;b2<10&&_shikiWounded.length<96;b2++)
+      for(var c=0;c<buckets[b2].length&&
+          _shikiWounded.length<96;c++)
+        _shikiWounded.push(buckets[b2][c]);
+    _shikiWounded.sort(function(x,y){
+      return x.hp/x.maxHp-y.hp/y.maxHp;});
+  }
+}
+/* role flavour on top of the shared distance/claim
+   score: lower is preferred */
+function shikiRoleScore(sh,g,score){
+  var density=g._shikiDensity||1;
+  var hpFrac=g.maxHp>0?g.hp/g.maxHp:1;
+  if(sh.form==="dog")score+=density*5;
+  else if(sh.form==="oni")score-=Math.min(10,density)*6;
+  else if(sh.form==="dragon")score-=Math.min(8,density)*4;
+  else if(sh.form==="tiger")score-=(1-hpFrac)*26;
+  else if(sh.form==="crow"){
+    var kd=kindOf(g),def=ATTACK_DEF[g.kind];
+    if(g.isBoss)score-=16;
+    else if(def&&(def.type==="beam"||def.type==="throw"))
+      score-=30;
+    else if(g.kind==="screamer"||g.kind==="tough"||
+      g.kind==="brute")score-=20;
+    else if(kd.strong)score-=10;
+  }else if(sh.form==="snake"){
+    var spd=Math.max(g.speedNow||0,
+      kindOf(g).chaseSpeed||0);
+    score-=spd*6+(g.kind==="swift"?14:0);
+  }else if(sh.form==="knight"){
+    var pd=dist2d(g.x,g.z,player.x,player.z);
+    if(pd<14)score-=(14-pd)*1.6;
+    if(g.atkTargetSh&&
+       shikiCfg(g.atkTargetSh.form).role==="rear")
+      score-=22;
+  }
+  return score;
 }
 function updateShikigami(dt){
   var on=weapon.kind==="onmyo"&&challenge.active&&
@@ -9467,8 +9815,10 @@ function updateShikigami(dt){
     _shikiList.forEach(function(sh){
       if(sh.grp)sh.grp.visible=false;});
     if(_shikiLights)_shikiLights.points.visible=false;
+    clearShikiFx();
     return;
   }
+  updateShikiFx(dt);
   if(player.castT>0)player.castT-=dt;
   if(_shikiSummonCd>0){
     _shikiSummonCd-=dt;
@@ -9563,19 +9913,17 @@ function updateShikigami(dt){
      and every shikigami, for every shikigami. */
   var attacking=_shikiOrder==="attack";
   var candG=[],candD=[];
-  var ghostHash=attacking?new Map():null;
+  var ghostHash=new Map();
   for(var gi=0;gi<challenge.ghosts.length;gi++){
     var gg=challenge.ghosts[gi];
     if(gg.dead)continue;
     var gd=dist2d(gg.x,gg.z,player.x,player.z);
     if(gd<=order.seekR){candG.push(gg);candD.push(gd);}
-    if(ghostHash){
-      var gkey=(Math.floor(gg.x/20)+64)*256+
-        (Math.floor(gg.z/20)+64);
-      var gcell=ghostHash.get(gkey);
-      if(!gcell){gcell=[];ghostHash.set(gkey,gcell);}
-      gcell.push(gg);
-    }
+    var gkey=(Math.floor(gg.x/20)+64)*256+
+      (Math.floor(gg.z/20)+64);
+    var gcell=ghostHash.get(gkey);
+    if(!gcell){gcell=[];ghostHash.set(gkey,gcell);}
+    gcell.push(gg);
   }
   /* the dispersion pool: the 48 least-claimed ghosts,
      refreshed each frame. A pick that only looked at
@@ -9584,6 +9932,7 @@ function updateShikigami(dt){
      her feet learns about an unclaimed ghost across
      the map. Claims move during the frame, so the
      list is a hint and the score reads live claims. */
+  refreshShikiSharedKnowledge(time,candG,ghostHash);
   var lowClaim=null;
   if(attacking&&candG.length>64)
     lowClaim=candG.slice().sort(function(a,b){
@@ -9658,10 +10007,14 @@ function updateShikigami(dt){
     /* no lifespan: a body stays until it falls or the
        ceiling returns it. Its life tracks her level
        and the strength multiplier as she grows. */
-    sh.maxHp=shikiLife();
+    sh.maxHp=shikiLife(null,sh.form);
     sh.hp=Math.min(sh.hp,sh.maxHp);
     if(sh.grp)sh.grp.visible=!player.hiddenMode;
     sh.cd-=sdt;
+    if(sh.healCd>0)sh.healCd-=sdt;
+    if(sh.dashCd>0)sh.dashCd-=sdt;
+    if(sh.dashT>0)sh.dashT-=sdt;
+    if(sh.fxT>0)sh.fxT-=sdt;
     if(sh.atkT>0)sh.atkT-=sdt;
     sh.hurtFlash=Math.max(0,sh.hurtFlash-sdt*3);
     /* the leash, by order: on guard a chase ends once
@@ -9737,7 +10090,8 @@ function updateShikigami(dt){
             var claimed=pg2._shikiClaim||0;
             if(sh.target===pg2)claimed--;
             var pd2=dist2d(sh.x,sh.z,pg2.x,pg2.z);
-            var score=pd2+14*Math.max(0,claimed);
+            var score=shikiRoleScore(sh,pg2,
+              pd2+14*Math.max(0,claimed));
             if(score<bs){bs=score;best=pg2;
               bestClaim=claimed;bestDist=pd2;}
           }
@@ -9747,8 +10101,9 @@ function updateShikigami(dt){
             var claimed3=pg3._shikiClaim||0;
             if(sh.target===pg3)claimed3--;
             var pd3=dist2d(sh.x,sh.z,pg3.x,pg3.z);
-            var score3=candD[pi3]*0.5+pd3*0.5+
-              7*Math.min(Math.max(0,claimed3),3);
+            var score3=shikiRoleScore(sh,pg3,
+              candD[pi3]*0.5+pd3*0.5+
+              7*Math.min(Math.max(0,claimed3),3));
             if(score3<bs){bs=score3;best=pg3;
               bestClaim=claimed3;bestDist=pd3;}
           }
@@ -9765,39 +10120,116 @@ function updateShikigami(dt){
           0.5+((sh.id*37)%10)*0.05;
       }
     }
-    var tx,tz,stand=SHIKI_STAND[sh.form]||1.9;
-    /* latecomers to a crowded target ring wider instead
-       of standing inside each other */
-    stand+=Math.min(2.25,
-      Math.floor((sh.claimRank||0)/8)*0.75);
+    var cfg=shikiCfg(sh.form);
+    var tx,tz,stand=cfg.stand;
+    /* latecomers to a crowded melee ring wider instead
+       of standing inside each other; ranged ranks take
+       a lateral offset instead of a wider ring */
+    if(cfg.role==="front"||cfg.role==="flank")
+      stand+=Math.min(2.25,
+        Math.floor((sh.claimRank||0)/8)*0.75);
     sh.standNow=stand;
-    if(sh.target){
+    /* the fox follows the wounded: reselection is
+       staggered and reads the shared wounded list */
+    if(sh.form==="fox"){
+      var ht=sh.healTarget;
+      if(ht&&(ht.gone||ht.hp<=0||ht.hp>=ht.maxHp))
+        sh.healTarget=ht=null;
+      if(!ht&&((game.frameNo+sh.id)%8)===0){
+        var hBest=null,hScore=Infinity;
+        for(var wi=0;wi<_shikiWounded.length;wi++){
+          var wsh=_shikiWounded[wi];
+          if(wsh===sh||wsh.gone||wsh.hp<=0)continue;
+          if(_shikiOrder==="guard"&&
+             dist2d(wsh.x,wsh.z,player.x,player.z)>22)
+            continue;
+          var wScore=dist2d(sh.x,sh.z,wsh.x,wsh.z)+
+            (wsh.hp/wsh.maxHp)*18;
+          if(wScore<hScore){hScore=wScore;hBest=wsh;}
+        }
+        sh.healTarget=hBest;
+      }
+    }
+    if(sh.form==="fox"&&sh.healTarget){
+      /* behind the wounded ally, on the player's side */
+      var ha=sh.healTarget;
+      var hdx=player.x-ha.x,hdz=player.z-ha.z;
+      var hd=Math.sqrt(hdx*hdx+hdz*hdz)||1;
+      tx=ha.x+hdx/hd*2.8+(-hdz/hd)*((sh.id%5)-2)*0.8;
+      tz=ha.z+hdz/hd*2.8+(hdx/hd)*((sh.id%5)-2)*0.8;
+    }else if(sh.target){
       sh.orbitA+=sdt*(shikiIsSerpent(sh.form)?0.85:
         sh.form==="crow"?0.5:0.14)*sh.orbitDir;
       var slotA=sh.orbitA+idx*2.399;
-      tx=sh.target.x+Math.sin(slotA)*stand;
-      tz=sh.target.z+Math.cos(slotA)*stand;
+      var tdx=sh.x-sh.target.x,tdz=sh.z-sh.target.z;
+      var tDist=Math.sqrt(tdx*tdx+tdz*tdz)||0.001;
+      if(sh.form==="knight"){
+        /* between the enemy and the player, shoulder to
+           shoulder with the other knights on this enemy */
+        var kdx=player.x-sh.target.x,kdz=player.z-sh.target.z;
+        var kd2=Math.sqrt(kdx*kdx+kdz*kdz)||1;
+        var sideOff=((sh.claimRank||0)%5-2)*0.95;
+        tx=sh.target.x+kdx/kd2*stand+(-kdz/kd2)*sideOff;
+        tz=sh.target.z+kdz/kd2*stand+(kdx/kd2)*sideOff;
+      }else if(sh.form==="oni"){
+        /* into the densest ground around the target */
+        var ccx=sh.target._clusterX!=null?
+          sh.target._clusterX:sh.target.x;
+        var ccz=sh.target._clusterZ!=null?
+          sh.target._clusterZ:sh.target.z;
+        var cOff=Math.min(3,1.2+(sh.claimRank||0)*0.35);
+        tx=ccx+Math.sin(slotA)*cOff;
+        tz=ccz+Math.cos(slotA)*cOff;
+      }else if(sh.form==="tiger"){
+        /* around the side and behind: the back is where
+           the 1.5x bite lives */
+        var tfx=Math.sin(sh.target.ry||0);
+        var tfz=Math.cos(sh.target.ry||0);
+        var backA=Math.atan2(-tfx,-tfz)+
+          ((sh.claimRank||0)%7-3)*0.24;
+        tx=sh.target.x+Math.sin(backA)*stand;
+        tz=sh.target.z+Math.cos(backA)*stand;
+      }else if(cfg.role==="rear"||cfg.role==="mid"){
+        /* hold the firing distance: back away when the
+           enemy closes, approach only past the range.
+           On guard the ring shrinks inside her leash. */
+        var effStand=_shikiOrder==="guard"?
+          Math.min(stand,13):stand;
+        if(tDist>=(cfg.minStand||6)&&tDist<=cfg.range-2&&
+           (((game.frameNo+sh.id)%6)!==0||
+            hasLOS(sh.x,sh.z,sh.target.x,sh.target.z))){
+          var strafe=sh.form==="crow"?0.55:0.22;
+          tx=sh.x+(-tdz/tDist)*strafe*sh.orbitDir;
+          tz=sh.z+(tdx/tDist)*strafe*sh.orbitDir;
+        }else{
+          var lat=((sh.claimRank||0)%5-2)*1.3;
+          tx=sh.target.x+tdx/tDist*effStand+(-tdz/tDist)*lat;
+          tz=sh.target.z+tdz/tDist*effStand+(tdx/tDist)*lat;
+        }
+      }else{
+        tx=sh.target.x+Math.sin(slotA)*stand;
+        tz=sh.target.z+Math.cos(slotA)*stand;
+      }
     }else if(_shikiOrder==="attack"){
       /* nothing left alive to hunt: come back and
-         patrol a wide ring around her, each body on
-         its own slow circuit, until a ghost returns
-         somewhere on the map and the hunt resumes */
+         patrol a wide ring around her, rear ranks
+         wider, until a ghost returns somewhere */
       var patA=time*0.12*sh.orbitDir+idx*2.399+sh.id;
-      /* the patrol rings widen with the army, so ten
-         thousand do not stack on the same five rings */
       var patR=10+(idx%5)*2.5+
         Math.min(40,Math.floor(idx/250)*2.5)+
-        (shikiIsSerpent(sh.form)?2:0);
+        (cfg.role==="rear"?5:cfg.role==="mid"?2.5:
+         cfg.role==="flank"?1.5:0);
       tx=player.x+Math.sin(patA)*patR;
       tz=player.z+Math.cos(patA)*patR;
     }else{
-      /* guard, behind her: her forward is
-         (-sin yaw,-cos yaw), so the rear arc is centred
-         on angle yaw itself */
+      /* guard, behind her, layered by role: front
+         ranks nearest her back, rear ranks widest */
       var slot=shikiFormationSlot(idx);
       var formA=yaw+slot.off+
         Math.sin(time*0.3+sh.id*1.7)*0.05;
-      var formR=slot.r+(shikiIsSerpent(sh.form)?0.8:0);
+      var formR=Math.max(1.6,slot.r+
+        (cfg.role==="rear"?3.2:cfg.role==="mid"?1.6:
+         cfg.role==="flank"?0.8:-0.4));
       tx=player.x+Math.sin(formA)*formR;
       tz=player.z+Math.cos(formA)*formR;
     }
@@ -9831,9 +10263,47 @@ function updateShikigami(dt){
       spawnHitBurst(sh.x,1.3,sh.z,18);
       dPlayer=dist2d(sh.x,sh.z,player.x,player.z);
     }
+    /* the pounce: dog and tiger cross the last metres
+       in one short dash, ground kicked up behind them,
+       instead of being faster than her all the time */
+    if(cfg.dashR&&sh.target&&sh.dashT<=0&&sh.dashCd<=0&&
+       sh.cd<=0.3){
+      var dashD=dist2d(sh.x,sh.z,sh.target.x,sh.target.z);
+      if(dashD>cfg.range*0.9&&dashD<=cfg.dashR&&
+         hasLOS(sh.x,sh.z,sh.target.x,sh.target.z)){
+        sh.dashT=cfg.dashTime;
+        sh.dashCd=cfg.interval+0.45;
+        sh.faceYaw=Math.atan2(sh.target.x-sh.x,
+          sh.target.z-sh.z);
+        if(dPlayer<40)spawnHitBurst(sh.x,0.25,sh.z,7);
+      }
+    }
+    if(sh.dashT>0&&sh.target){
+      tx=sh.target.x;tz=sh.target.z;
+      if(sh.fxT<=0&&sh.detail<2){
+        sh.fxT=0.055;
+        spawnShikiFx("after",{x:sh.x,y1:0.75,z:sh.z,
+          dur:0.32,radius:0.85,opacity:0.4,
+          color:SHIKI_GLOW[sh.form]});
+      }
+    }
+    /* the knight's shield comes up while an enemy is
+       inside the taunt ring */
+    sh.guardPose=(sh.form==="knight"&&sh.target&&
+      dist2d(sh.x,sh.z,sh.target.x,sh.target.z)<=
+        cfg.tauntR)?1:Math.max(0,(sh.guardPose||0)-sdt*2);
+    if(sh.guardPose>0.6&&sh.detail<3){
+      sh.shieldT=(sh.shieldT||0)-sdt;
+      if(sh.shieldT<=0){
+        sh.shieldT=0.55;
+        spawnShikiFx("shield",{sh:sh,x:sh.x,z:sh.z,
+          dur:0.5,opacity:0.34,color:0x7fd4ff});
+      }
+    }
     var dx=tx-sh.x,dz=tz-sh.z;
     var dist=Math.sqrt(dx*dx+dz*dz);
-    var maxSpeed=SHIKI_SPEED[sh.form]||5.4;
+    var maxSpeed=cfg.speed;
+    if(sh.dashT>0)maxSpeed=cfg.dashSpeed||maxSpeed;
     if(!sh.target&&dPlayer>12)
       maxSpeed*=1+Math.min(1.6,(dPlayer-12)/28);
     else if(sh.target&&dist>18)
@@ -9902,57 +10372,265 @@ function updateShikigami(dt){
     while(dyaw>Math.PI)dyaw-=Math.PI*2;
     while(dyaw<-Math.PI)dyaw+=Math.PI*2;
     sh.faceYaw+=dyaw*(1-Math.exp(-7*sdt));
-    /* strike: wind up, then the damage lands with the
-       blade, the teeth, or the jaws at 0.18s. Attack
-       8 x level every 0.8s, as before. */
-    if(sh.target&&sh.cd<=0&&sh.atkT<=0&&
-       dist2d(sh.target.x,sh.target.z,sh.x,sh.z)<
-         Math.max(3.2,stand+1.2)){
-      sh.cd=0.8;sh.atkT=0.5;
-      sh.swingSide*=-1;
-      sh.pending={g:sh.target,t:0.18};
+    /* strike by role: wind up, then the hit lands with
+       the blade, teeth, beam, feather or shockwave at
+       the form's own hit delay. Intervals and per-hit
+       shares come from SHIKI_CFG; the base attack
+       formula itself is untouched. */
+    if(sh.form==="fox"&&sh.healCd<=0&&sh.atkT<=0&&
+       !sh.pending){
+      var healTargets=[];
+      for(var hwi=0;hwi<_shikiWounded.length&&
+          healTargets.length<cfg.healCount;hwi++){
+        var hw=_shikiWounded[hwi];
+        if(hw===sh||hw.gone||hw.hp<=0||hw.hp>=hw.maxHp)
+          continue;
+        if((hw._foxHealUntil||0)>time)continue;
+        if(dist2d(sh.x,sh.z,hw.x,hw.z)<=cfg.range)
+          healTargets.push(hw);
+      }
+      if(healTargets.length){
+        sh.healCd=cfg.healInterval;
+        sh.atkDur=0.6;sh.atkT=0.6;
+        sh.faceYaw=Math.atan2(healTargets[0].x-sh.x,
+          healTargets[0].z-sh.z);
+        sh.pending={kind:"heal",t:0.3,targets:healTargets};
+        spawnShikiFx("charge",{sh:sh,x:sh.x,z:sh.z,
+          dur:0.3,radius:0.8,opacity:0.75,color:0x9fe8a8});
+      }else sh.healCd=0.35;
+    }
+    if(sh.target&&sh.cd<=0&&sh.atkT<=0&&!sh.pending){
+      var atkD=dist2d(sh.x,sh.z,sh.target.x,sh.target.z);
+      var mainG=sh.target,canFire=false;
+      if(sh.form==="oni"){
+        if(atkD<=cfg.areaR)canFire=true;
+        else{
+          var nearOni=shikiGhostsNear(sh.x,sh.z,
+            cfg.areaR,ghostHash,160);
+          if(nearOni.length){
+            nearOni.sort(function(a,b){
+              return (b._shikiDensity||1)-
+                (a._shikiDensity||1);});
+            mainG=nearOni[0];canFire=true;
+          }
+        }
+        if(canFire&&!hasLOS(sh.x,sh.z,mainG.x,mainG.z))
+          canFire=false;
+      }else if(atkD<=cfg.range){
+        canFire=hasLOS(sh.x,sh.z,sh.target.x,sh.target.z);
+        if(canFire&&sh.form==="fox"){
+          /* foxfire only when no wounded ally in support
+             range is waiting for the heal */
+          for(var fwi=0;fwi<_shikiWounded.length;fwi++){
+            var fw=_shikiWounded[fwi];
+            if(fw!==sh&&!fw.gone&&fw.hp>0&&
+               fw.hp<fw.maxHp&&
+               dist2d(sh.x,sh.z,fw.x,fw.z)<=cfg.range){
+              canFire=false;break;
+            }
+          }
+        }
+      }
+      if(!canFire&&(cfg.role==="rear"||cfg.role==="mid"||
+          sh.form==="oni")&&atkD<=cfg.range+4)
+        sh.cd=Math.max(sh.cd,0.22);
+      if(canFire){
+        sh.cd=cfg.interval;
+        sh.atkDur=cfg.windup;sh.atkT=cfg.windup;
+        sh.swingSide*=-1;
+        var adx=mainG.x-sh.x,adz=mainG.z-sh.z;
+        var ad=Math.sqrt(adx*adx+adz*adz)||1;
+        sh.faceYaw=Math.atan2(adx,adz);
+        sh.pending={kind:"attack",g:mainG,t:cfg.hitDelay,
+          dirX:adx/ad,dirZ:adz/ad};
+        if(sh.form==="dragon"){
+          spawnShikiFx("charge",{sh:sh,x:sh.x,z:sh.z,
+            dur:cfg.hitDelay,radius:1.15,opacity:0.95,
+            color:0x2fe8c8});
+        }else if(sh.form==="crow"){
+          spawnShikiFx("feather",{x1:sh.x,y1:2.0,z1:sh.z,
+            x2:mainG.x,y2:1.25,z2:mainG.z,target:mainG,
+            dur:cfg.hitDelay,arc:0.35,opacity:0.95,
+            color:0x241a38,spin:sh.id});
+        }else if(sh.form==="fox"){
+          spawnShikiFx("orb",{x1:sh.x,y1:1.0,z1:sh.z,
+            x2:mainG.x,y2:1.25,z2:mainG.z,target:mainG,
+            dur:cfg.hitDelay,arc:0.5,radius:0.55,
+            opacity:0.9,color:0xffb03a});
+        }
+      }
     }
     if(sh.pending){
       sh.pending.t-=sdt;
       if(sh.pending.t<=0){
-        var pg=sh.pending.g;sh.pending=null;
-        if(canShikiHit(sh,pg,stand)){
-          if(_shikiSfxN<5){
+        var pend=sh.pending;sh.pending=null;
+        var sfxOk=_shikiSfxN<5;
+        var vol=clamp(1.05-dPlayer/20,0.12,0.6);
+        var pan=relPan(sh.x,sh.z)*0.7;
+        if(pend.kind==="heal"){
+          var healed=0;
+          for(var hi2=0;hi2<pend.targets.length;hi2++){
+            var ht2=pend.targets[hi2];
+            if(!ht2||ht2.gone||ht2.hp<=0||
+               ht2.hp>=ht2.maxHp)continue;
+            if((ht2._foxHealUntil||0)>time)continue;
+            ht2._foxHealUntil=time+cfg.healInterval;
+            ht2.hp=Math.min(ht2.maxHp,
+              ht2.hp+ht2.maxHp*cfg.healFrac);
+            healed++;
+            spawnShikiFx("orb",{x1:sh.x,y1:1.0,z1:sh.z,
+              x2:ht2.x,y2:1.1,z2:ht2.z,target:ht2,
+              dur:0.45,arc:0.7,radius:0.5,opacity:0.9,
+              color:0x9fe8a8});
+          }
+          if(healed&&sfxOk){
             _shikiSfxN++;
-            spawnHitBurst(pg.x,1.3,pg.z,12);
-            var vol=clamp(1.05-
-              dist2d(pg.x,pg.z,player.x,player.z)/20,
-              0.12,0.6);
-            var pan=relPan(pg.x,pg.z)*0.7;
-            if(sh.form==="knight"){
-              if(!playSfx("slash",vol,pan,rand(0.95,1.1)))
-                playSfx("swish",vol,pan,0.8);
+            if(!playSfx("magic",vol*0.7,pan,1.5))
+              tone(880,1320,0.3,"sine",0.07,0,pan);
+          }
+        }else{
+          var pg=pend.g;
+          var baseAtk=shikiAtk();
+          if(pg&&!pg.dead&&
+             canShikiHit(sh,pg,sh.form==="oni"?
+               cfg.areaR:cfg.range)){
+            if(sfxOk){
+              _shikiSfxN++;
+              if(sh.form==="knight"){
+                if(!playSfx("slash",vol,pan,rand(0.95,1.1)))
+                  playSfx("swish",vol,pan,0.8);
+              }else if(sh.form==="oni"){
+                if(!playSfx("slam",vol,pan,rand(0.85,1)))
+                  playSfx("hit",vol,pan,0.7);
+              }else if(sh.form==="dragon"){
+                tone(180,1400,0.32,"sawtooth",0.09,0,pan);
+                playSfx("breath",vol,pan,1.3);
+              }else if(sh.form==="crow"){
+                playSfx("swish",vol,pan,rand(1.25,1.45));
+                playSfx("hit",vol*0.6,pan,1.15,null,0.02);
+              }else if(sh.form==="snake"){
+                playSfx("breath",vol,pan,0.8);
+                playSfx("hit",vol*0.6,pan,0.75,null,0.02);
+              }else{
+                if(!playSfx("hit",vol,pan,rand(0.8,0.95)))
+                  tone(220,90,0.16,"sawtooth",0.1,0,pan);
+                playSfx("slime",vol*0.6,pan,0.85,null,0.02);
+              }
+            }
+            if(sh.form==="dragon"){
+              /* the beam: every ghost on the line, walls
+                 stop it, five bodies at most */
+              var beamEnd=cfg.range;
+              for(var bs2=5;bs2<=cfg.range;bs2+=5){
+                if(!hasLOS(sh.x,sh.z,
+                    sh.x+pend.dirX*bs2,sh.z+pend.dirZ*bs2)){
+                  beamEnd=Math.max(2,bs2-5);break;
+                }
+              }
+              var rayCands=shikiGhostsNear(
+                sh.x+pend.dirX*cfg.range/2,
+                sh.z+pend.dirZ*cfg.range/2,
+                cfg.range/2+2,ghostHash,320);
+              var rayHits=[];
+              for(var ri=0;ri<rayCands.length;ri++){
+                var rg=rayCands[ri];
+                var rdx=rg.x-sh.x,rdz=rg.z-sh.z;
+                var proj=rdx*pend.dirX+rdz*pend.dirZ;
+                var perp=Math.abs(rdx*pend.dirZ-
+                  rdz*pend.dirX);
+                if(proj<0||proj>beamEnd||perp>1.7)continue;
+                if(!hasLOS(sh.x,sh.z,rg.x,rg.z))continue;
+                rayHits.push({g:rg,proj:proj});
+              }
+              rayHits.sort(function(a,b){
+                return a.proj-b.proj;});
+              rayHits=rayHits.slice(0,cfg.pierce);
+              var farHit=rayHits.length?
+                rayHits[rayHits.length-1].proj:beamEnd;
+              spawnShikiFx("beam",{x1:sh.x,y1:2.45,z1:sh.z,
+                x2:sh.x+pend.dirX*Math.max(farHit,2),
+                y2:1.25,
+                z2:sh.z+pend.dirZ*Math.max(farHit,2),
+                dur:0.26,radius:0.34,opacity:0.95,
+                color:0x2fe8c8});
+              spawnShikiFx("beam",{x1:sh.x,y1:2.45,z1:sh.z,
+                x2:sh.x+pend.dirX*Math.max(farHit,2),
+                y2:1.25,
+                z2:sh.z+pend.dirZ*Math.max(farHit,2),
+                dur:0.18,radius:0.13,opacity:1,
+                color:0xeafff8});
+              for(var rhi=0;rhi<rayHits.length;rhi++){
+                queueShikiDamage(rayHits[rhi].g,
+                  baseAtk*cfg.dmgMul*
+                  (rhi===0?1:cfg.pierceMul),sh);
+                spawnHitBurst(rayHits[rhi].g.x,1.3,
+                  rayHits[rhi].g.z,9);
+              }
+              if(!rayHits.length)
+                queueShikiDamage(pg,baseAtk*cfg.dmgMul,sh);
             }else if(sh.form==="oni"){
-              if(!playSfx("slam",vol,pan,rand(0.85,1)))
-                playSfx("hit",vol,pan,0.7);
-            }else if(sh.form==="crow"){
-              if(!playSfx("swish",vol,pan,rand(1.2,1.4)))
-                tone(880,420,0.14,"sawtooth",0.08,0,pan);
-              playSfx("hit",vol*0.6,pan,1.1,null,0.02);
-            }else if(sh.form==="dog"||sh.form==="fox"||
-               sh.form==="tiger"){
-              if(!playSfx("hit",vol,pan,rand(0.8,0.95)))
-                tone(220,90,0.16,"sawtooth",0.1,0,pan);
-              playSfx("slime",vol*0.6,pan,0.85,null,0.02);
+              var areaCands=shikiGhostsNear(sh.x,sh.z,
+                cfg.areaR,ghostHash,256);
+              var areaHits=[];
+              for(var ai=0;ai<areaCands.length;ai++){
+                var ag=areaCands[ai];
+                if(hasLOS(sh.x,sh.z,ag.x,ag.z))
+                  areaHits.push(ag);
+              }
+              areaHits.sort(function(a,b){
+                if(a===pg)return -1;
+                if(b===pg)return 1;
+                return dist2d(sh.x,sh.z,a.x,a.z)-
+                  dist2d(sh.x,sh.z,b.x,b.z);});
+              areaHits=areaHits.slice(0,cfg.areaCount);
+              spawnShikiFx("ring",{x:sh.x,z:sh.z,dur:0.5,
+                radius:cfg.areaR,opacity:0.75,
+                color:0xff7a3c});
+              spawnShikiFx("crack",{x:sh.x,z:sh.z,dur:1.1,
+                radius:cfg.areaR*0.72,opacity:0.4,
+                color:0x1c1210,spin:sh.id*1.7});
+              spawnHitBurst(sh.x,0.4,sh.z,14);
+              if(dPlayer<16)
+                game.shock=Math.max(game.shock||0,
+                  dPlayer<8?0.32:0.16);
+              for(var ahi=0;ahi<areaHits.length;ahi++){
+                queueShikiDamage(areaHits[ahi],
+                  baseAtk*cfg.dmgMul*
+                  (ahi===0?1:cfg.areaMul),sh);
+                spawnHitBurst(areaHits[ahi].x,1.1,
+                  areaHits[ahi].z,8);
+              }
+            }else if(sh.form==="snake"){
+              queueShikiDamage(pg,baseAtk*cfg.dmgMul,sh);
+              pg._shikiSlowUntil=time+cfg.slowTime;
+              pg._shikiSlowMul=pg.isBoss?
+                cfg.bossSlowMul:cfg.slowMul;
+              spawnShikiFx("beam",{x1:sh.x,y1:1.15,z1:sh.z,
+                x2:pg.x,y2:1.0,z2:pg.z,dur:0.34,
+                radius:0.2,opacity:0.8,color:0x51d88a});
+              spawnShikiFx("bind",{x:pg.x,z:pg.z,
+                target:pg,dur:0.85,radius:1,opacity:0.9,
+                color:0x51d88a,spin:sh.id});
+              spawnHitBurst(pg.x,1.1,pg.z,9);
+            }else if(sh.form==="tiger"){
+              var bfx=Math.sin(pg.ry||0),bfz=Math.cos(pg.ry||0);
+              var bdx=sh.x-pg.x,bdz=sh.z-pg.z;
+              var bd2=Math.sqrt(bdx*bdx+bdz*bdz)||1;
+              var back=(bdx*bfx+bdz*bfz)/bd2<-0.35;
+              queueShikiDamage(pg,baseAtk*cfg.dmgMul*
+                (back?cfg.backMul:1),sh);
+              for(var cli=-1;cli<=1;cli++)
+                spawnShikiFx("claw",{
+                  x:pg.x+bfz*cli*0.34,y1:1.25,
+                  z:pg.z-bfx*cli*0.34,dur:0.34,
+                  opacity:0.95,color:0xffc9a0,
+                  spin:Math.atan2(bdx,bdz)});
+              spawnHitBurst(pg.x,1.25,pg.z,11);
             }else{
-              if(!playSfx("monster",vol,pan,1.25))
-                playSfx("breath",vol,pan,0.9);
-              playSfx("hit",vol*0.7,pan,0.75,null,0.02);
+              queueShikiDamage(pg,baseAtk*cfg.dmgMul,sh);
+              spawnHitBurst(pg.x,1.3,pg.z,12);
             }
           }
-          /* strikes on one ghost in one frame land as
-             one summed blow: ten thousand jaws are one
-             damage call, one knockback, one gauge,
-             not ten thousand of each */
-          var sq=_shikiStrikeQueue.get(pg);
-          if(!sq){sq={g:pg,dmg:0,x:sh.x,z:sh.z};
-            _shikiStrikeQueue.set(pg,sq);}
-          sq.dmg+=Math.max(1,Math.round(shikiAtk()));
         }
       }
     }
@@ -9961,13 +10639,15 @@ function updateShikigami(dt){
        reared up inside the body, the crow hovers, and
        the quadrupeds leap into the bite */
     var baseY=0,lunge=shikiLunge(sh);
+    sh._fxY=sh.form==="dragon"?2.45:
+      sh.form==="crow"?2.0:1.1;
     var fx2=Math.sin(sh.faceYaw),fz2=Math.cos(sh.faceYaw);
     if(sh.form==="dragon"){
-      baseY=1.65+Math.sin(time*2.2+idx*1.7)*0.16;
+      baseY=2.1+Math.sin(time*2.2+idx*1.7)*0.16;
     }else if(sh.form==="snake"){
       baseY=0.42+Math.sin(time*2.6+idx*1.7)*0.05;
     }else if(sh.form==="crow"){
-      baseY=1.18+Math.sin(time*3.1+idx*1.7)*0.13;
+      baseY=1.9+Math.sin(time*3.1+idx*1.7)*0.13;
       if(sh.atkT>0){
         var pc=shikiAtkPhase(sh);
         if(pc>0.36&&pc<0.75)
