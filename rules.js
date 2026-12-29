@@ -229,21 +229,27 @@ const HuntRules=(()=>{
      atk:Math.max(1,Math.round(profile.atk*mul))};
  }
  // XP is species weight times enemy level squared over
- // four. The square is not decoration: the level-up cost
+ // eight. The square is not decoration: the level-up cost
  // grows roughly with the square of the level (digit
  // segments), so XP proportional to enemy level alone
  // falls further behind every stage and the player can
- // never catch the doubling enemy level. With the square,
- // killing about thirty enemies and the boss per stage
- // keeps the player level next to the enemy level all the
- // way (stage 3: enemy Lv4, player about Lv7 after; stage
- // 10: enemy Lv512, player about Lv536 after). The same
- // formula serves the arena at its displayed level, so
- // there is no separate arena XP base. Boss weight is 50.
+ // never catch the doubling enemy level. The divisor is
+ // the growth coefficient: it was four, which let a full
+ // clear end each stage well above the enemy level and
+ // let a shikigami army farming far stronger enemies
+ // jump levels at once. At eight, a normal-density full
+ // clear of the story ends stage 10 at about Lv522
+ // against enemy Lv512, and arena full clears end rank 5
+ // at about Lv97 against Lv41 and rank 10 at about
+ // Lv2346 against Lv1668. The coefficient sits on the XP
+ // side, not the cost side, so an existing save keeps
+ // its level and stored XP exactly. The same formula
+ // serves the arena at its displayed level, so there is
+ // no separate arena XP base. Boss weight is 50.
  function yieldXp(n,rank,arena,boss,weight){
    const level=arena?arenaFactor(rank):enemyLevel(n,rank,false);
    const value=boss?50:weight;
-   return Math.max(1,Math.round(value*level*level/4));
+   return Math.max(1,Math.round(value*level*level/8));
  }
  // Technique counts grow on a straight line, +1 per 100
  // levels, capped at 9999 for performance. Hit damage is

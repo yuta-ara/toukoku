@@ -4835,6 +4835,11 @@ const BOONS=[
 ];
 const SUPPLY_STYLE={heal:{glow:0x9fe8b4,ring:0xa8e6bc}};
 for(const b of BOONS)SUPPLY_STYLE[b.key]={glow:b.color,ring:b.color};
+/* Haste never drops: speed is chosen only from the story
+   boss reward. Drops and the arena boss reward draw from
+   the other four, keeping the boon total unchanged
+   (god 50% = 4 x 12.5%, anyone else 1% = 4 x 0.25%). */
+const DROP_BOONS=BOONS.filter(b=>b.key!=='haste');
 function boonTotal(key){
  const count=hunt[key],reduced=key==='armor'||key==='cooldown';
  const value=key==='blood'?count:100*(reduced?1-.97**count:1.03**count-1);
@@ -4912,15 +4917,16 @@ function spawnSupplyDrop(x,z,type){
   challenge.dropsSpawned++;
 }
 function spawnEnemyDrop(x,z,god){
-  /* a god always drops: half heal, half a boon (10% each
-     of the five). Anyone else's drop is 99% heal, 1% boon.
+  /* a god always drops: half heal, half a boon (12.5%
+     each of the four that drop; haste is not among them).
+     Anyone else's drop is 99% heal, 1% boon (0.25% each).
      A boon is taken automatically the moment it drops;
      healing lies on the ground for the hero alone and
      vanishes after 30 seconds. */
   const roll=Math.random(),heal=god?0.5:0.99;
   if(roll<heal){spawnSupplyDrop(x,z,'heal');return;}
-  const key=BOONS[Math.min(BOONS.length-1,
-    Math.floor((roll-heal)/((1-heal)/BOONS.length)))].key;
+  const key=DROP_BOONS[Math.min(DROP_BOONS.length-1,
+    Math.floor((roll-heal)/((1-heal)/DROP_BOONS.length)))].key;
   takeSupply(key);
   challenge.dropsPicked++;
   sndChime();
@@ -5917,7 +5923,14 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
       sndBell();
       if(g.areaIdx===ARENA_INDEX){
         g.respawnT=ARENA_RETURN_DELAY;
-        hunt.pending.push('training');
+        /* no choice in the arena: one of the four dropping
+           boons (never haste) lands at random on the spot,
+           and a held rank pays nothing, so farming a fixed
+           rank cannot stack boons. The wave returns three
+           seconds after the kill. */
+        if(!challenge.rankHold)
+          takeSupply(DROP_BOONS[Math.floor(
+            Math.random()*DROP_BOONS.length)].key);
       }else{
         g.respawnT=1e9;g.bossAwaitCycle=true;
         bossesDown[hunt.chapter]=true;hunt.pending.push(hunt.chapter);
@@ -21400,11 +21413,10 @@ function notifyHunt(text,duration=2){
 function offerBlessing(){
  if(!hunt.pending.length||game.mode!=='playing')return;
  pauseGame();$('pauseScreen').classList.remove('on');
- const training=hunt.pending[0]==='training';
  const box=$('blessing');box.hidden=false;
  box.querySelector('h2').textContent='加護を一つ選べ';
- box.querySelector('footer').textContent=(training?'選択から3秒後に主と倒れた敵が復活':'選択後に体力全快')+'　／　累積値は拾った加護を含む選択前の効果';
- $('districtWin').textContent=training?'修羅界　／　主を撃破':routeName()+'　制圧';
+ box.querySelector('footer').textContent='選択後に体力全快　／　累積値は取得済み加護を含む選択前の効果';
+ $('districtWin').textContent=routeName()+'　制圧';
  $('boons').innerHTML=BOONS.map(({key,name,mark,stat,desc})=>
    '<button data-choice="'+key+'"><span>'+mark+'</span><b>'+name+'</b><small>'+desc+
    '</small><em>取得 '+hunt[key]+' 回</em><strong>'+stat+' '+boonTotal(key)+'</strong></button>').join('');
@@ -21413,11 +21425,6 @@ function offerBlessing(){
    if(!hunt.pending.length||!btn.dataset.choice)return;
    grantBoon(btn.dataset.choice);
    const reward=hunt.pending.shift();
-   if(training){
-     box.hidden=true;
-     resumeGame();
-     return;
-   }
    hunt.chapter=(reward+1)%10;
    if(!hunt.chapter){challenge.bossCycle++;bossesDown={}}
    updateKillTally();
