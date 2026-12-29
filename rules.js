@@ -45,16 +45,31 @@ const HuntRules=(()=>{
   // name, stage, hp, atk, speed, art, skill, pattern, unlock, xp
   // xp is explicit: extrapolating the deviation formula to
   // god stats would give 30-421 (ordinary max is 5.17).
-  ['神使',1,300,180,3.9,'bind','神縛','single',7,8],
-  ['荒神',3,340,200,4.0,'wave','神威','fan',3,10],
-  ['禍津神',6,400,230,4.1,'spikes','禍津','ring',6,13],
-  ['大御神',8,470,260,4.2,'meteor','天罰','row',8,17],
+  ['名もなき神',1,300,180,3.9,'bind','神縛','single',7,8],
+  ['ティタン',3,340,200,4.0,'wave','神威','fan',3,10],
+  ['オリンポスの神々',6,400,230,4.1,'spikes','禍津','ring',6,13],
+  ['創造神',8,470,260,4.2,'meteor','天罰','row',8,17],
   ['始源神',10,550,300,4.3,'meteor','原初の光','giant',10,22]
  ];
  for(const [name,stage,hp,atk,speed,art,skill,pattern,unlock,xp] of godRows)
    enemies.push({id:enemies.length,family:'god',name,stage,
      hp:Math.round(hp*GOD_SCALE/2.5),atk:Math.round(atk*GOD_SCALE/2.5),
      speed,art,skill,pattern,unlock,arenaOnly:true,givenXp:xp});
+ // Species rank 1-5 within each family: the order species
+ // appear in the table above (god rows likewise). The loop
+ // (周回) decides which rank appears: loop1 rank1, loop2
+ // rank2, ... loop5 and beyond rank5, in story and arena
+ // alike. Family is random; rank is not.
+ {
+   const seen={};
+   for(const e of enemies)e.rank=(seen[e.family]=(seen[e.family]||0)+1);
+ }
+ function cycleRank(cycle){return Math.min(5,Math.max(1,Math.floor(cycle)||1))}
+ function profileForFamily(family,cycle){
+   const rank=cycleRank(cycle);
+   return enemies.find(e=>e.family===family&&e.rank===rank)
+     ||enemies.find(e=>e.family===family);
+ }
  // Fixed population, not just the monsters currently unlocked or alive.
  // Gods are excluded from the population statistics so the
  // original thirty keep their exact deviation/xp values; a
@@ -168,43 +183,52 @@ const HuntRules=(()=>{
  function reward(n){
    return n<10?wages[n]:Math.round(3100*scale(n,1.99))
  }
- // Training uses one visible enemy level. Only the training rank scales its stats and XP.
- // Count decades before the bonus so crossing a boundary cannot feed back on itself.
- const arenaFactors=Array.from({length:arenaMax+1},(_,rank)=>{
-   const base=2**rank,decades=Math.floor(Math.log10(12*base))-1;
-   return base*(1+decades*.25);
- });
- function arenaFactor(rank=0){return arenaFactors[Math.min(arenaMax,Math.max(0,Math.floor(rank)))]}
- function trainingProfile(index,rank=0){
-   // Only the top two stage bands for the rank: as the arena
-   // rank rises, low species drop out instead of diluting the
-   // pool. rank0: stage1, rank1: stage1-2, rank5: stage5-6,
-   // rank9 and beyond: stage9-10. Gods follow the same rule.
-   const top=Math.min(10,1+Math.max(0,rank||0));
-   const pool=enemies.filter(e=>e.stage<=top&&e.stage>=top-1);
-   // Random draw from the band, not a fixed rotation: the top
-   // band appears twice as often as the band below it, and gods
-   // at half weight so a god is an event, not the wallpaper.
-   // Rank itself is unbounded; from rank9 the band stays at
-   // stage9-10 and only the level keeps rising.
-   let total=0;
-   const weights=pool.map(e=>{
-     const w=(e.stage===top?2:1)*(e.arenaOnly?.5:1);
-     total+=w;return w;
-   });
-   let roll=Math.random()*total;
-   for(let i=0;i<pool.length;i++){roll-=weights[i];if(roll<0)return pool[i]}
-   return pool[pool.length-1];
+ // Training uses one visible enemy level. Only the training
+ // rank scales its stats and XP: enemy level is 2^rank with a
+ // digit coefficient on top (rank0=1, rank3=8, rank4=20,
+ // rank10=1792, rank100 is about 8.5x 2^100). Enemy strength
+ // is that level times the species base values, gods
+ // included. Capped at 1e308 so very high ranks stay finite
+ // instead of Infinity.
+ function arenaFactor(rank=0){
+   const r=Math.max(0,Math.floor(rank||0));
+   const base=2**r,decades=Math.floor(Math.log10(12*base))-1;
+   return Math.min(1e308,base*(1+decades*.25));
  }
- function arenaLevel(_stage,rank){return 12*arenaFactor(rank)}
+ function trainingProfile(index,cycle=1){
+   // Arena species rank follows the story loop (周回), not
+   // the arena rank: loop1 rank1 species only, loop2 rank2,
+   // ... loop5 and beyond rank5 only. Which family appears
+   // is a random draw. Gods appear only after clearing loop1:
+   // loop1 draws from the six ghost families, loop2 and
+   // beyond from all seven families at equal odds (1/7 god).
+   // Arena rank still scales enemy level via arenaFactor.
+   const rank=cycleRank(cycle);
+   const pool=enemies.filter(e=>e.rank===rank&&
+     (cycle>=2||!e.arenaOnly));
+   return pool[Math.floor(Math.random()*pool.length)];
+ }
+ // Arena enemy level starts at 1 whenever you enter and
+ // grows with each arena rank via arenaFactor above.
+ function arenaLevel(_stage,rank){return arenaFactor(rank)}
  function enemyLevel(n,rank,arena){
    if(arena)return arenaLevel(n,rank);
-   if(n<10)return n?Math.ceil(target(n)*.74):1;
-   if(n%10===0)return enemyLevel(n-1,0,false)*10;
-   return Math.round(481*scale(n,1.99))
+   // One formula for the whole story: enemy level doubles
+   // every stage, and a new loop starts at ten times the
+   // previous finale. n is zero-based across loops, so
+   //   level = 2^(stage-1) x 5120^(loop-1)
+   // (loop1: 1,2,4,...,512; loop2: 5120,...,2621440).
+   // Capped at 1e308 so unbounded loops stay finite numbers
+   // instead of Infinity (fmtNum would show infinity, but
+   // HP/XP arithmetic must not turn into NaN).
+   const stage=n%10,loop=Math.floor(n/10);
+   return Math.min(1e308,2**stage*5120**loop);
  }
+ // XP is enemy level x species weight (boss 50), everywhere.
+ // The arena enemy level already carries arenaFactor, so no
+ // extra arena multiplier is applied here.
  function yieldXp(n,rank,arena,boss,weight){
-   return Math.max(1,Math.round(enemyLevel(n,0,arena)*(boss?50:weight)))*(arena?arenaFactor(rank):1)
+   return Math.max(1,Math.round(enemyLevel(n,rank,arena)*(boss?50:weight)))
  }
  function curve(area,rank,cycle,chapter=area){
    const stats=baseCurve(area,rank,cycle,chapter);
@@ -215,8 +239,13 @@ const HuntRules=(()=>{
    const n=(cycle-1)*10+chapter;
    const power=L=>L; // enemy HP is coefficient x enemy level
    if(area===6){
+    // Arena stats are proportional to the displayed enemy
+    // level: mul is arenaLevel itself, and the rank0 (Lv1)
+    // coefficients match story stage1 (hp38 / atk11 before
+    // species multipliers). Boss base equals the normal
+    // base; curve() applies the boss x10 on top.
     const base=1,mul=arenaFactor(rank);
-    return {base,target:Math.ceil(base*1.15),mul,hp:mul*Math.round(27*power(base)),bossHp:mul*Math.round(108*power(base)),atk:mul*Math.max(9,Math.round(8*base)),bossAtk:mul*Math.round(13*base)}
+    return {base,target:Math.ceil(base*1.15),mul,hp:mul*38,bossHp:mul*38,atk:mul*11,bossAtk:mul*11}
    }
    const goal=target(n);
    if(n>=10){
@@ -277,6 +306,6 @@ const HuntRules=(()=>{
    const close=e=>(e.x-player.x)**2+(e.z-player.z)**2<=100;
    return close(g)&&!ghosts.some(e=>e!==g&&!e.dead&&close(e));
  }
- return {duel,arenaMax,awardXp,xpCost,trainingProfile,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,resolve,road,pressure,enemyLevel,yieldXp,target,bossFactor,predict,reward,curve,levelAt,damage,GOD_SCALE}
+ return {duel,arenaMax,awardXp,xpCost,trainingProfile,cycleRank,profileForFamily,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,resolve,road,pressure,enemyLevel,yieldXp,target,bossFactor,predict,reward,curve,levelAt,damage,GOD_SCALE}
 })();
 if(typeof module!=='undefined')module.exports=HuntRules;

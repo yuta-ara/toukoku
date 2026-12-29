@@ -450,8 +450,8 @@ function renderScene(){
   camera.layers.set(0);camera.layers.enable(1);
 }
 // Keep the same framebuffer. Reduce secondary animation and distant geometry first.
-var QUALITY={high:{pixelCap:2,pixelBudget:4200000,shadow:1024,shadowEvery:4,shadowSpan:32,lamps:3,aniso:8,particles:.7,fog:1,precip:280,cullPad:5,detail:7,lod:32,lodDist:68,ghostStep:1,grain:false,viewFar:1,hudHz:10,renderEvery:.17}};
-var profiles=[0,1,2,3].map(k=>({...QUALITY.high,detail:7-k,lod:32-5*k,lodDist:68-5*k,shadowEvery:4+3*k,ghostStep:1+k,particles:.7-.14*k,precip:280-58*k,fog:k>=2?.5:1,renderEvery:.17+.04*k}));
+var QUALITY={high:{pixelCap:2,pixelBudget:4200000,shadow:1024,shadowEvery:4,shadowSpan:32,lamps:3,aniso:8,particles:.7,fog:1,precip:280,cullPad:5,detail:7,lod:24,lodDist:54,ghostStep:1,grain:false,viewFar:1,hudHz:10,renderEvery:.17}};
+var profiles=[0,1,2,3].map(k=>({...QUALITY.high,detail:7-k,lod:24-4*k,lodDist:54-4*k,shadowEvery:4+3*k,ghostStep:1+k,particles:.7-.14*k,precip:280-58*k,fog:k>=2?.5:1,renderEvery:.17+.04*k}));
 function qualityProfile(){
   return profiles[softwareGL?3:(typeof perfStats!=='undefined'&&perfStats.autoStage)||0]
 }
@@ -1961,11 +1961,12 @@ var CHALLENGE_KINDS={
     stagger:0.22,catchR:1.65,stepPitch:0.68,stepVol:1.35,stepRate:1.3,
     dress:[0.28,0.34,0.3],hair:[0.22,0.28,0.24],skin:[0.96,1.0,0.96],
     accent:0xaeb8bf,dressVal:0.42,rim:0xaec8b4,strong:true},
-  /* god: arena only. Taller than still, upright and still,
-     white-gold dress, a halo ring over the head and two
-     slab wings behind the shoulders; read at a glance as
-     not-a-ghost. Base stats come from the profile rows. */
-  god:{id:"god",name:"神使",mark:"✦",hpMul:7.5,atkMul:15,xpBase:20,knock:2,
+  /* god: arena only. Boss-sized (per-rank height set in
+     applyKindToGhost), upright and still, white-gold
+     dress, a halo ring over the head and two slab wings
+     behind the shoulders; read at a glance as not-a-ghost.
+     Base stats come from the profile rows. */
+  god:{id:"god",name:"名もなき神",mark:"✦",hpMul:7.5,atkMul:15,xpBase:20,knock:2,
     speed:1.22,wanderSpeed:1.0,chaseSpeed:3.9,sight:30,
     scaleX:0.85,scaleY:1.9,arm:0.8,armLen:1.35,head:0.9,lean:-0.04,
     neck:0.5,reach:0.3,shoulderW:1.15,dressW:0.9,
@@ -2318,18 +2319,114 @@ function healDropChance(g){
      challenge.life/challenge.lifeMax<0.35)c+=0.10;
   return Math.min(0.85,c);
 }
+
+/* ---- species visuals: all 35 species, one row each ----
+   accent colour, ornament pieces (shared kit), and small
+   hair/dress tint multipliers over the family base. Size,
+   hitbox, stats and skills are untouched: this is purely
+   how each species reads at a glance. */
+var SPECIES_VIS={
+  /* normal: white mourning line, deepening to the torii */
+  "白装束":{accent:0xf6f8fa,orn:[]},
+  "縫い女":{accent:0xb02030,orn:["kitBeads","kitVeil"],
+    hair:[0.8,0.55,0.55]},
+  "釘打ち":{accent:0x8a929c,orn:["kitBackSpikes"],
+    hair:[0.7,0.7,0.8]},
+  "喪主":{accent:0x14161c,orn:["kitVeil","kitBeads"],
+    dress:[0.55,0.55,0.6]},
+  "鳥居守":{accent:0xd8381e,orn:["kitBanner","kitBeads"]},
+  /* swift: ember child to the burning wheel */
+  "焚児":{accent:0xff8a2a,orn:[]},
+  "這い影":{accent:0x2a2e3a,orn:["kitTail"],
+    hair:[0.5,0.5,0.7]},
+  "針鼠":{accent:0xc8ccd4,orn:["kitBackSpikes"],
+    hair:[1.1,1.05,0.9]},
+  "糸引き":{accent:0xe8e2d2,orn:["kitBeads","kitOrb"]},
+  "火車":{accent:0xff5a14,orn:["kitHorns","kitTail"],
+    hair:[1.6,0.7,0.25]},
+  /* brute: merged uncles to the head-hunter */
+  "混漢":{accent:0xc9a877,orn:[]},
+  "骨砕き":{accent:0xe2dcc8,orn:["kitHorns"],
+    hair:[0.9,0.85,0.75]},
+  "墓掘り":{accent:0x5a4a34,orn:["kitBanner"],
+    dress:[0.8,0.72,0.6]},
+  "背負い鬼":{accent:0x7a1e14,orn:["kitExtraArms"],
+    hair:[0.7,0.4,0.35]},
+  "首狩り":{accent:0x9aa2ac,orn:["kitChains","kitBeads"]},
+  /* tough: flesh wall to the furnace heart */
+  "肉壁":{accent:0xaeb8bf,orn:[]},
+  "錆鎧":{accent:0xa85a28,orn:["kitChains"],
+    dress:[1.1,0.75,0.55]},
+  "骨塔":{accent:0xe6e0cc,orn:["kitCrown","kitBackSpikes"]},
+  "石棺":{accent:0x6a7076,orn:["kitVeil"],
+    dress:[0.75,0.78,0.82]},
+  "炉心":{accent:0xff7a1e,orn:["kitOrb","kitChains"],
+    hair:[0.6,0.45,0.4]},
+  /* screamer: insect to the hanging flower */
+  "忌蟲":{accent:0x57130d,orn:[]},
+  "呼子":{accent:0xd8c8a8,orn:["kitWreath"]},
+  "産声":{accent:0xe8d8dc,orn:["kitVeil"],
+    hair:[0.85,0.7,0.72]},
+  "空洞":{accent:0x0c0e16,orn:["kitOrb"],
+    dress:[0.5,0.5,0.65]},
+  "絞首花":{accent:0xc23a5a,orn:["kitWreath","kitTail"],
+    hair:[0.8,0.45,0.55]},
+  /* still: statue bride line to the eclipse */
+  "嫻死":{accent:0x10131f,orn:[]},
+  "逆さ姫":{accent:0xd8b8c8,orn:["kitCrown"],
+    hair:[0.7,0.6,0.8]},
+  "花嫁":{accent:0xf2ece2,orn:["kitVeil","kitWreath"]},
+  "星喰い":{accent:0x8ab8ff,orn:["kitOrb","kitBeads"],
+    hair:[0.5,0.65,1.1]},
+  "日蝕":{accent:0xffb81e,orn:["kitCrown","kitOrb"],
+    hair:[0.35,0.3,0.3],dress:[0.45,0.42,0.5]},
+  /* god: rank grade (halo/wings/dress) plus one emblem */
+  "名もなき神":{orn:[]},
+  "ティタン":{orn:[]},
+  "オリンポスの神々":{orn:[]},
+  "創造神":{orn:[]},
+  "始源神":{orn:[]}
+};
 function applyKindToGhost(g,kindId,keepTier){
   var k=CHALLENGE_KINDS[kindId]||CHALLENGE_KINDS.normal;
   if(!k.bossKind){
-    const profile=g.profile?.family===kindId?g.profile:HuntRules.enemies.find(e=>e.family===kindId);
+    const profile=g.profile?.family===kindId&&g.profile.rank===HuntRules.cycleRank(challenge.bossCycle)?g.profile:HuntRules.profileForFamily(kindId,challenge.bossCycle);
     g.profile=profile;
     const form=HuntRules.enemies.filter(e=>e.family===kindId).indexOf(profile);
     const extras=[{}, {sash:true}, {armor:true}, {pauldron:true}, {hump:true,sash:true}][form];
+    const vis=SPECIES_VIS[profile.name]||{};
     k={...k,name:profile.name,hpMul:profile.hp/40,atkMul:profile.atk/12,
       chaseSpeed:profile.speed,xpBase:profile.xp,form,kit:{...k.kit,...extras},
       headX:(k.headX||k.head)*[1,1.22,.79,1.14,.93][form],
       headY:(k.headY||k.head)*[1,.82,1.4,1.1,1.23][form],
-      scaleX:k.scaleX*[1,.87,1.12,1.19,.94][form],scaleY:k.scaleY*[1,1.14,.92,1.04,1.17][form]};
+      scaleX:k.scaleX*[1,.87,1.12,1.19,.94][form],scaleY:k.scaleY*[1,1.14,.92,1.04,1.17][form],
+      ornaments:vis.orn||[]};
+    if(vis.accent!=null&&kindId!=="god")k.accent=vis.accent;
+    if(vis.hair)k.hair=k.hair.map(function(v,i){return v*vis.hair[i];});
+    if(vis.dress)k.dress=k.dress.map(function(v,i){return v*vis.dress[i];});
+    /* god bodies are all one size, boss-sized: height 3.3x
+       an ordinary ghost, width in proportion, whatever the
+       rank -- a body that big must also be hit like one
+       (g.hitR below). Rank reads in the visual grade only:
+       dress and accent climb from dull grey-gold to white-
+       gold, the halo and wings grow in applyKindShape.
+       Overridden per ghost here, not in the kind row, so a
+       god boss keeps its old giant-derived size. Stats,
+       range and speed are untouched. */
+    if(kindId==="god"){
+      k.scaleY=3.3;k.scaleX=3.3*0.45;k.godForm=form;
+      k.dress=[[1.1,1.05,0.9],[1.5,1.35,0.95],[1.9,1.7,1.2],
+        [2.3,2.05,1.5],[2.8,2.5,1.9]][form];
+      k.accent=[0x9a8a5a,0xc9a44a,0xffd76a,0xffe9a8,
+        0xfff6d8][form];
+      k.rim=k.accent;
+      k.dressVal=[0.9,1.1,1.35,1.6,1.9][form];
+      /* faceless golden humanoid: the plainest silhouette
+         (like 白装束) rendered in glowing gold, no face,
+         no hair colour of its own */
+      k.skin=[2.4,2.0,1.2];k.hair=[2.2,1.85,1.0];
+      k.ornaments=[];
+    }
   }
   g.kind=k.id;g.kindDef=k;
   g.isBoss=!!k.bossKind;
@@ -2342,7 +2439,8 @@ function applyKindToGhost(g,kindId,keepTier){
     var ai2=(g.areaIdx==null||g.areaIdx<0)?
       (challenge.areaIndex||0):g.areaIdx;
     g.bossKindId=ai2===ARENA_INDEX?
-      AREA_KIND[(challenge.arenaRank||0)%AREA_KIND.length]:
+      AREA_KIND[(challenge.arenaRank||0)%
+        (challenge.bossCycle>=2?AREA_KIND.length:6)]:
       (extraRoad()?.kind||AREA_KIND[clamp(ai2,0,5)]);
     var main=CHALLENGE_KINDS[g.bossKindId];
     var merged={};
@@ -2391,9 +2489,14 @@ function applyKindToGhost(g,kindId,keepTier){
   g.flameChargeMax=0.92;g.enraged=false;g.stealthUntil=0;
   var v=(g.sizeVar||1);
   /* every return she is visibly larger: +9% a rank, capped,
-     so an 8x ghost is about a quarter again her old size */
-  if(!k.bossKind)
+     so an 8x ghost is about a quarter again her old size.
+     Gods are exempt: one fixed boss size at every rank. */
+  if(!k.bossKind&&kindId!=="god")
     v*=1+Math.min(0.45,Math.max(0,g.respawnCount||0)*0.09);
+  if(kindId==="god")v=1;
+  /* hit radius matches the body on screen: boss and god
+     bodies take hits across their full width */
+  g.hitR=(k.bossKind||kindId==="god")?3.0:1.05;
   if(k.bossKind){
     var mainK=CHALLENGE_KINDS[g.bossKindId||"normal"];
     var giant=clamp(3.3/(mainK.scaleY||1),2.1,4.4);
@@ -2747,7 +2850,8 @@ function applyKindTint(mats,kind,rank,areaIdx){
         e.mat.emissive.setHex(
           kind.accent!=null?kind.accent:0xffffff);
         e.mat.emissiveIntensity=kind.bossKind?0.8:
-          0.24+Math.min(0.4,rank*0.11);
+          0.24+Math.min(0.4,rank*0.11)+
+          (kind.id==="god"?(kind.godForm||0)*0.22:0);
       }
       return;}
     var f=kind[e.role]||[1,1,1];
@@ -2819,8 +2923,10 @@ function challengePartsOf(obj){
     kit:{},wormSegs:[],bridgeLegs:[],hairPivots:[]};
   ["kitSpikes","kitCurtain","kitCap","kitArmor","kitHump",
    "kitWorm","kitBridge","kitTwist","kitArch","kitDuo",
-   "kitSash","kitPauldronL","kitPauldronR","kitHalo",
-   "kitWings"].forEach(function(n){
+   "kitSash","kitPauldronL","kitPauldronR","kitHalo","kitHalo2",
+   "kitWings","kitHorns","kitCrown","kitVeil","kitBeads",
+   "kitBackSpikes","kitTail","kitWreath","kitChains","kitOrb",
+   "kitBanner","kitExtraArms"].forEach(function(n){
     parts.kit[n]=obj.getObjectByName(n);});
   obj.traverse(function(o){
     if(o.userData&&o.userData.wormSeg!=null)
@@ -2997,6 +3103,10 @@ function buildKindKit(root,head,armL,armR,mats){
   var halo=mesh(G.hug,accent,"kitHalo",head,0,0.62,-0.04);
   halo.scale.set(0.55,0.55,0.55);halo.rotation.x=Math.PI/2.25;
   kit.kitHalo=halo;
+  /* second, wider halo ring: high-rank gods only */
+  var halo2=mesh(G.hug2,accent,"kitHalo2",head,0,0.86,-0.04);
+  halo2.scale.set(0.8,0.8,0.8);halo2.rotation.x=Math.PI/2.1;
+  kit.kitHalo2=halo2;
   var wings=group("kitWings",root);kit.kitWings=wings;
   [-1,1].forEach(function(side){
     var wing=mesh(G.slab,accent,"",wings,side*0.62,2.05,-0.34);
@@ -3007,6 +3117,84 @@ function buildKindKit(root,head,armL,armR,mats){
     wing2.scale.set(1.15,1.0,0.5);
     wing2.rotation.z=side*1.05;wing2.rotation.y=-side*0.3;
     wing2.visible=true;});
+
+  /* species ornaments: one shared set of silhouette pieces,
+     shown per species (SPECIES_VIS) so all 35 species read
+     differently without new geometry per species. All in
+     the accent material, so the species colour carries. */
+  var horns=group("kitHorns",head);kit.kitHorns=horns;
+  [-1,1].forEach(function(side){
+    var horn=mesh(G.spike,accent,"",horns,side*0.2,0.42,-0.04);
+    horn.rotation.z=-side*0.55;horn.rotation.x=-0.18;
+    horn.scale.set(1.15,1.5,1.15);horn.visible=true;});
+  var crown=group("kitCrown",head);kit.kitCrown=crown;
+  var crownRing=mesh(G.hug,accent,"",crown,0,0.44,-0.02);
+  crownRing.scale.set(0.34,0.34,0.34);
+  crownRing.rotation.x=Math.PI/2;crownRing.visible=true;
+  for(var ci3=0;ci3<7;ci3++){
+    var ca=ci3/7*Math.PI*2;
+    var csp=mesh(G.spike,accent,"",crown,
+      Math.cos(ca)*0.24,0.56,Math.sin(ca)*0.24-0.02);
+    csp.scale.set(0.55,0.62,0.55);csp.visible=true;}
+  var veil=mesh(G.curtain,accent,"kitVeil",head,0,-0.72,-0.16);
+  veil.scale.set(1.5,1.25,1.05);veil.rotation.x=0.22;
+  kit.kitVeil=veil;
+  var beads=group("kitBeads",root);kit.kitBeads=beads;
+  var beadRing=mesh(G.hug,accent,"",beads,0,1.86,0.02);
+  beadRing.scale.set(0.42,0.42,0.55);
+  beadRing.rotation.x=Math.PI/2-0.35;beadRing.visible=true;
+  for(var bi=0;bi<9;bi++){
+    var ba=(bi/8-0.5)*1.9;
+    var bead=mesh(G.headBall,accent,"",beads,
+      Math.sin(ba)*0.3,1.72-Math.cos(ba)*0.16,0.3);
+    bead.scale.set(0.22,0.22,0.22);bead.visible=true;}
+  var backSpikes=group("kitBackSpikes",root);
+  kit.kitBackSpikes=backSpikes;
+  for(var si2=0;si2<5;si2++){
+    var bsp=mesh(G.spike,accent,"",backSpikes,
+      (si2%2?0.16:-0.16)*(si2>0?1:0),2.0-si2*0.34,-0.42);
+    bsp.rotation.x=-0.85;bsp.scale.set(1.1,1.25-si2*0.12,1.1);
+    bsp.visible=true;}
+  var tail=group("kitTail",root);kit.kitTail=tail;
+  for(var ti=0;ti<5;ti++){
+    var tseg=mesh(G.seg,accent,"",tail,
+      Math.sin(ti*0.9)*0.14,0.42-ti*0.05,-0.55-ti*0.42);
+    var ts=0.62-ti*0.09;
+    tseg.scale.set(ts,ts*0.8,ts*1.25);tseg.visible=true;}
+  var wreath=group("kitWreath",head);kit.kitWreath=wreath;
+  var wreathRing=mesh(G.hug,accent,"",wreath,0,0.4,0.02);
+  wreathRing.scale.set(0.38,0.38,0.38);
+  wreathRing.rotation.x=Math.PI/2.3;wreathRing.rotation.z=0.24;
+  wreathRing.visible=true;
+  for(var wi2=0;wi2<8;wi2++){
+    var wa=wi2/8*Math.PI*2;
+    var bloom=mesh(G.headBall,accent,"",wreath,
+      Math.cos(wa)*0.27,0.42+Math.sin(wa)*0.05,
+      Math.sin(wa)*0.27+0.02);
+    bloom.scale.set(0.3,0.24,0.3);bloom.visible=true;}
+  var chains=group("kitChains",root);kit.kitChains=chains;
+  [1.62,1.3,0.98].forEach(function(cy3,ci4){
+    var chain=mesh(G.hug,accent,"",chains,0,cy3,0);
+    chain.scale.set(0.52-ci4*0.05,0.52-ci4*0.05,0.78);
+    chain.rotation.x=Math.PI/2+(ci4-1)*0.13;
+    chain.rotation.z=(ci4-1)*0.2;chain.visible=true;});
+  var orb=mesh(G.headBall,accent,"kitOrb",root,0.72,2.42,0.1);
+  orb.scale.set(0.85,0.85,0.85);kit.kitOrb=orb;
+  var banner=group("kitBanner",root);kit.kitBanner=banner;
+  var pole=mesh(G.limb,accent,"",banner,0,2.2,-0.5);
+  pole.scale.set(1.1,2.6,1.1);pole.visible=true;
+  var cloth=mesh(G.plate,accent,"",banner,0,2.62,-0.52);
+  cloth.scale.set(2.1,1.7,0.5);cloth.rotation.x=0.1;
+  cloth.visible=true;
+  var extraArms=group("kitExtraArms",root);
+  kit.kitExtraArms=extraArms;
+  [-1,1].forEach(function(side){
+    var ea=mesh(G.slab,accent,"",extraArms,side*0.78,1.55,-0.18);
+    ea.scale.set(0.62,1.15,0.62);
+    ea.rotation.z=side*0.5;ea.rotation.x=0.24;ea.visible=true;
+    var eh=mesh(G.headBall,mats.skin,"",extraArms,
+      side*1.12,0.78,-0.02);
+    eh.scale.set(0.55,0.8,0.55);eh.visible=true;});
   return kit;
 }
 /* dress one pooled or main body as a kind: every scale,
@@ -3027,6 +3215,27 @@ function applyKindShape(parts,kd){
   show("kitPauldronR",kit.pauldron);
   show("kitSash",kit.sash);
   show("kitHalo",kit.halo);show("kitWings",kit.wings);
+  var orn=kd.ornaments||[];
+  ["kitHorns","kitCrown","kitVeil","kitBeads","kitBackSpikes",
+   "kitTail","kitWreath","kitChains","kitOrb","kitBanner",
+   "kitExtraArms"].forEach(function(n){
+    show(n,orn.indexOf(n)>=0);});
+  /* god rank grade, same body size: halo grows, a second
+     halo joins from rank 4, wings gain their second pair
+     from rank 3 and spread wider as rank climbs. A god
+     boss (no godForm) wears the top grade. */
+  if(kit.halo){
+    var gf=kd.godForm!=null?kd.godForm:4;
+    var haloO=parts.kit&&parts.kit.kitHalo;
+    if(haloO){var hs=0.38+gf*0.11;haloO.scale.set(hs,hs,hs);}
+    show("kitHalo2",gf>=3);
+    var wingsO=parts.kit&&parts.kit.kitWings;
+    if(wingsO)wingsO.children.forEach(function(w,wi){
+      w.visible=(wi%2===0)||gf>=2;
+      var ws=0.72+gf*0.16;
+      w.scale.set((wi%2?1.15:1.5)*ws,(wi%2?1.0:1.35)*ws,
+        (wi%2?0.5:0.55)*ws);});
+  } else show("kitHalo2",false);
   var sw=kd.shoulderW||1;
   if(parts.armL){
     parts.armL.visible=!kd.noArms;
@@ -3325,7 +3534,7 @@ function assignChallengeRenderInner(){
        arm weight and tint, restored when the challenge ends */
     var mk=kindOf(main);
     ghostGroup.scale.set(main.scaleX,main.scaleY,main.scaleX);
-    var mainKey=mk.id+"+"+powerRank(main)+"+"+
+    var mainKey=mk.id+"+"+mk.name+"+"+powerRank(main)+"+"+
       (main.areaIdx==null?-1:main.areaIdx);
     if(challenge.mainKind!==mainKey){
       challenge.mainKind=mainKey;
@@ -4047,7 +4256,7 @@ async function initChallenge(densityId,opts){
       distNow:dist2d(sp.x,sp.z,player.x,player.z),index:i,
       areaIdx:sp.area!=null?sp.area:-1};
     if(g.areaIdx===ARENA_INDEX&&kinds[i]!=='areaBoss'){
-      g.profile=HuntRules.trainingProfile(g.index,challenge.arenaRank);
+      g.profile=HuntRules.trainingProfile(g.index,challenge.bossCycle);
       applyKindToGhost(g,g.profile.family);
     }else applyKindToGhost(g,kinds[i]);
     if(g.isBoss){g.bossHomeX=g.x;g.bossHomeZ=g.z;
@@ -4543,6 +4752,10 @@ function advanceArenaReturn(dt){
   showBossBanner("乱戦場の主が復活");
 }
 function respawnChallengeGhost(g){
+  /* god-summoned bodies are one cast's horde, not arena
+     population: they stay dead, so summoning cannot
+     permanently grow (or god-ify) the arena roster */
+  if(g.godSummon)return;
   g.respawnT=0;
   var zone=null,zoneD=1e18,fallback=null,fallbackD=-1;
   (W.safeZones||[]).forEach(function(sz){
@@ -4583,6 +4796,7 @@ function respawnChallengeGhost(g){
   g.x=sp.x;g.z=sp.z;g.tx=sp.x;g.tz=sp.z;
   g.lastX=sp.x;g.lastZ=sp.z;g.lastAgo=99;g.clueAgo=99;
   g.awareness=0;g.state="wander";g.dead=false;g.deadT=0;
+  g.lastGodArt=null;
   g.spawnCount=(g.spawnCount||0)+1;
   if(!g.isBoss&&g.areaIdx!==ARENA_INDEX){
     /* legacy ground with no district keeps the old
@@ -4593,7 +4807,7 @@ function respawnChallengeGhost(g){
   /* applyKindToGhost reads spec from area, cycle and
      respawn rank, each exactly once */
   if(g.areaIdx===ARENA_INDEX&&!g.isBoss){
-    g.profile=HuntRules.trainingProfile(g.index,challenge.arenaRank);
+    g.profile=HuntRules.trainingProfile(g.index,challenge.bossCycle);
     g.kind=g.profile.family;
   }
   applyKindToGhost(g,g.isBoss||g.areaIdx===ARENA_INDEX?g.kind:
@@ -5084,7 +5298,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
         for(const bg of challenge.ghosts)if(!bg.isBoss){
           bg.dead=true;bg.respawnT=1e9;hideTelegraph(bg);releaseChallengeRender(bg)
         }
-        toast(hunt.chapter===9?'十面制圧　次周の敵Lvは10倍':'ボス撃破　残り'+(9-hunt.chapter)+'体',1.8);
+        toast(hunt.chapter===9?'十面制圧':'ボス撃破　残り'+(9-hunt.chapter)+'体',1.8);
       }
       assignChallengeRender();drawMinimap();
     }
@@ -5434,6 +5648,7 @@ function updateChallenge(dt){
        move in syrup while the bodies strike on time */
     if((g._shikiClaim||0)>0||g.atkPhase)
       interval=Math.min(interval,4);
+    if(g.obj&&d<60)interval=1;
     if(interval>1&&((frameNo+g.index)%interval)!==0)return;
     var stepDt=dt*interval;
     /* perception: sight (field, range, line) or sound, nothing else */
@@ -5876,11 +6091,21 @@ function updateChallenge(dt){
     if(g.obj&&g.renderKind!=="main"){
       var stagger=g.staggerT>0?clamp(g.staggerT/0.8,0,1):0;
       g.obj.visible=true;
-      g.obj.position.set(g.x,
-        0.05+groundHeightAt(g.x,g.z)+
+      var visK=1-Math.exp(-16*dt);
+      if(Math.abs(g.obj.position.x-g.x)>3||
+         Math.abs(g.obj.position.z-g.z)>3)
+        g.obj.position.set(g.x,g.obj.position.y,g.z);
+      g.obj.position.x+=(g.x-g.obj.position.x)*visK;
+      g.obj.position.z+=(g.z-g.obj.position.z)*visK;
+      g.obj.position.y=0.05+
+        groundHeightAt(g.obj.position.x,g.obj.position.z)+
         Math.sin(g.phase*2)*0.025*(kd.bob||1)-
-        stagger*0.035,g.z);
-      g.obj.rotation.y=g.ry+stagger*Math.sin(game.elapsed*24+g.index)*0.08;
+        stagger*0.035;
+      var yawT=g.ry+stagger*Math.sin(game.elapsed*24+g.index)*0.08;
+      var yawD=yawT-g.obj.rotation.y;
+      while(yawD>Math.PI)yawD-=Math.PI*2;
+      while(yawD<-Math.PI)yawD+=Math.PI*2;
+      g.obj.rotation.y+=yawD*visK;
       var screamPose=g.screamT>0?clamp(g.screamT/0.95,0,1):0;
       var leanT2=(g.state==="chase"?0.19:g.staggerT>0?-0.58:0.07)+
         kd.lean-screamPose*0.34+
@@ -5902,23 +6127,29 @@ function updateChallenge(dt){
         if(g.atkPhase===1)reach=-2.7;
         if(g.atkPhase===2)reach=-1.5;
         var swingAmp=(g.watched?0.03:1)*(kd.swing||1);
+        var armK=1-Math.exp(-11*dt);
         if(g.parts.armL){
-          g.parts.armL.rotation.x=reach+
-            Math.sin(g.phase)*0.36*swingAmp+stagger*1.05;
-          g.parts.armL.rotation.z=-(kd.spreadL!=null?
+          g.parts.armL.rotation.x+=(reach+
+            Math.sin(g.phase)*0.36*swingAmp+stagger*1.05-
+            g.parts.armL.rotation.x)*armK;
+          g.parts.armL.rotation.z+=(-(kd.spreadL!=null?
             kd.spreadL:(kd.armSpread||0.19))+
-            Math.sin(g.phase*0.7)*0.06*swingAmp-stagger*0.18;}
+            Math.sin(g.phase*0.7)*0.06*swingAmp-stagger*0.18-
+            g.parts.armL.rotation.z)*armK;}
         if(g.parts.armR){
-          g.parts.armR.rotation.x=reach*0.82-
-            Math.sin(g.phase)*0.28*swingAmp+stagger*0.8;
-          g.parts.armR.rotation.z=(kd.spreadR!=null?
+          g.parts.armR.rotation.x+=(reach*0.82-
+            Math.sin(g.phase)*0.28*swingAmp+stagger*0.8-
+            g.parts.armR.rotation.x)*armK;
+          g.parts.armR.rotation.z+=((kd.spreadR!=null?
             kd.spreadR:(kd.armSpread||0.19))+0.04+
-            Math.cos(g.phase*0.6)*0.06*swingAmp+stagger*0.14;}
+            Math.cos(g.phase*0.6)*0.06*swingAmp+stagger*0.14-
+            g.parts.armR.rotation.z)*armK;}
         if(g.parts.neck){
-          g.parts.neck.rotation.z=kd.neck+
-            Math.sin(g.phase*0.43)*0.14*swingAmp+stagger*0.22;
-          g.parts.neck.rotation.x=(kd.neckPitch||0)-
-            screamPose*0.62;}
+          g.parts.neck.rotation.z+=(kd.neck+
+            Math.sin(g.phase*0.43)*0.14*swingAmp+stagger*0.22-
+            g.parts.neck.rotation.z)*armK;
+          g.parts.neck.rotation.x+=((kd.neckPitch||0)-
+            screamPose*0.62-g.parts.neck.rotation.x)*armK;}
         if(g.parts.head){
           var cToP=Math.atan2(player.x-g.x,player.z-g.z)-g.ry;
           while(cToP>Math.PI)cToP-=Math.PI*2;
@@ -5933,17 +6164,31 @@ function updateChallenge(dt){
           g.parts.head.rotation.z=-0.13+Math.sin(g.phase*0.31)*0.06-
             stagger*0.18;}
         if(g.parts.hem){
-          g.parts.hem.rotation.x=Math.sin(g.phase-1.2)*0.08+
-            (g.state==="chase"?0.06:0)-stagger*0.1;
-          g.parts.hem.rotation.z=Math.cos(g.phase*0.83)*0.07+
-            stagger*0.12;
+          g.parts.hem.rotation.x+=(Math.sin(g.phase-1.2)*0.08+
+            (g.state==="chase"?0.06:0)-stagger*0.1-
+            g.parts.hem.rotation.x)*armK;
+          g.parts.hem.rotation.z+=(Math.cos(g.phase*0.83)*0.07+
+            stagger*0.12-g.parts.hem.rotation.z)*armK;
           var hflare=(kd.hem||1)*(1+Math.abs(Math.sin(g.phase))*0.05+stagger*0.08);
           g.parts.hem.scale.set(hflare,1,hflare);}
         if(g.parts.hairBack){
-          g.parts.hairBack.rotation.x=Math.sin(g.phase-1.7)*0.07+
-            (g.state==="chase"?0.08:0)-stagger*0.12;
-          g.parts.hairBack.rotation.z=Math.sin(g.phase*0.57)*0.08+
-            stagger*0.14;}
+          g.parts.hairBack.rotation.x+=(Math.sin(g.phase-1.7)*0.07+
+            (g.state==="chase"?0.08:0)-stagger*0.12-
+            g.parts.hairBack.rotation.x)*armK;
+          g.parts.hairBack.rotation.z+=(Math.sin(g.phase*0.57)*0.08+
+            stagger*0.14-g.parts.hairBack.rotation.z)*armK;}
+        if(g.parts.kit){
+          var orbO=g.parts.kit.kitOrb;
+          if(orbO&&orbO.visible)
+            orbO.position.y=2.42+
+              Math.sin(game.elapsed*2.1+g.index*1.7)*0.09;
+          var tailO=g.parts.kit.kitTail;
+          if(tailO&&tailO.visible)
+            tailO.rotation.y=Math.sin(g.phase*1.3)*0.22;
+          var bannerO=g.parts.kit.kitBanner;
+          if(bannerO&&bannerO.visible)
+            bannerO.rotation.y=Math.sin(g.phase*0.9)*0.1;
+        }
         if(kd.wriggle&&g.parts.wormSegs)
           g.parts.wormSegs.forEach(function(seg,si){
             if(!seg||!seg.userData.baseScale)return;
@@ -5957,8 +6202,66 @@ function updateChallenge(dt){
           g.parts.bridgeLegs.forEach(function(leg,li){
             if(leg)leg.rotation.x=
               Math.sin(g.phase*1.6+(li?Math.PI:0))*0.24;});
+        /* grotesque motion, per family: the interpolation
+           stays smooth, the wrongness is in the motion
+           itself -- snaps, asymmetry, breathing, scuttle */
+        var gt=game.elapsed+g.index*2.39;
+        if(kd.id==="still"){
+          /* head snaps between two tilts, body glides */
+          if(g.parts.neck)g.parts.neck.rotation.z+=
+            Math.tanh(7*Math.sin(gt*0.9))*0.34*(g.watched?0.15:1);
+          if(g.parts.head)g.parts.head.rotation.z+=
+            Math.tanh(7*Math.sin(gt*0.9+0.4))*0.22;
+        }else if(kd.id==="normal"){
+          /* uneven shoulders pumping out of phase */
+          if(g.parts.armL)g.parts.armL.rotation.x+=
+            Math.sin(gt*2.2)*0.09;
+          if(g.parts.armR)g.parts.armR.rotation.x+=
+            Math.sin(gt*2.2+2.6)*0.13;
+          if(g.parts.neck)g.parts.neck.rotation.x+=
+            Math.max(0,Math.sin(gt*1.1))*0.12;
+        }else if(kd.id==="swift"){
+          /* scuttle: fast small roll and head bobbing */
+          g.obj.rotation.z+=Math.sin(g.phase*3.4)*0.06;
+          if(g.parts.head)g.parts.head.position.y=
+            0.46+Math.abs(Math.sin(g.phase*3.4))*0.05;
+        }else if(kd.id==="brute"){
+          /* heavy breathing, shoulders rolling like a beast */
+          var br=1+Math.sin(gt*1.6)*0.035;
+          if(g.parts.body)g.parts.body.scale.y=br;
+          if(g.parts.armL)g.parts.armL.rotation.z+=
+            Math.sin(gt*1.6)*0.07;
+          if(g.parts.armR)g.parts.armR.rotation.z-=
+            Math.sin(gt*1.6)*0.07;
+        }else if(kd.id==="tough"){
+          /* slow inhuman breathing, almost no sway */
+          var br2=1+Math.sin(gt*0.8)*0.025;
+          if(g.parts.body)g.parts.body.scale.y=br2;
+          if(g.parts.neck)g.parts.neck.rotation.x+=
+            Math.sin(gt*0.8)*0.05;
+        }else if(kd.id==="screamer"){
+          /* jaw working even when silent */
+          if(g.parts.mouth){
+            var jawP=1+Math.max(0,Math.sin(gt*2.7))*0.35;
+            g.parts.mouth.scale.y*=jawP;}
+          if(g.parts.head)g.parts.head.rotation.z+=
+            Math.sin(gt*3.1)*0.08;
+        }else if(kd.id==="god"){
+          /* serene: slow float, no sway, halo light pulse
+             is in the accent emissive already */
+          g.obj.position.y+=0.06+Math.sin(gt*0.9)*0.05;
+          g.obj.rotation.z*=0.3;
+        }
         if(g.renderKind==="lod"){
-          var farLod=dNow>48;
+          var farLod=dNow>34;
+          if(g.parts.kit)
+            ["kitHorns","kitCrown","kitVeil","kitBeads",
+             "kitBackSpikes","kitTail","kitWreath","kitChains",
+             "kitOrb","kitBanner","kitExtraArms"].forEach(
+              function(n){
+                var o=g.parts.kit[n];
+                if(o)o.visible=dNow<=30&&
+                  (kd.ornaments||[]).indexOf(n)>=0;});
           if(g.parts.mouth)g.parts.mouth.visible=!farLod;
           if(g.parts.hairFrontL)
             g.parts.hairFrontL.visible=!farLod;
@@ -6729,7 +7032,7 @@ function advanceShell(p,dt){
     p.x=x;p.z=z;
     if(p.y<=floor+.1)return true;
     for(const g of challenge.ghosts){
-      if(!g.dead&&(g.x-x)**2+(g.z-z)**2<=(g.isBoss?9:1.1)&&p.y<=groundHeightAt(g.x,g.z)+3.1*(g.scaleY||1))return true;
+      if(!g.dead&&(g.x-x)**2+(g.z-z)**2<=(g.hitR||1.05)**2&&p.y<=groundHeightAt(g.x,g.z)+3.1*(g.scaleY||1))return true;
     }
   }
   return false;
@@ -11246,7 +11549,7 @@ function updateChallengeGear(dt){
       for(var gi=0;gi<nearGhosts.length;gi++){
         var g=nearGhosts[gi];
         if(g.dead)continue;
-        var hitR=g.isBoss?3.0:1.05;
+        var hitR=g.hitR||(g.isBoss?3.0:1.05);
         if(Math.abs(g.x-p.x)>hitR||Math.abs(g.z-p.z)>hitR)
           continue;
         if(dist2d(g.x,g.z,p.x,p.z)>hitR)continue;
@@ -17516,7 +17819,8 @@ function faceAsset(kind,low){
   brute:[.315,.435,.38,.38,.64,.315,.84,.96,.50],
   tough:[.42,.405,.33,.45,.74,.33,.88,.97,.50],
   screamer:[.342,.44,.14,.19,.63,.39,.94,.985,.50],
-  still:[.298,.398,.27,.42,.70,.30,.878,.97,.50]
+  still:[.298,.398,.27,.42,.70,.30,.878,.97,.50],
+  god:[.27,.40,.24,.40,.72,.27,.80,.97,.50]
  }[kind];
  const tex=pbrTex(kind,'diff',1,1);tex.wrapS=tex.wrapT=THREE.ClampToEdgeWrapping;
  const mat=new THREE.MeshBasicMaterial({map:tex,color:0xfff5ed,toneMapped:false,side:THREE.FrontSide});
@@ -17558,7 +17862,7 @@ function attachFace(parent,kind,low){
 function dressFace(root,kind,low,mask=kind){
  const head=root.getObjectByName('head'),duo=root.getObjectByName('kitDuo');
  if(!head)return null;
- const long=kind==='normal'||kind==='still';
+ const long=kind==='normal'||kind==='still'||kind==='god';
  for(const o of head.children){
    if(o.name==='apparition')continue;
    o.visible=(o.name==='hairBack'||o.userData.hairPivot)&&long;
@@ -17583,7 +17887,7 @@ function moveFaces(){
   let kind=g.bossKindId&&g.isBoss?g.bossKindId:g.kind;
   let rig=g.obj.faceRig;
   const masks=['normal','swift','brute','tough','screamer','still'];
-  const mask=masks[(masks.indexOf(kind)+(g.kindDef?.form||0))%6];
+  const mask=kind==='god'?'god':masks[(masks.indexOf(kind)+(g.kindDef?.form||0))%6];
   if(!rig||rig.kind!==kind||rig.mask!==mask){
     if(rig?.shadow)rig.head.remove(rig.shadow);
     rig=g.obj.faceRig=dressFace(g.obj,kind,g.renderKind==='lod',mask)
@@ -17594,8 +17898,11 @@ function moveFaces(){
    g.approachVoice=true;playSfx('ghostvoice',.46,relPan(g.x,g.z),.84)
   }
   let {face,head,twin,front}=rig;
+  if(kind==='god'){face.visible=false;
+    if(front[0])front[0].visible=false;
+    if(front[1])front[1].visible=false;continue;}
   const q=t+g.index*10.17;
-  const draped=kind==='normal'||kind==='still';
+  const draped=kind==='normal'||kind==='still'||kind==='god';
   for(let j=0;j<2;j++)if(front[j]){
    const o=front[j],side=j?1:-1;
    o.visible=draped;
@@ -17780,10 +18087,33 @@ const enemyArts={
  spikes:{stage:4,delay:1.55,r:3.35,color:0xff3761,label:'地棘　赤い陣から出る'},
  call:{stage:5,delay:1.65,r:1.3,color:0xc688ff,label:'増援　紫の門から離れる'},
  bind:{stage:7,delay:1.35,r:1.4,color:0x80ffce,label:'金縛り　緑の光線から外れる'},
- meteor:{stage:8,delay:2.1,r:5.2,color:0xff922b,label:'隕石　防御不可・橙の円から出る'}
+ meteor:{stage:8,delay:2.1,r:5.2,color:0xff922b,label:'隕石　防御不可・橙の円から出る'},
+ /* god arts: range is fixed per art, never scaled by
+    rank; power rides on atkValue (species x enemy level)
+    times mul, well past ordinary arts (1.0, meteor 1.55) */
+ godcall:{delay:1.6,r:10,color:0xc688ff,label:'有象無象召喚　神の周囲から離れる',mul:0},
+ godflame:{delay:1.4,r:6,color:0xff5a1f,label:'天の怒り　炎の帯から横に出る',mul:2.2},
+ godmagma:{delay:1.6,r:4.5,color:0xff7a1a,label:'マグマ噴出　輪から出る',mul:2.6},
+ godlight:{delay:1.8,r:7,color:0xfff2c0,label:'原初の光　光の円から出る',mul:3.2}
 };
+/* A god does not own one signature art: every cast draws
+   at random from this pool (normal beam attack unchanged).
+   There is no limit on how many times a god may summon
+   and no ceiling on summoned bodies alive at once; the
+   summon art is always in the draw. Summoned bodies
+   never respawn (see respawnChallengeGhost), so arena
+   population cannot grow permanently. */
+const GOD_ARTS=[['godcall','有象無象召喚'],['godflame','天の怒り'],
+ ['godmagma','マグマ噴出'],['godlight','原初の光']];
+function godArtSpec(g){
+ let pool=GOD_ARTS.slice();
+ if(pool.length>1)pool=pool.filter(([k])=>k!==g.lastGodArt);
+ const [art,skill]=pool[Math.floor(Math.random()*pool.length)];
+ return {id:'god-'+art,family:'god',art,skill,pattern:'god',
+   stage:1,unlock:1};
+}
 function artChoices(g,n){
- const list=g.isBoss?HuntRules.enemies.filter(p=>!p.arenaOnly||challenge.areaIndex===6):[g.profile];
+ const list=g.isBoss?HuntRules.enemies.filter(p=>p.rank===HuntRules.cycleRank(challenge.bossCycle)&&(!p.arenaOnly||(challenge.areaIndex===6&&challenge.bossCycle>=2))):[g.profile];
  const pool=list.filter(p=>p&&p.stage<=n&&p.unlock<=n&&
    (p.art!=='bind'||game.elapsed>=(hunt.bindReady||0))&&
    (p.art!=='boost'||!g.isBoss)&&
@@ -17814,6 +18144,43 @@ function callReinforcement(a){
  hunt.calls=(hunt.calls||0)+1;
  assignChallengeRender(true);sndScreamCall(e,e.distNow);
 }
+function godSummon(a){
+ const g=a.g;
+ const base=hunt.seeds.find(e=>e.areaIdx===challenge.areaIndex&&!e.isBoss);
+ if(!base)return;
+ const fams=['normal','swift','brute','tough','screamer','still'];
+ let made=0;
+ for(let i=0;i<10;i++){
+   let spot=null;
+   for(let t=0;t<24&&!spot;t++){
+     const ang=i/10*Math.PI*2+rand(-.25,.25),rad=rand(7,13);
+     const x=g.x+Math.cos(ang)*rad,z=g.z+Math.sin(ang)*rad;
+     if(areaAtPos(x,z)!==challenge.areaIndex||
+       pointBlocked(x,z,.6,true)||!isReachableGround(x,z))continue;
+     if(Math.hypot(x-player.x,z-player.z)<3)continue;
+     spot={x,z};
+   }
+   if(!spot)continue;
+   const e={...base,x:spot.x,z:spot.z,homeX:spot.x,homeZ:spot.z,
+    tx:player.x,tz:player.z,lastX:spot.x,lastZ:spot.z,
+    stuckX:spot.x,stuckZ:spot.z,
+    ry:Math.atan2(player.x-spot.x,player.z-spot.z),
+    renderSlot:null,renderKind:null,obj:null,parts:null,
+    teleSlot:null,atGate:false,dead:false,reinforcement:true,
+    godSummon:true,summoner:g,index:hunt.world.length,
+    distNow:Math.hypot(player.x-spot.x,player.z-spot.z)};
+   /* non-god family at the arena's shared enemy level:
+      applyKindToGhost reads arenaFactor, so the summoned
+      level is exactly the god's enemy level */
+   e.profile=null;
+   applyKindToGhost(e,fams[Math.floor(Math.random()*fams.length)],true);
+   e.atkCdT=1.6;e.staggerT=.85;e.state='chase';e.awareness=1;e.lastAgo=0;
+   hunt.world.push(e);challenge.ghosts.push(e);made++;
+   spawnHitBurst(spot.x,1,spot.z,14);
+ }
+ game.ghostCount=challenge.ghosts.length;
+ if(made){assignChallengeRender(true);sndScreamCall(g,g.distNow)}
+}
 function artVisual(a){
  const root=new THREE.Group(),color=a.def.color;
  function part(geo,tint,alpha){
@@ -17831,10 +18198,14 @@ function artVisual(a){
      edge.position.set(side*r,0,a.len/2);
    }
    a.front=part(new THREE.BoxGeometry(2*r,.08,.17),0xffffff,.86);
-   if(a.key==='wave'){
+   if(a.key==='wave'||a.key==='godflame'){
+     const big=a.key==='godflame';
      for(let i=-6;i<=6;i++){
-       let shard=part(new THREE.ConeGeometry(.19,.42+.38*Math.cos(i*.4),5),color,.85);
-       shard.position.set(i*r/6,.18,-.42*(i/6)**2);shard.rotation.x=-.54;
+       let shard=part(new THREE.ConeGeometry(big?.55:.19,
+         (big?3.2:.42)+(big?1.6:.38)*Math.cos(i*.4),5),
+         big?(i%2?0xffa02e:color):color,.85);
+       shard.position.set(i*r/6,big?1.4:.18,-.42*(i/6)**2);
+       shard.rotation.x=-.54;
        a.front.add(shard);
      }
    }
@@ -17851,10 +18222,16 @@ function artVisual(a){
      const trail=part(new THREE.ConeGeometry(.85,4,9),color,.55);trail.position.y=2;a.rock.add(trail);
    }else if(a.key==='boost'){
      const halo=part(new THREE.TorusGeometry(1.3,.05,6,32),color,.8);halo.rotation.x=Math.PI/2;halo.position.y=1.2;
-   }else if(a.key==='call'){
-     a.portal=part(new THREE.TorusGeometry(1,.07,8,36),color,.95);
-     a.portal.position.y=1.25;a.portal.rotation.y=camYawNow();a.portal.scale.y=1.28;
-     const veil=part(new THREE.CircleGeometry(1,32),0x300842,.72);a.portal.add(veil);
+   }else if(a.key==='call'||a.key==='godcall'){
+     const big=a.key==='godcall';
+     a.portal=part(new THREE.TorusGeometry(big?3.2:1,big?.16:.07,8,36),color,.95);
+     a.portal.position.y=big?3.4:1.25;a.portal.rotation.y=camYawNow();a.portal.scale.y=1.28;
+     const veil=part(new THREE.CircleGeometry(big?3.2:1,32),0x300842,.72);a.portal.add(veil);
+   }else if(a.key==='godlight'){
+     a.pillar=part(new THREE.CylinderGeometry(r*.55,r*.72,30,24,1,true),color,.12);
+     a.pillar.position.y=15;
+     const core=part(new THREE.CylinderGeometry(r*.24,r*.34,30,18,1,true),0xffffff,.18);
+     core.position.y=15;a.pillar.add(core);
    }else{
      a.spines=[];
      for(let i=0;i<13;i++){
@@ -17887,6 +18264,7 @@ function inArt(a,p){
 function resolveArt(a){
  const {key,g}=a;
  if(key==='call'){callReinforcement(a);return}
+ if(key==='godcall'){godSummon(a);return}
  if(key==='boost'){
    const effect=a.spec.pattern;
    for(const e of challenge.ghosts){
@@ -17907,17 +18285,65 @@ function resolveArt(a){
        hunt.rootUntil=game.elapsed+.7;hunt.bindReady=game.elapsed+12;
        sndAtkBeam(g,g.distNow);
      }
-   }else challengeDamagePlayer(g,key,key==='meteor'?1.55:1);
+   }else challengeDamagePlayer(g,key,a.def.mul||(key==='meteor'?1.55:1));
  }
  if(key!=='bind')for(let i=_shikiList.length-1;i>=0;i--){
    const sh=_shikiList[i];
    if(!sh.gone&&sh.hp>0&&within(sh)){
-     a.touched.add(sh);damageShikigami(sh,g.atkValue*(key==='meteor'?1.55:1));
+     a.touched.add(sh);damageShikigami(sh,g.atkValue*(a.def.mul||(key==='meteor'?1.55:1)));
    }
  }
 }
 function artParts(g,spec){
  const key=spec.art,base=enemyArts[key],pattern=spec.pattern;
+ if(pattern==='god'){
+   /* fixed range per art, whatever the god's rank */
+   const parts=[],touched=new Set();
+   const angle=Math.atan2(player.x-g.x,player.z-g.z);
+   const clampArena=(x,z)=>{
+     if(challenge.areaIndex!==ARENA_INDEX)return {x,z};
+     const r=Math.hypot(x,z);
+     return r>58?{x:x/r*58,z:z/r*58}:{x,z};
+   };
+   const mk=(x,z,line,len,wait=0)=>{
+     const p=clampArena(x,z);
+     parts.push({g,key,spec,def:{...base},line,x:p.x,z:p.z,
+       dx:Math.sin(angle),dz:Math.cos(angle),
+       start:game.elapsed+wait,len,last:0,touched});
+     return parts[parts.length-1];
+   };
+   if(key==='godflame'){
+     /* a 12m-wide band of flame the full 124m across the
+        arena (diameter), telegraphed 1.4s, then travelling
+        at 36m/s so stepping sideways out of the band works */
+     mk(g.x,g.z,true,124).speed=36;
+   }else if(key==='godcall'){
+     mk(g.x,g.z,false,0);
+   }else if(key==='godlight'){
+     mk(player.x+(player.velX||0)*1.3,
+        player.z+(player.velZ||0)*1.3,false,0);
+   }else{ /* godmagma: rings where they are about to walk */
+     const spots=[{x:player.x+(player.velX||0)*1.2,
+                   z:player.z+(player.velZ||0)*1.2}];
+     const shiki=_shikiList.filter(sh=>!sh.gone&&sh.hp>0);
+     for(let i=shiki.length-1;i>0;i--){
+       const j=Math.floor(Math.random()*(i+1));
+       [shiki[i],shiki[j]]=[shiki[j],shiki[i]];
+     }
+     for(const sh of shiki.slice(0,3))
+       spots.push({x:sh.x+(sh.vx||0)*1.2,z:sh.z+(sh.vz||0)*1.2});
+     for(let t=0;spots.length<8&&t<40;t++){
+       const ang=rand(0,Math.PI*2),rad=rand(6,14);
+       const x=player.x+Math.cos(ang)*rad,
+             z=player.z+Math.sin(ang)*rad;
+       if(areaAtPos(x,z)!==challenge.areaIndex||
+         pointBlocked(x,z,.18,false))continue;
+       spots.push({x,z});
+     }
+     spots.forEach((p,i)=>mk(p.x,p.z,false,0,i*.12));
+   }
+   return parts;
+ }
  const line=key==='wave'||key==='bind',source=line||key==='boost'?g:player;
  const pos=key==='call'?portalPoint():source;
  if(!pos)return [];
@@ -17955,8 +18381,10 @@ function beginArt(g,spec){
  if(!g.atkPhase)g.ry=Math.atan2(player.x-g.x,player.z-g.z);
  if(g.isBoss&&!g.atkPhase)g.atkCdT=Math.min(.12,g.atkCdT||0);
  g.speedNow=0;g.shotCd=Math.max(g.shotCd||0,first.def.delay+2);
- sndAtkCue(g,g.distNow,key==='bind'?'still':key==='call'?'screamer':'tough');
- if(key==='meteor')noiseSweep(1.95,160,2000,.14,'bandpass',0,null,null,2);
+ sndAtkCue(g,g.distNow,key==='bind'?'still':
+   key==='call'||key==='godcall'?'screamer':'tough');
+ if(key==='meteor'||key==='godflame')
+   noiseSweep(1.95,160,2000,.14,'bandpass',0,null,null,2);
  return true;
 }
 function tryArt(n,now){
@@ -17965,24 +18393,37 @@ function tryArt(n,now){
  let best=null;
  for(const g of challenge.ghosts){
    if(g.dead||g.reinforcement||(g.atkPhase&&!(g.isBoss&&g.atkPhase===1&&g.atkDef?.area))||g.staggerT>0||g.flameChargeT>0||g.exposed>now||
-     g.distNow>(g.isBoss?31:20)||(!g.isBoss&&!g.seesNow)||g.artReady>now||g.checkArt>now)continue;
-   if(!g.isBoss&&(!g.profile||g.profile.unlock>n))continue;
+     g.distNow>(g.isBoss||g.profile?.family==='god'?31:20)||(!g.isBoss&&!g.seesNow)||g.artReady>now||g.checkArt>now)continue;
+   if(n<2&&g.profile?.family!=='god'&&g.bossKindId!=='god')continue;
+   if(!g.isBoss&&(!g.profile||
+     (g.profile.family!=='god'&&g.profile.unlock>n)))continue;
    if(!hasLOS(g.x,g.z,player.x,player.z))continue;
    if(!best||g.isBoss||g.distNow<best.distNow)best=g;
  }
  if(!best)return;
  const g=best;g.checkArt=now+(g.isBoss?rand(1.1,1.8):rand(2,3.4));
  if(Math.random()>=HuntRules.castChance(n,g.isBoss))return;
- const choices=artChoices(g,n);
- if(!choices.length)return;
- const spec=choices[Math.floor(Math.random()*choices.length)];
+ /* gods (and a god boss) cast from the random god pool
+    instead of a fixed signature art, with no stage/unlock
+    gate; any other boss that drew a god profile does too */
+ const godCaster=g.profile?.family==='god'||g.bossKindId==='god';
+ const choices=godCaster?[]:artChoices(g,n);
+ if(!godCaster&&!choices.length)return;
+ let spec=godCaster?godArtSpec(g):
+   choices[Math.floor(Math.random()*choices.length)];
+ if(!godCaster&&spec.family==='god')spec=godArtSpec(g);
  if(beginArt(g,spec)){
-   g.lastArt=spec.id;g.artReady=now+(g.isBoss?5.4:9);
+   g.lastArt=spec.id;
+   if(spec.pattern==='god')g.lastGodArt=spec.art;
+   g.artReady=now+(g.isBoss?5.4:9);
  }
 }
 function updateArt(){
  const now=game.elapsed,n=challenge.areaIndex===6?1+challenge.arenaRank:stageNo();
- if(hunt.pending.length||game.mode!=='playing'||n<2){eraseArt();return}
+ if(hunt.pending.length||game.mode!=='playing'){eraseArt();return}
+ if(n<2&&!challenge.ghosts.some(g=>!g.dead&&
+   (g.profile?.family==='god'||g.bossKindId==='god'))){
+   eraseArt();return}
  if(!hunt.art){tryArt(n,now);return}
  const {g,parts,spec}=hunt.art;
  if(g.dead||g.areaIdx!==challenge.areaIndex){eraseArt();return}
@@ -17993,21 +18434,26 @@ function updateArt(){
    if(a.timer)a.timer.scale.setScalar(a.def.r*Math.max(.02,1-f));
    if(a.rock){a.rock.position.y=.6+18*(1-f*f);a.rock.rotation.y=t*3}
    if(a.spines)for(const m of a.spines){m.scale.y=live<0?.15:.18+Math.sin(Math.min(1,live/.42)*Math.PI)*2.7;m.position.y=m.scale.y*.5}
-   if(a.front)a.front.position.z=a.key==="wave"?0:a.len*f;
+   if(a.front)a.front.position.z=
+     a.key==="wave"||a.key==="godflame"?0:a.len*f;
+   if(a.pillar)a.pillar.material.opacity=live<0?.12:.5;
    if(live<0)continue;
    if(!a.fired){
      a.fired=true;sndAtkSlam(g,g.distNow);
      if(!a.line)spawnHitBurst(a.x,.4,a.z,a.key==='meteor'?65:23);
      if(a.rock)a.rock.visible=false;
    }
-   a.to=a.key==='wave'?Math.min(a.len,live*14):a.len;
+   a.to=a.key==='wave'||a.key==='godflame'?
+     Math.min(a.len,live*(a.speed||14)):a.len;
    if(a.front)a.front.position.z=a.to;
-   if(a.key==='wave'||!a.done)resolveArt(a);
+   if(a.key==='godflame'&&Math.random()<.7)
+     spawnHitBurst(a.x+a.dx*a.to,1.2,a.z+a.dz*a.to,10);
+   if(a.key==='wave'||a.key==='godflame'||!a.done)resolveArt(a);
    a.last=a.to;a.done=true;
    if(a.to>=a.len&&live>=.42){a.finished=true;a.root.visible=false}
  }
  if(parts.some(a=>!a.finished))return;
- if(g.isBoss&&!parts[0].touched.has(player)&&!['call','boost'].includes(spec.art))expose(g,1.6);
+ if(g.isBoss&&!parts[0].touched.has(player)&&!['call','boost','godcall'].includes(spec.art))expose(g,1.6);
  eraseArt();hunt.nextArt=now+(n>=9?1.4:2.15);
 }
 function nightFx(){
@@ -18220,14 +18666,14 @@ function travel(i){
    hunt.loaded=stageNo();hunt.calls=0;
    const previous=hunt.world;
    hunt.world=hunt.seeds.map((seed,i)=>seed.areaIdx===6&&previous?.[i]?.areaIdx===6?previous[i]:{...seed});
-   const deck=HuntRules.enemies.filter(e=>!e.arenaOnly&&e.stage<=stageNo());
+   const deck=HuntRules.enemies.filter(e=>!e.arenaOnly&&e.rank===HuntRules.cycleRank(challenge.bossCycle));
    const pools=[...Array(7)].map(()=>0);
    const featured=extraRoad()?.kind||AREA_KIND[roadArea()];
    for(let g of hunt.world)if(g.areaIdx===roadArea()||g.areaIdx===6){
-     if(g.areaIdx===6&&g.maxHp&&g.monsterLevel)continue;
+     if(g.areaIdx===6&&g.maxHp&&g.monsterLevel&&g.profile?.rank===HuntRules.cycleRank(challenge.bossCycle)&&!(challenge.bossCycle<2&&g.profile.arenaOnly))continue;
      if(!g.isBoss){
        const j=pools[g.areaIdx]++;
-       if(g.areaIdx===6)g.profile=HuntRules.trainingProfile(g.index,challenge.arenaRank);
+       if(g.areaIdx===6)g.profile=HuntRules.trainingProfile(g.index,challenge.bossCycle);
        else if(j<deck.length)g.profile=deck[(j+deck.length-3)%deck.length];
        else{
          const family=g.areaIdx!==6&&j%3===0?featured:g.kind;
@@ -18242,7 +18688,7 @@ function travel(i){
  atEntry(i);hunt.lastHit=null;challenge.invulnT=2;challenge.killStreak=0;
  challenge.bossKilledNow=false;challenge.mainGhost=null;
  assignChallengeRender(true);updateKillTally();resumeGame();showAreaBanner(i);
- notifyHunt(i===6?'修行中　ポーズから本街道に戻れる':progress>0?'修行の成果　Lv ＋'+fmtNum(progress):'主の推奨 Lv '+fmtNum(challenge.boss.recommended),3)
+ notifyHunt(i===6?'修行中　ポーズから本街道に戻れる':progress>0?'修行の成果　Lv ＋'+fmtNum(progress):'',3)
 }
 function stageNo(){return 10*(challenge.bossCycle-1)+hunt.chapter+1}
 function roadArea(){return HuntRules.road(hunt.chapter)}
@@ -18338,15 +18784,14 @@ function routeMenu(){
  const tech=HuntRules.technique(selectedHero,hero.level);
  $('techInfo').textContent=tech?tech.name+'　'+fmtNum(tech.count)+tech.unit+'　／　'+Math.floor(tech.reach)+'m'+(selectedHero==='samurai'?'　刀は10m以内で一対一なら攻撃3倍・被ダメージ60%減（隕石を除く）。弓は上で流星雨、下で直射。':selectedHero==='gun'?'　榴弾は着弾時に半径8mの爆発。':''):'';
  $('techInfo').hidden=!tech;
- $('runInfo').textContent='第'+(hunt.chapter+1)+'面　'+routeName()+'　／　主の推奨 Lv '+fmtNum(HuntRules.curve(roadArea(),0,challenge.bossCycle,hunt.chapter).target);
+ $('runInfo').textContent='第'+(hunt.chapter+1)+'面　'+routeName();
 }
 function crossroads(){
  let box=$('blessing');box.hidden=false;
  $('districtWin').textContent=challenge.bossCycle+'周目　／　第'+(hunt.chapter+1)+'面　　 現在 Lv '+fmtNum(hero.level);
  box.querySelector('h2').textContent=routeName();
- let rec=HuntRules.curve(roadArea(),0,challenge.bossCycle,hunt.chapter).target;
- $('boons').innerHTML='<button data-to="road"><span>進</span><b>本街道</b><small>主の推奨 Lv '+fmtNum(rec)+'</small><em>次の土地へ</em></button><button data-to="side"><span>鍛</span><b>乱戦場</b><small>復活は本編と共有</small><em>経験値を稼ぐ</em></button>';
- box.querySelector('footer').textContent=(hunt.chapter===0?'前周の最終面から敵Lvが10倍　／　':'')+(hero.level<rec?'推奨まであと '+fmtNum(rec-hero.level)+' Lv　／　修行の敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank)):'ポーズからいつでも行き来できます');
+ $('boons').innerHTML='<button data-to="road"><span>進</span><b>本街道</b><small>主の待つ土地</small><em>次の土地へ</em></button><button data-to="side"><span>鍛</span><b>乱戦場</b><small>復活は本編と共有</small><em>経験値を稼ぐ</em></button>';
+ box.querySelector('footer').textContent='修行の敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　／　ポーズからいつでも行き来できます';
  $('boons').onclick=e=>{let b=e.target.closest('button');if(!b||box.hidden)return;box.hidden=true;travel(b.dataset.to==='road'?roadArea():6)}
 }
 
@@ -18419,7 +18864,7 @@ function syncHunt(){
  let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':chain>=2?chain+'連撃　威力 ＋'+Math.min(6,chain-1)*3.5+'%':t<6?'赤い予兆を見たら横に移動':t<11?'ポーズから乱戦場で鍛えられる':'';
  if(b&&!mid&&stageNo()>1&&hero.level<b.recommended*.88&&t>=hunt.noticeUntil&&!danger)tip='格上　与ダメージ '+Math.round(100*HuntRules.resolve(hero.level,b.recommended))+'%　／　ポーズで修行';
  if(b&&!mid&&!b.dead&&b.distNow<27&&t>=hunt.noticeUntil&&!danger){
-   tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<b.recommended*.8?'主が硬い　推奨 Lv '+fmtNum(b.recommended)+'　／　ポーズで修行':'大技をかわして反撃'
+   tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<b.recommended*.8?'主が硬い　ポーズで修行':'大技をかわして反撃'
  }
  if(area===0&&!danger&&t<5&&t>=hunt.noticeUntil){
    tip=!weapon.autoFire?'右下をタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'
