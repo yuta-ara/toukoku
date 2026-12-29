@@ -1565,7 +1565,7 @@ var ARENA_RETURN_DELAY=3;
    included. It rises by one when the boss falls, and
    the rise lands on the returning wave: the boss and
    the fallen come back at the new rank (arenaFactor:
-   2^rank with the digit coefficient, unchanged), and
+   2^rank x 1.05^rank, five percent compound per rank), and
    the survivors are re-spec'd at that same moment so
    the label never lies. Kill counts play no part, so
    the enemy-count setting cannot move the timing.
