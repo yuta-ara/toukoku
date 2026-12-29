@@ -2032,7 +2032,7 @@ var CHALLENGE_KINDS={
      against that body, long thick arms and a deep voice
      keep her from reading as a scaled doll */
   areaBoss:{id:"areaBoss",name:"世の理の外れしモノ",mark:"◉",hpMul:50,atkMul:3,xpBase:50,knock:2.6,
-    speed:1.0625,wanderSpeed:0.95,chaseSpeed:3.4,sight:40,
+    speed:1.0625,wanderSpeed:0.95,chaseSpeed:3.4,sight:28,
     scaleX:3.2,scaleY:3.2,arm:2.2,armLen:1.25,head:0.95,lean:0.16,
     neck:0.5,reach:0.6,
     hairLen:1.3,hairW:1.4,hem:1.3,swing:0.8,sway:1.2,bob:0.7,
@@ -5360,7 +5360,9 @@ function showTelegraph(g,def){
     slot={mesh:mesh,g:null};_telePool.push(slot);
   }
   slot.g=g;g.teleSlot=slot;
-  var bossMul=g.isBoss?1.55:1;
+  /* a boss charge is drawn at ordinary size: the shape
+     on the ground is the shape that can hit you */
+  var bossMul=g.isBoss&&def.type!=="charge"?1.55:1;
   var range=def.range*bossMul;
   slot.mesh.geometry=teleGeo(def.type,def.angle||0);
   slot.mesh.material.color.set(def.area?0xff5c24:g.isBoss?0xff2a18:
@@ -5384,7 +5386,7 @@ function updateTelegraph(g){
   }else if(def.type==="beam"||def.type==="charge"){
     var len=def.type==="charge"?range:range;
     var w=(def.type==="charge"?2.3:(def.width||1.3))*
-      (g.isBoss?1.5:1);
+      (g.isBoss&&def.type!=="charge"?1.5:1);
     m.position.set(g.x+Math.sin(g.ry)*len/2,gy,
       g.z+Math.cos(g.ry)*len/2);
     m.rotation.set(-Math.PI/2,0,g.ry+Math.PI);
@@ -5607,14 +5609,19 @@ function updateGhostAttack(g,stepDt,d,sees){
     var tp2=ghostAttackTargetPos(g);
     if(tp2&&!g.atkHitDone&&
        dist2d(g.x,g.z,tp2.x,tp2.z)<=
-         (def.hitR||1.15)*bossMul+0.3&&
+         (def.hitR||1.15)+0.3&&
        (tp2.sh||!player.hiddenEffective)){
       g.atkHitDone=true;
       hurtGhostAttackTarget(g,def);
     }
     if(g.atkT<=0||g.staggerT>0||!tp2){
+      /* a boss charge that misses leaves her exposed,
+         and does not come again for about four seconds */
+      if(g.atkT<=0&&g.isBoss&&!g.atkHitDone&&!g.atkTargetSh)
+        expose(g,1.45);
       g.atkPhase=0;g.atkTargetSh=null;
-      g.atkCdT=def.cd*(g.isBoss?(bossEnraged(g)?.49:.64):1)*rand(0.9,1.15);
+      g.atkCdT=g.isBoss?4*rand(0.9,1.15):
+        def.cd*rand(0.9,1.15);
     }
     return;
   }
@@ -5623,8 +5630,11 @@ function updateGhostAttack(g,stepDt,d,sees){
   if(g.atkCdT>0||g.staggerT>0||g.dead)return;
   if(game.mode!=="playing")return;
   var baseDef=stageAttack(kind,ATTACK_DEF[kind]||ATTACK_DEF.normal);
+  /* the swift boss charges from ordinary range, not
+     boss-multiplied range: 9.5m, like any 焚児 */
+  var trigMul=g.isBoss&&kind==="swift"?1:bossMul;
   var maxTrig=(kind==="brute"?15:
-    baseDef.trig)*bossMul;
+    baseDef.trig)*trigMul;
   if(g.isBoss)maxTrig=Math.max(maxTrig,8);
   var playerNear=d<=maxTrig&&!player.hiddenEffective&&
     (g.state==="chase"||g.seesNow);
@@ -5647,7 +5657,7 @@ function updateGhostAttack(g,stepDt,d,sees){
       windup:.8,cd:1.55,dmg:1.1,hint:"薙ぎ払い　背後へ"};
   }else if(g.isBoss&&candD<4.3){
     def={type:"fan",area:true,range:3.6,trig:3.55,angle:165,windup:.78,cd:1.5,dmg:1.1,hint:"薙ぎ払い　背後へ"};
-  }else if(kind==="swift"&&candD<2.6*bossMul){
+  }else if(kind==="swift"&&candD<2.6*trigMul){
     def={type:"fan",range:2.6,trig:2.6,angle:110,windup:.46,cd:1.5,dmg:.78};
   }else if(kind==="still"&&candD<4.5*bossMul)
     def={type:"fan",range:2.6,angle:85,windup:0.5,
@@ -5656,8 +5666,8 @@ function updateGhostAttack(g,stepDt,d,sees){
   else if(kind==="brute"&&candD>baseDef.trig*bossMul&&candD<=15*bossMul)
     def={type:"throw",range:15,angle:0,windup:0.72,
       cd:2.8,dmg:1,trig:15,trigMin:baseDef.trig};
-  var trig=def.trig*bossMul;
-  var trigMin=(def.trigMin||0)*bossMul;
+  var trig=def.trig*(def.type==="charge"?trigMul:bossMul);
+  var trigMin=(def.trigMin||0)*(def.type==="charge"?trigMul:bossMul);
   /* the nearer body is named, if it stands inside
      this shape's trigger band; a body too close for
      a beam or a charge does not block the farther
@@ -5677,7 +5687,10 @@ function updateGhostAttack(g,stepDt,d,sees){
   g.atkDef=def;
   g.atkTargetSh=def.area?null:targetSh;
   g.atkPhase=1;
-  g.atkT=def.windup*ATTACK_WINDUP_SCALE;
+  /* the boss charge telegraphs for a full 0.6s, long
+     enough to step out of the line */
+  g.atkT=g.isBoss&&def.type==="charge"?0.6:
+    def.windup*ATTACK_WINDUP_SCALE;
   var txp=targetSh?targetSh.x:player.x;
   var tzp=targetSh?targetSh.z:player.z;
   g.ry=Math.atan2(txp-g.x,tzp-g.z);
@@ -6334,7 +6347,7 @@ function updateChallenge(dt){
          and a wall between you ends it entirely */
       var concealed=player.crouch&&player.nearHide;
       /* sight is the kind's own: 肉壁 12m, 白装束 18m,
-         焚児 22m, 嫻死 26m, 忌蟲 35m, the boss 40m */
+         焚児 22m, 嫻死 26m, 忌蟲 35m, the boss 28m */
       sightR=(kindOf(g).sight||18)*
         (player.crouch?0.62:1)*(concealed?0.55:1)*
         (player.dashing?1.1:1)*
@@ -6359,7 +6372,7 @@ function updateChallenge(dt){
     var proxR=(player.hiddenEffective||prot||
       game.grace>0)?0:
       (player.crouch&&player.nearHide)?3.2:
-      player.crouch?4.6:(g.isBoss?10.5:7.5);
+      player.crouch?4.6:7.5;
     var sensedClose=d<proxR&&
       (d<2.3||losCached(g,g.x,g.z,player.x,player.z));
     /* the barrier never ends a hunt: it is where she
@@ -6614,7 +6627,7 @@ function updateChallenge(dt){
     if(g.atkPhase===1)speed*=0.1;
     if(g.atkPhase===2){
       speed=(ATTACK_DEF.swift.dashSpeed)*
-        (g.isBoss?1.12:1)*
+        (g.isBoss?0.85:1)*
         (g._shikiSlowUntil>game.elapsed?(g._shikiSlowMul||1):1);
       tx=g.x+(g.atkDirX||0)*8;tz=g.z+(g.atkDirZ||0)*8;
       g.speedNow=speed;
