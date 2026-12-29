@@ -42,7 +42,7 @@ async function timed(task,label){
 }
 let firstMusic;
 async function prepare(){
- const names='cloth_wet cloth_torn cloth_blood skin_melt hair_wet flesh_wall grub_skin gold_cloth tunnel wet ceiling cabinet door2 storm blade silk shroud normal brute swift tough screamer still inu_rear inu_sliding inu_closed inu_prayers rusty_metal_02 brown_leather denim_fabric concrete_block_wall concrete_wall_008 rusted_shutter damaged_plaster asphalt_02'.split(' ');
+ const names='enemy_normal_cloth enemy_normal_skin enemy_normal_hair enemy_swift_cloth enemy_swift_skin enemy_swift_hair enemy_still_cloth enemy_still_skin enemy_still_hair enemy_screamer_cloth enemy_screamer_skin enemy_screamer_hair enemy_brute_cloth enemy_brute_skin enemy_brute_hair enemy_tough_cloth enemy_tough_skin enemy_tough_hair enemy_god_cloth enemy_god_skin enemy_god_hair enemy_god_accent tunnel wet ceiling cabinet door2 storm blade silk shroud normal brute swift tough screamer still inu_rear inu_sliding inu_closed inu_prayers rusty_metal_02 brown_leather denim_fabric concrete_block_wall concrete_wall_008 rusted_shutter damaged_plaster asphalt_02'.split(' ');
  const decoder=new OfflineAudioContext(2,1,44100);
  const audio=async path=>timed((async()=>{
    const res=await fetch(path);if(!res.ok)throw Error('HTTP '+res.status);
@@ -2950,12 +2950,11 @@ function applyKindTint(mats,kind,rank,areaIdx){
        so the rank colour tint still reads over them; gods
        wear gold cloth, the boss blood-stained cloth */
     if(e.role==="dress"||e.role==="skin"||e.role==="hair"){
-      var texName=e.role==="hair"?"hair_wet":
-        e.role==="skin"?(kind.id==="god"?"gold_cloth":"skin_melt"):
-        kind.bossKind?"cloth_blood":
-        {normal:"cloth_blood",still:"cloth_wet",swift:"cloth_torn",
-         brute:"cloth_torn",tough:"flesh_wall",screamer:"grub_skin",
-         god:"gold_cloth"}[kind.id]||"cloth_wet";
+      /* per-family per-part generated textures: face is the
+         kind portrait asset, cloth/skin/hair each have their
+         own image per family (28 enemy textures in all) */
+      var texKind=kind.bossKind?"normal":kind.id;
+      var texName="enemy_"+texKind+"_"+(e.role==="dress"?"cloth":e.role);
       if(e.mat.userData.texName!==texName){
         e.mat.userData.texName=texName;
         e.mat.map=pbrTex(texName,"diff",2,2);
@@ -5216,11 +5215,15 @@ function respawnChallengeGhost(g){
     if(!isReachableGround(sz.x,sz.z))return;
     var pd=dist2d(sz.x,sz.z,player.x,player.z);
     if(pd>fallbackD){fallbackD=pd;fallback=sz;}
-    if(pd<14)return;
+    if(pd<18)return;
     var d=dist2d(sz.x,sz.z,g.x,g.z);
     if(d<zoneD){zoneD=d;zone=sz;}
   });
-  if(!zone)zone=fallback;
+  /* respawn is always at least 15m from the hero: the
+     zone centre must be 18m away (spawn scatter is at
+     most ~2.6m), otherwise wait and retry in 1s instead
+     of reviving on top of the player */
+  if(!zone){g.respawnT=1;return;}
   var sp=null;
   if(zone){
     for(var tries=0;tries<24&&!sp;tries++){
@@ -16677,6 +16680,29 @@ function applyGhostType(gt){
    twin alley is the minimum, everything else is
    either wider or visibly closed. */
 var PLAYER_R=0.34;
+/* hero/enemy bodies never overlap: bumping into an enemy
+   stops the hero at body distance and bounces the inward
+   velocity back, so she is shoved rather than buried */
+function resolveEnemyBodies(){
+  if(!challenge||!challenge.ghosts)return;
+  for(const g of challenge.ghosts){
+    if(g.dead||g.areaIdx!==challenge.areaIndex)continue;
+    const bodyR=g.isBoss||g.kind==='god'?1.4:
+      g.kind==='tough'?1.0:0.55;
+    const minD=PLAYER_R+bodyR;
+    let dx=player.x-g.x,dz=player.z-g.z;
+    let d=Math.hypot(dx,dz);
+    if(d>=minD)continue;
+    if(d<1e-4){dx=1;dz=0;d=1;}
+    const nx=dx/d,nz=dz/d;
+    player.x=g.x+nx*minD;player.z=g.z+nz*minD;
+    resolveCollisions(player,PLAYER_R,false);
+    const vn=(player.velX||0)*nx+(player.velZ||0)*nz;
+    if(vn<0){
+      player.velX-=vn*nx*1.6;player.velZ-=vn*nz*1.6;
+    }
+  }
+}
 function updatePlayer(dt){
   var ch=charOf();
   player.floor=floorAt(player.x,player.z);
@@ -17913,6 +17939,34 @@ async function buildWorld(){
   }
   crateStack(-14,10,M,4);crateStack(16,-8,M,4);
   crateStack(8,22,M,3);crateStack(-22,-16,M,3);
+  /* strategic arena cover: broken rings and cross walls
+     with gaps, so sight lines, enemy paths and attacks
+     are cut by walls instead of one flat open disc.
+     Colliders come with B(), so the existing LOS / nav /
+     attack-blocking rules apply unchanged. Centre and
+     the respawn barriers stay open. */
+  for(var aw=0;aw<4;aw++){
+    var aa=aw*Math.PI/2+0.4;
+    B(13,3.2,1.0,Math.sin(aa)*13,-Math.cos(aa)*13,
+      M.stone,{ry:aa+Math.PI/2});
+    B(8,1.15,0.9,Math.sin(aa+0.78)*19,-Math.cos(aa+0.78)*19,
+      M.wall,{ry:aa+0.78});
+  }
+  for(var aw2=0;aw2<8;aw2++){
+    if(aw2%2===1)continue;
+    var ab=aw2/8*Math.PI*2+0.2;
+    B(12,3.6,1.1,Math.sin(ab)*29,-Math.cos(ab)*29,
+      M.stone,{ry:ab+Math.PI/2});
+  }
+  for(var aw3=0;aw3<6;aw3++){
+    var ac=aw3/6*Math.PI*2+0.55;
+    B(15,4.2,1.2,Math.sin(ac)*45,-Math.cos(ac)*45,
+      M.wallB||M.stone,{ry:ac+Math.PI/2});
+    B(7,1.15,0.9,Math.sin(ac+0.52)*37,-Math.cos(ac+0.52)*37,
+      M.wall,{ry:ac+0.52+Math.PI/2});
+  }
+  crateStack(-30,18,M,4);crateStack(28,24,M,3);
+  crateStack(24,-30,M,4);crateStack(-26,-28,M,3);
   /* lamps: ring roads at the arena edge and mid-sector */
   var lampHead=new THREE.MeshStandardMaterial({color:0xd8e2ea,
     emissive:0xbdd4e8,emissiveIntensity:1.4,roughness:0.4});
@@ -18973,7 +19027,7 @@ function frame(ts){
       if(game.chaseWarnT>0)game.chaseWarnT-=dt;
       if(game.grace>0)game.grace-=dt;
       updatePlayer(dt);
-      dist=updateChallenge(dt);
+      dist=updateChallenge(dt);resolveEnemyBodies();
       game.threatX=ghost.x;game.threatZ=ghost.z;
       if(game.mode==="playing"){
         /* encounter pressure from the nearest ghost, extras
