@@ -5322,11 +5322,18 @@ function advanceArenaReturn(dt){
   const anchors=W.arenaReturns.filter(p=>dist2d(p.x,p.z,player.x,player.z)>=18&&
     areaAtPos(p.x,p.z)===ARENA_INDEX&&isReachableGround(p.x,p.z)&&!pointBlocked(p.x,p.z,.8,true));
   if(!anchors.length){boss.respawnT=1;return}
-  /* the boss returns at the spawn point farthest from
-     the hero, and the rest of the wave boils up around
-     that same point */
-  let zone=anchors[0];
-  for(const p of anchors)
+  /* the wave comes back spread over the three return
+     points outside the sector the hero is standing in
+     (the nearest point is left out), so the whole wave
+     never boils up out of one spot and piles on. The
+     boss takes the farthest of the three. */
+  const byDist=[...W.arenaReturns].sort((a,b)=>
+    dist2d(a.x,a.z,player.x,player.z)-
+    dist2d(b.x,b.z,player.x,player.z));
+  let zones=byDist.slice(1).filter(p=>anchors.includes(p));
+  if(!zones.length)zones=anchors;
+  let zone=zones[0];
+  for(const p of zones)
     if(dist2d(p.x,p.z,player.x,player.z)>
        dist2d(zone.x,zone.z,player.x,player.z))zone=p;
   challenge.arenaBossReturn={x:zone.x,z:zone.z};
@@ -5342,9 +5349,11 @@ function advanceArenaReturn(dt){
     rankedUp=true;
   }
   respawnChallengeGhost(boss,zone);
+  let spread=0;
   for(const g of challenge.ghosts){
     if(g===boss||!g.dead||g.godSummon||g.areaIdx!==ARENA_INDEX)continue;
-    respawnChallengeGhost(g,{x:zone.x,z:zone.z,r:9});
+    const zp=zones[spread++%zones.length];
+    respawnChallengeGhost(g,{x:zp.x,z:zp.z,r:9});
   }
   if(rankedUp){
     respecArenaGhosts();
@@ -8897,6 +8906,11 @@ function ensureShikiLights(){
    length is gone, not a white wall; far away the
    fade is one and no arithmetic is spent on it. */
 function updateShikiLights(viewFx,viewFy,viewFz,viewY){
+  /* the ten drawn bodies are the whole picture: the
+     rest of the army is not drawn even as lights */
+  if(_shikiLights){_shikiLights.geo.setDrawRange(0,0);
+    _shikiLights.points.visible=false;}
+  return;
   var L=ensureShikiLights();
   var n=0,pos=L.pos,col=L.col;
   /* a thousand additive lights at full size are a
@@ -10884,10 +10898,14 @@ function shikiFormationSlot(idx){
    stays bounded however large the army grows. */
 var _shikiLodT=0;
 function shikiLodBudgets(){
+  /* at most ten shikigami are drawn, nearest first;
+     the rest keep their coordinates, HP and attacks
+     but have no body and no light. sil is the total
+     drawn cap, full/mid only split detail inside it. */
   var q=qualityProfile().detail>=6?"high":qualityProfile().detail===5?"mid":"low";
-  if(q==="high")return {full:20,mid:48,sil:220};
-  if(q==="low")return {full:8,mid:20,sil:96};
-  return {full:12,mid:32,sil:160};
+  if(q==="high")return {full:6,mid:4,sil:10};
+  if(q==="low")return {full:4,mid:3,sil:10};
+  return {full:5,mid:3,sil:10};
 }
 function shikiDetailFor(dist,count){
   if(count<=12)return dist>38?1:0;
@@ -10936,7 +10954,7 @@ function refreshShikiLOD(){
   for(var i=0;i<order.length;i++){
     var sh=order[i],d=sh._dPlayer||0;
     var detail;
-    if(count<=12)detail=d>38?1:0;
+    if(count<=12)detail=i>=bud.sil?3:(d>38?1:0);
     else if(i<bud.full&&d<=24)detail=0;
     else if(i<bud.full+bud.mid&&d<=42)detail=1;
     else if(i<bud.sil)detail=2;
@@ -20430,8 +20448,12 @@ function animateGraveHands(a,live){
 }
 /* Enemy arts run through a FIFO queue: every individual
    may request a cast once its own 10s cooldown is up,
-   requests line up in the order they were made, and at
-   most one art executes at the same time. A queued
+   and requests line up in the order they were made.
+   Apart from the boss, at most one art is in progress
+   at a time, counted from the start of the chant: the
+   next caster only begins chanting once the previous
+   art has finished. The boss is outside this queue and
+   may chant while a minion art is in progress. A queued
    request is dropped if its caster dies or leaves the
    area before its turn comes. */
 const ART_MAX_ACTIVE=1,ART_COOLDOWN=10;
@@ -20676,8 +20698,13 @@ function startQueuedArts(n,now){
  /* drop requests whose caster died or left the area */
  hunt.artQueue=hunt.artQueue.filter(q=>
    !q.g.dead&&q.g.areaIdx===challenge.areaIndex);
- while(hunt.arts.length<ART_MAX_ACTIVE&&hunt.artQueue.length){
-   const {g,spec}=hunt.artQueue.shift();
+ /* one non-boss art at a time, from chant to finish;
+    the boss is not counted and never waits in line */
+ let minionBusy=hunt.arts.some(a=>!a.g.isBoss);
+ for(let i=0;i<hunt.artQueue.length;){
+   const {g,spec}=hunt.artQueue[i];
+   if(!g.isBoss&&minionBusy){i++;continue}
+   hunt.artQueue.splice(i,1);
    /* revalidate at execution time: a request that waited
       in line must not fire from across the map, through a
       wall, or into a global gate that closed meanwhile
@@ -20696,6 +20723,7 @@ function startQueuedArts(n,now){
      /* one 10s cooldown per individual, boss included,
         counted from when the art actually starts */
      g.artReady=now+ART_COOLDOWN;
+     if(!g.isBoss)minionBusy=true;
    }
  }
 }
