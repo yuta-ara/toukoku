@@ -20531,13 +20531,20 @@ function animateGraveHands(a,live){
    chanting once the previous art has finished. Arts
    aimed at different bodies may chant in parallel.
    Area arts are queued by their main target even
-   though the blast may catch bystanders. The boss is
-   outside this queue and may chant while a minion art
-   is in progress, and a boss art never blocks a
-   minion art aimed at the same body. A queued request
-   is dropped if its caster dies or leaves the area,
+   though the blast may catch bystanders. On top of
+   the per-target rule, at most ten non-boss arts
+   may be in progress across the whole screen at
+   once, counted from chant to finish; further
+   requests wait in line even when aimed at other
+   bodies. The boss is outside this queue and the
+   ten-art cap alike: it may chant while minion arts
+   are in progress, its art never blocks a minion
+   art aimed at the same body, and it does not use
+   up one of the ten slots. A queued request is
+   dropped if its caster dies or leaves the area,
    or its target shikigami falls, before its turn. */
 const ART_COOLDOWN=10;
+const ART_MAX_PARALLEL=10;
 function isCastingArt(g){return !!hunt?.arts?.some(a=>a.g===g)}
 function eraseOneArt(a){
  a.g.casting=false;
@@ -20830,14 +20837,18 @@ function startQueuedArts(n,now){
    !q.g.dead&&q.g.areaIdx===challenge.areaIndex);
  /* one non-boss art per target body at a time, from
     chant to finish; arts aimed at other bodies start
-    in parallel. The boss is not counted and never
-    waits in line, and its art blocks nobody */
+    in parallel, up to ten non-boss arts across the
+    whole screen. Requests past the cap stay queued.
+    The boss is not counted, never waits in line, and
+    its art blocks nobody */
  const busyTgt=new Set(hunt.arts.filter(a=>!a.g.isBoss)
    .map(a=>a.tgt??player));
+ let casting=hunt.arts.filter(a=>!a.g.isBoss).length;
  for(let i=0;i<hunt.artQueue.length;){
    const {g,spec}=hunt.artQueue[i];
    const tgt=hunt.artQueue[i].tgt??player;
-   if(!g.isBoss&&busyTgt.has(tgt)){i++;continue}
+   if(!g.isBoss&&(busyTgt.has(tgt)||casting>=ART_MAX_PARALLEL)){
+     i++;continue}
    hunt.artQueue.splice(i,1);
    /* a target shikigami that fell while waiting drops
       the request; the caster's cooldown is untouched */
@@ -20860,7 +20871,7 @@ function startQueuedArts(n,now){
      /* one 10s cooldown per individual, boss included,
         counted from when the art actually starts */
      g.artReady=now+ART_COOLDOWN;
-     if(!g.isBoss)busyTgt.add(tgt);
+     if(!g.isBoss){busyTgt.add(tgt);casting++}
    }
  }
 }
