@@ -1723,19 +1723,15 @@ function shurikenCount(lv){return onmyoCount(lv);}
 /* the shikigami batch: 1+floor(Lv/100) bodies a
    summoning, +1 per 100 levels, capped at 9999
    (Lv1=1, Lv100=2, Lv1000=11, Lv999800+=9999).
-   Each body also carries the strength coefficient
-   M=1+min(19,floor(Lv/10))+Lv/10000 on attack 20xLv
-   and life 100xLv: M is the army's coefficient, kept
-   so the army does not fall behind at high level once
-   the head count stops. No lifespan: a body stays
+   Each body is plain coefficient x level, like every
+   other hero line: attack 20xLv, life 100xLv (times
+   the form's hpMul), no second level factor. No
+   lifespan: a body stays
    until it falls or a newer summoning pushes the army
    past 9999 alive and the oldest return. */
 function shikigamiCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return Math.min(9999,1+Math.floor(lv/100));}
-function shikiPowerMul(lv){
-  lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return 1+Math.min(19,Math.floor(lv/10))+lv/10000;}
 /* every hero's single-body line is coefficient x level:
    counts grow on their own line (capped at 9999 for
    performance), damage numbers have no ceiling, and no
@@ -1759,13 +1755,13 @@ function kamaAtk(lv){
   return DEBUG_MODE?DEBUG_STAT:HERO_PARAMS.ninja.kama*lv;}
 function shikiAtk(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return DEBUG_MODE?DEBUG_STAT:20*lv*shikiPowerMul(lv);}
+  return DEBUG_MODE?DEBUG_STAT:20*lv;}
 function shikiLife(lv,form){
   if(typeof lv==="string"){form=lv;lv=null;}
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   var hpMul=(typeof SHIKI_CFG!=="undefined"&&form&&
     SHIKI_CFG[form])?SHIKI_CFG[form].hpMul:1;
-  return 100*lv*shikiPowerMul(lv)*hpMul;}
+  return 100*lv*hpMul;}
 function gunPelletCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return Math.min(9999,1+Math.floor((lv-1)/10));}
@@ -8553,8 +8549,8 @@ function throwOfuda(){
    cooldown after a 1s defenceless chant:
    shikigamiCount bodies at once (1 at Lv1, 2 at
    Lv100, 11 at Lv1000, 1000 at Lv99999), each
-   strong in proportion (attack 20xLv x M, life
-   100xLv x M, M=shikiPowerMul). A body has no
+   strong in proportion (attack 20xLv, life
+   100xLv times the form's hpMul). A body has no
    lifespan: it stays until it falls, or a newer
    summoning pushes the total past the hard ceiling
    of 9999 alive and the oldest return first.
@@ -11482,7 +11478,7 @@ function updateShikigami(dt){
     }
     /* no lifespan: a body stays until it falls or the
        ceiling returns it. Its life tracks her level
-       and the strength multiplier as she grows. */
+       as she grows. */
     sh.maxHp=shikiLife(null,sh.form);
     sh.hp=Math.min(sh.hp,sh.maxHp);
     if(sh.grp)sh.grp.visible=!player.hiddenMode;
