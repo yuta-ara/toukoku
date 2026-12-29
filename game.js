@@ -1664,7 +1664,7 @@ function heroAtkMul(){return 1;}
    pace (the dash clearly escapes her), while the swift
    kind at ~4.4-4.6m/s still runs the dash down, so a
    crowd with a swift in it can always close the ring. */
-function heroSpeedMul(){return 1+.05*(hunt?.haste||0);}
+function heroSpeedMul(){return 1.03**(hunt?.haste||0);}
 /* growth is L x P for every hero (Lv10 = 10P):
    侍 life100 katana28 bow8 / レンジャー life90 gun8 /
    忍者 life70 shuriken9 kama22 /
@@ -5921,7 +5921,7 @@ function challengeDamagePlayer(g,reason,dmgMul){
   // Separate per-hit caps and a shared recovery window across all sources.
   dmgTaken=Math.min(dmgTaken,
     Math.max(1,Math.floor((challenge.lifeMax||100)*(g.areaIdx===6?.26:g.isBoss?.45:.32))));
-  dmgTaken=Math.max(1,Math.round(dmgTaken*(reason==="meteor"||reason==="gravehand"?1:Math.pow(.99,hunt.armor))));
+  dmgTaken=Math.max(1,Math.round(dmgTaken*(reason==="meteor"||reason==="gravehand"?1:Math.pow(.97,hunt.armor))));
   if(weapon.kind==="katana"&&reason!=="meteor"&&reason!=="gravehand"&&HuntRules.duel(g,player,challenge.ghosts))
     dmgTaken=Math.max(1,Math.round(dmgTaken*.4));
   hunt.damageReadyAt=game.elapsed+.35;
@@ -19574,7 +19574,7 @@ function expose(g,seconds){
  g.exposed=Math.max(g.exposed||0,game.elapsed+seconds);
  g.burst=null;
 }
-// Local to a fight. Casts queue up FIFO, two at a time.
+// Local to a fight. Casts queue up FIFO, one at a time.
 const enemyArts={
  boost:{stage:2,delay:1.2,r:2.2,color:0x84c6ff,label:'強化　発動前に倒す'},
  wave:{stage:2,delay:1.05,r:2.45,color:0x58eaff,label:'衝撃波　横にかわす'},
@@ -19856,10 +19856,10 @@ function animateGraveHands(a,live){
 /* Enemy arts run through a FIFO queue: every individual
    may request a cast once its own 10s cooldown is up,
    requests line up in the order they were made, and at
-   most two arts execute at the same time. A queued
+   most one art executes at the same time. A queued
    request is dropped if its caster dies or leaves the
    area before its turn comes. */
-const ART_MAX_ACTIVE=2,ART_COOLDOWN=10;
+const ART_MAX_ACTIVE=1,ART_COOLDOWN=10;
 function isCastingArt(g){return !!hunt?.arts?.some(a=>a.g===g)}
 function eraseOneArt(a){
  a.g.casting=false;
@@ -20523,7 +20523,7 @@ function offerBlessing(){
  box.querySelector('h2').textContent='加護を一つ選べ';
  box.querySelector('footer').textContent=(training?'選択から3秒後に主と倒れた敵が復活':'選択後に体力全快')+'　／　加護は何度でも重ねがけ可能';
  $('districtWin').textContent=training?'乱戦場　／　主を撃破':routeName()+'　制圧';
- $('boons').innerHTML=[['烈火','本人の攻撃力 ×1.01','ferocity'],['血潮','撃破時にHP 1%回復','blood'],['金剛','被ダメージ −1%','armor'],['疾風','移動速度 ＋5%','haste']].map(([name,desc,k],i)=>'<button data-choice="'+k+'"><span>'+['焔','滴','盾','風'][i]+'</span><b>'+name+'</b><small>'+desc+'</small><em>取得済み　'+hunt[k]+'</em></button>').join('');
+ $('boons').innerHTML=[['烈火','本人の攻撃力 ×1.03','ferocity'],['血潮','撃破時の回復 ＋最大HPの1%','blood'],['金剛','被ダメージ ×0.97','armor'],['疾風','移動速度 ×1.03','haste']].map(([name,desc,k],i)=>'<button data-choice="'+k+'"><span>'+['焔','滴','盾','風'][i]+'</span><b>'+name+'</b><small>'+desc+'</small><em>取得済み　'+hunt[k]+'</em></button>').join('');
  $('boons').onclick=e=>{
    let btn=e.target.closest('button');if(!btn||box.hidden)return;
    if(!hunt.pending.length||!btn.dataset.choice)return;
