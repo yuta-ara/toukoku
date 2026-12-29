@@ -224,11 +224,13 @@ const HuntRules=(()=>{
    const stage=n%10,loop=Math.floor(n/10);
    return Math.min(1e308,2**stage*5120**loop);
  }
- // XP is enemy level x species weight (boss 50), everywhere.
- // The arena enemy level already carries arenaFactor, so no
- // extra arena multiplier is applied here.
+ // Preserve the former Lv12 training rewards without raising arena HP or damage.
+ // Rounding belongs BEFORE the rank multiplier. Story XP still uses the actual level.
+ const arenaXpBase=12;
  function yieldXp(n,rank,arena,boss,weight){
-   return Math.max(1,Math.round(enemyLevel(n,rank,arena)*(boss?50:weight)))
+   const value=boss?50:weight;
+   if(arena)return Math.max(1,Math.round(arenaXpBase*value))*arenaFactor(rank);
+   return Math.max(1,Math.round(enemyLevel(n,rank,false)*value))
  }
  function curve(area,rank,cycle,chapter=area){
    const stats=baseCurve(area,rank,cycle,chapter);
