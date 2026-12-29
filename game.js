@@ -1,6 +1,7 @@
 
 "use strict";
 const surfacePaths={},soundPaths={},BGM_TRACKS={};
+surfacePaths.fusion="assets/textures/fusion_diff.webp";
 for(const el of document.getElementById('mediaPaths').content.querySelectorAll('[src]')){
  const id=el.dataset.key, path=el.getAttribute('src');
  if(el.tagName==='IMG')surfacePaths[id.replace(/_diff$/,'')]=path;
@@ -42,7 +43,7 @@ async function timed(task,label){
 }
 let firstMusic;
 async function prepare(){
- const names='enemy_normal_cloth enemy_normal_skin enemy_normal_hair enemy_swift_cloth enemy_swift_skin enemy_swift_hair enemy_still_cloth enemy_still_skin enemy_still_hair enemy_screamer_cloth enemy_screamer_skin enemy_screamer_hair enemy_brute_cloth enemy_brute_skin enemy_brute_hair enemy_tough_cloth enemy_tough_skin enemy_tough_hair enemy_god_cloth enemy_god_skin enemy_god_hair enemy_god_accent tunnel wet ceiling cabinet door2 storm blade silk shroud normal brute swift tough screamer still inu_rear inu_sliding inu_closed inu_prayers rusty_metal_02 brown_leather denim_fabric concrete_block_wall concrete_wall_008 rusted_shutter damaged_plaster asphalt_02'.split(' ');
+ const names='fusion enemy_normal_cloth enemy_normal_skin enemy_normal_hair enemy_swift_cloth enemy_swift_skin enemy_swift_hair enemy_still_cloth enemy_still_skin enemy_still_hair enemy_screamer_cloth enemy_screamer_skin enemy_screamer_hair enemy_brute_cloth enemy_brute_skin enemy_brute_hair enemy_tough_cloth enemy_tough_skin enemy_tough_hair enemy_god_cloth enemy_god_skin enemy_god_hair enemy_god_accent tunnel wet ceiling cabinet door2 storm blade silk shroud normal brute swift tough screamer still inu_rear inu_sliding inu_closed inu_prayers rusty_metal_02 brown_leather denim_fabric concrete_block_wall concrete_wall_008 rusted_shutter damaged_plaster asphalt_02'.split(' ');
  const decoder=new OfflineAudioContext(2,1,44100);
  const audio=async path=>timed((async()=>{
    const res=await fetch(path);if(!res.ok)throw Error('HTTP '+res.status);
@@ -7348,7 +7349,7 @@ function updateChallenge(dt){
       nearest.stepT-=dt*(nearest.state==="chase"?1.35:0.9);
       if(nearest.stepT<=0){
         nearest.stepT=rand(0.55,0.8)*kindOf(nearest).stepRate;
-        sndGhostStep(nearestD,spatialMix(nearest.x,nearest.z).pan);
+        playEnemyStep(nearest,nearestD);
       }
     }
     /* a second set of feet, quieter, when another is close:
@@ -7364,7 +7365,7 @@ function updateChallenge(dt){
       second.stepT=(second.stepT||0.3)-dt;
       if(second.stepT<=0){
         second.stepT=rand(0.62,0.9)*kindOf(second).stepRate;
-        sndGhostStep(secondD+7,spatialMix(second.x,second.z).pan);
+        playEnemyStep(second,secondD+7);
       }
     }
   }
@@ -16052,9 +16053,16 @@ function sndFootstep(run,crouch,floor){
 /* THE sound: a wet bare foot peeling off the floor. Peta. Peta.
    Suction release, wet slap, skin ticks, a droplet. Floor changes it;
    hard floors throw a short echo back. Spatial, so direction is clear. */
-function sndGhostStep(dist,pan){
-  var floor=(typeof floorAt==="function"&&W)?floorAt(ghost.x,ghost.z):"concrete";
-  var chase=ghost.state==="chase";
+function playEnemyStep(source,distance){
+  if(source.kind==='god'||source.watched)return;
+  const pan=spatialMix(source.x,source.z).pan;
+  const blocked=!hasLOS(player.x,player.z,source.x,source.z);
+  sndGhostStep(distance+(blocked?6:0),pan*(blocked?.52:1),source);
+}
+function sndGhostStep(dist,pan,source){
+  source=source||ghost;
+  var floor=(typeof floorAt==="function"&&W)?floorAt(source.x,source.z):"concrete";
+  var chase=source.state==="chase";
   var wet=(floor==="tile"||floor==="concrete"||floor==="wood"||floor==="water");
   var body=ghostBody();
   var slap=(wet?0.62:0.3)*body.stepWet;
@@ -16062,12 +16070,12 @@ function sndGhostStep(dist,pan){
   var bossStep=!!ghostTypeOf().boss;
   var pitch=body.stepPitch;
   var stepVol=ghostTypeOf().stepVol;
-  /* in the challenge the nearest kind sets the foot: the brute
+  /* in the challenge the source kind sets the foot: the brute
      lands heavy and low, the swift light and quick, the still
      one barely lands at all */
   if(typeof challenge!=="undefined"&&challenge.active&&
      challenge.nearestKind&&typeof CHALLENGE_KINDS!=="undefined"){
-    var nk=CHALLENGE_KINDS[challenge.nearestKind];
+    var nk=source.kindDef||CHALLENGE_KINDS[challenge.nearestKind];
     if(nk){pitch*=nk.stepPitch;stepVol*=nk.stepVol;
       if(nk.id==="brute"||nk.id==="tough")bossStep=true;}
   }
@@ -20646,15 +20654,40 @@ const apparitions=(()=>{
        -.05*f*bell(px,mw*1.4)*bell(py-lip-mh,h*.17),shade]
    })
  }
+ // Shared microrelief and specular masks, separate from albedo. The low
+ // tier uses the same silhouette without sampling either extra texture.
+ function relief(){
+   return once('relief',()=>{
+     const n=256,pix=new Uint8Array(n*n*4),gloss=new Uint8Array(n*n*4);
+     for(let i=0;i<n*n;i++){
+       const u=tau*(i%n)/n,v=tau*Math.floor(i/n)/n;
+       const a=sin(13*u+3*sin(5*v))+sin(9*v+sin(8*u)),grain=sin(71*u+4*sin(v*6))*sin(v*67);
+       const g=128+43*a+21*grain;
+       pix.set([g,g,g,255],4*i);
+       const s=clamp(113+78*sin(v*2+2*sin(u*4))+27*a,18,245);
+       gloss.set([s,s,s,255],4*i)
+     }
+     return [pix,gloss].map(bytes=>{
+       const map=new T.DataTexture(bytes,n,n);map.magFilter=T.LinearFilter;
+       map.minFilter=T.LinearMipmapLinearFilter;map.generateMipmaps=true;map.needsUpdate=true;return map
+     })
+   })
+ }
  function rig(k,low){
    const root=new T.Group(),body=group(root),motions=[],tints=[];
-   const geometry=(name,make)=>once(k+low+name,make);
+   const geometry=(name,make)=>once('geo:'+k+low+name,make);
    function material(id,color,texture,shine=9,spec=0x252324,glow=.11,vc=false){
-     return once(k+id,()=>{
+     return once('mat:'+k+low+id,()=>{
        const map=texture?pbrTex(texture,'diff',1,1):null;
        if(map)map.wrapS=map.wrapT=THREE.ClampToEdgeWrapping;
        const m=new T.MeshPhongMaterial({map,color,shininess:shine,specular:spec,
          emissive:color,emissiveIntensity:glow,emissiveMap:map,vertexColors:vc});
+       if(!low&&texture&&id!=='locks'){
+         const [reliefMap,wet]=relief();
+         m.bumpMap=reliefMap;m.bumpScale=gold?.00075:id==='visage'?.0019:.004;
+         m.specularMap=wet;
+         if(id==='visage'||id==='skin')m.specular.setHex(0x887e77)
+       }
        return m
      })
    }
@@ -20687,7 +20720,9 @@ const apparitions=(()=>{
        })
      }),mat)
    }
-   const accent=material('piping',0xffffff,null,32,0x595553,.34).clone();
+   const accent=gold?material('piping',0xffffff,null,32,0x595553,.34).clone():
+     (k==='normal'?cloth:skin).clone();
+   if(!gold){accent.vertexColors=false;accent.emissiveIntensity=.18}
    tints.push(accent);
    function face(p,x,y,z,size,twin=false){
      const head=group(p,x,y,z);head.scale.setScalar(size);
@@ -20702,6 +20737,9 @@ const apparitions=(()=>{
          const eyeGroup=group(head,side*.284*x0,.386*y0,.255*Math.sqrt(1-x0*x0)-.043);
          const r=k==='swift'?.034:.018;
          oval(eyeGroup,ink,0,0,0,r*1.18,r,r*.72);
+         const iris=oval(eyeGroup,blood,0,0,r*.64,r*.58,r*.67,r*.25);
+         oval(iris,ink,0,0,.76,.41,.85,.38);
+         motions.push((t,b,w,yaw)=>iris.position.x=r*.31*clamp(yaw,-1,1));
          const glint=oval(eyeGroup,shine,0,r*.28,r*.75,.004,.004,.003);
          motions.push((t,b,w,yaw)=>glint.position.x=r*clamp(yaw,-.65,.65));
        }
@@ -20721,7 +20759,28 @@ const apparitions=(()=>{
            bead.position.y=-.04-.48*f;bead.position.z=.235-.118*f*f;bead.scale.y=.008+.026*f})
        }
      }
-     if(twin)head.rotation.y=-.42;
+     // Wet mouth strands follow the same jaw envelope as the morph.
+     if(!low&&(k==='swift'||k==='screamer')){
+       const insect=k==='screamer',n=insect?7:4;
+       const gel=material('saliva',0xb19c8d,null,92,0xffffff,.13);
+       const enamel=material('tooth',0xb89972,null,26,0x928078,.1);
+       const mouth=group(head,0,insect?-.18:-.245,insect?.12:.124);
+       const palate=oval(mouth,ink,0,.005,-.041,insect?.101:.063,insect?.121:.065,.045);
+       const tongue=oval(mouth,blood,0,insect?-.057:-.032,.002,insect?.07:.044,.021,.029);
+       for(let j=0;j<n;j++){
+         const a=j/(n-1)-.5;
+         const strand=oval(mouth,gel,a*(insect?.18:.103),0,.045,.0019,.045,.0019);
+         if(insect)oval(mouth,enamel,a*.198,.116-a*a*.15,.027,.008,.015+.013*abs(sin(83*j)),.008,a*.43);
+         motions.push((t,b,w)=>{
+           const stretch=.016*pulse(t*3)+.024*w;
+           strand.scale.y=(insect?.106:.055)*(1-a*a*1.45)+stretch;
+           strand.position.y=-stretch;strand.rotation.z=.071*sin(2.6*t+j*.63);
+           tongue.position.y=(insect?-.062:-.038)-stretch
+         })
+       }
+     }
+
+     if(twin){head.rotation.y=-.42;head.scale.x*=-.91;head.scale.y*=1.06}
      return head
    }
    const sides=[-1,1];
@@ -20741,7 +20800,7 @@ const apparitions=(()=>{
        [0,1.51,-.26,.17,.16],[0,1.67,.015,.198,.19],[0,1.57,.29,.285,.23],
        [0,1.22,.51,.31,.18],[0,.99,.55,.123,.12],[0,.73,.55,.116,.088]],.025);
      const ribs=group(body,0,1.45,.18);
-     oval(body,accent,0,1.2,.538,.307,.048,.207);
+     oval(body,accent,0,1.2,.49,.294,.062,.207);
      for(let i=0;i<(low?2:6);i++)oval(ribs,i===0?accent:skin,0,.12-i*.053,i*.045,.253+i*.012,.046,.177);
      head=face(body,0,.71,.79,1.10);
      for(const side of sides)for(const fore of [false,true]){
@@ -20764,40 +20823,60 @@ const apparitions=(()=>{
      motions.push((t,b,w,yaw)=>{spine.scale.x=1+.082*b;ribs.scale.z=1+.15*b;
        head.rotation.set(-.31-.16*w,yaw,PI+.048*sin(t*5),'YXZ')})
    }else if(k==='tough'){
-     // Eleven independently breathing impressions share one continuous skin.
-     const trapped=[[-1,2.46],[-.33,2.3],[.35,2.56],[1.01,2.32],[-1.02,1.53],
-       [-.41,1.37],[.32,1.51],[1.03,1.45],[-.82,.57],[-.12,.52],[.77,.63]];
-     const slab=part(body,geometry('wall',()=>surface(low?30:84,low?24:80,(u,v)=>{
-       const x=(u-.5)*2.84,y=3.02*v;
-       let relief=0,shade=.96;
-       for(const [a,b] of trapped){
-         const dx=x-a,dy=y-b;
-         relief+=.17*bell(dx,.27)*bell(dy,.34)+.14*bell(dx-.19,.065)*bell(dy+.25,.14);
-         shade-=.47*bell(dx,.23)*bell(dy,.33)
-       }
-       const edge=Math.pow(abs(2*u-1),16)+Math.pow(abs(2*v-1),16);
-       return [x+.025*sin(y*12)*edge,y,.126+relief-.089*edge,u,v,relief*.24,shade]
-     },false)),cloth);
-     const rear=part(body,slab.geometry,cloth);rear.rotation.y=PI;rear.scale.z=.7;
-     for(const side of sides)oval(body,skin,side*1.38,1.5,0,.067,1.51,.13);
-     const seal=part(body,once('wallSeal',()=>new T.BoxGeometry(2.77,2.99,.104)),skin,0,1.51,0);
-     const seam=oval(body,accent,0,2.97,.115,1.36,.033,.034);
-     trapped.forEach(([x,y],i)=>{
-       const f=face(body,x,y,.224,.73+.097*sin(i*7));
-       f.scale.x*=.9+.16*cos(i*7.8);f.scale.y*=1+.12*sin(i*1.9);
-       f.rotation.y=.32*sin(i*2.13);
-       if(i===5)head=f;
-       const limb=!low&&hand(body,i%2?1:-1,x+.19,y-.13,.25);
-       motions.push(t=>{
-         const push=pulse(t*(1.04+i*.061)+i*4.37);
-         f.position.z=.20+.155*push;f.rotation.z=sin(i*3.7)*.71+.14*push;
-         f.rotation.x=-.12-.33*push;
-         if(limb){limb.position.z=.22+.19*pulse(t*(1.04+i*.061)+i*4.37-.71);limb.rotation.z=2.5+sin(i)*.55}
-       })
+     // A single continuous skin. Eleven pressure centres follow the painted
+     // anatomy in UV space. No floating face meshes or repeated portraits.
+     const tissue=material('membrane',0xffe8df,'fusion',48,0x81767a,.18,true).clone();
+     motions.push((t,b,w,y,step,walk,rank,boss)=>{
+       tissue.color.setHex(0xffe8df).lerp(accent.color,.19);
+       tissue.emissive.copy(tissue.color)
      });
-     motions.push((t,b,w)=>{slab.morphTargetInfluences[0]=.4+.25*b+.3*w;body.rotation.z=.016*sin(t*1.7)})
+     const membrane=geometry('membrane',()=>{
+       const points=[[.14,.46,.14,.18],[.36,.83,.09,.09],[.66,.89,.095,.135],
+         [.86,.80,.08,.17],[.77,.59,.123,.102],[.556,.69,.09,.07],
+         [.13,.26,.106,.125],[.31,.18,.093,.134],[.52,.10,.075,.082],
+         [.90,.18,.1,.127],[.25,.64,.16,.084]];
+       const waves=[[],[],[],[]];
+       const mesh=surface(low?36:104,low?40:112,(u,v)=>{
+         const x=u-.39,y=v-.504,along=x*.83-y*.56,across=x*.56+y*.83;
+         const mouth=bell(along,.30)*bell(across,.074);
+         const gums=bell(abs(across)-.098,.046)*bell(along,.32);
+         const border=(1-(2*u-1)**16)*(1-(2*v-1)**16);
+         const tension=[0,0,0];let flesh=0;
+         points.forEach(([cx,cy,w,h],i)=>{
+           const bump=bell(u-cx,w)*bell(v-cy,h);
+           tension[i%3]+=bump;flesh+=bump
+         });
+         const dx=2.81*(u-.5)+.017*sin(36*v)+.021*sin(9*v);
+         const dy=v*3.02+.017*sin(22*u+.7);
+         const z=.082+border*(.079+.141*flesh+.086*gums-.074*mouth+
+           .019*sin(61*u+sin(23*v)*3)*sin(27*v)+.089*bell(u-.37,.057)*bell(v-.837,.053));
+         for(let i=0;i<3;i++)waves[i].push(dx,dy,z+.098*border*tension[i]);
+         waves[3].push(dx,dy+border*across*.55*bell(along,.32)*bell(across,.155),z-.023*mouth*border);
+         return [dx,dy,z,u,v,0,.93-.48*mouth+.1*gums]
+       },false);
+       mesh.morphAttributes.position=waves.map(a=>new T.Float32BufferAttribute(a,3));
+       return mesh
+     });
+     const slab=part(body,membrane,tissue);
+     const rear=part(body,membrane,tissue);rear.rotation.y=PI;rear.scale.z=.63;
+     part(body,once('core',()=>new T.BoxGeometry(2.754,2.98,.052)),skin,0,1.51,0);
+     for(const side of sides){
+       const tendon=sweep(body,'edge',skin,[[0,0,0,.045,.09],[.04,.52,0,.083,.14],
+         [0,1.44,0,.072,.124],[.016,2.52,0,.094,.129],[0,3.02,0,.035,.071]],.108);
+       tendon.position.x=side*1.364;tendon.scale.x=side
+     }
+
+     head=group(body,-.34,2.5,.36);
+     motions.push((t,b,w)=>{
+       for(let i=0;i<3;i++){
+         slab.morphTargetInfluences[i]=.1+.84*pulse(t*(1.5+i*.27)+i*2.03);
+         rear.morphTargetInfluences[i]=.33+.29*sin(1.42*t+i*2)
+       }
+       slab.morphTargetInfluences[3]=.26+.25*b+.48*w;
+       body.rotation.z=.014*sin(1.17*t)
+     })
    }else if(k==='screamer'){
-     oval(body,accent,0,.59,.21,.65,.132,.305);
+     oval(body,accent,0,.59,.115,.549,.141,.304);
      const larva=sweep(body,'larva',cloth,[[0,.02,-1.55,.04,.042],[0,.29,-1.23,.41,.51],
        [0,.46,-.92,.52,.62],[0,.58,-.41,.58,.65],[0,.71,-.14,.61,.49],
        [0,1.05,.09,.48,.36],[0,1.31,.08,.3,.21]],.04);
@@ -20807,6 +20886,8 @@ const apparitions=(()=>{
        motions.push(t=>{s.scale.x=(.34+i*.071)*(1+.14*pulse(t*4-i*1.25));s.position.x=.097*sin(t*3-i*.86)})
      }
      if(!low){
+       const rims=new T.InstancedMesh(once('rimHole',()=>new T.TorusGeometry(1,.23,5,10)),skin,68);
+       head.add(rims);rims.frustumCulled=false;
        const pores=new T.InstancedMesh(once('pore',()=>new T.SphereGeometry(1,8,5)),ink,68);
        const d=new T.Object3D();head.add(pores);pores.frustumCulled=false;
        const dots=Array.from({length:68},(_,i)=>{
@@ -20816,8 +20897,10 @@ const apparitions=(()=>{
        motions.push(t=>{
          dots.forEach(([x,y,z,r],i)=>{
            d.position.set(x,y,z+.003);d.scale.setScalar(r*(.56+.55*pulse(5*t-19*y+i*.11)));
-           d.updateMatrix();pores.setMatrixAt(i,d.matrix)
-         });pores.instanceMatrix.needsUpdate=true
+           d.lookAt(2*x,2*y,2*z);
+           d.scale.z*=.29;d.updateMatrix();pores.setMatrixAt(i,d.matrix);
+           d.scale.setScalar(r*1.08);d.updateMatrix();rims.setMatrixAt(i,d.matrix)
+         });pores.instanceMatrix.needsUpdate=rims.instanceMatrix.needsUpdate=true
        });
        swarm(ink,38,(t,i,o)=>o.position.set(.92*sin(i*18+t*3)+.12*cos(t*17+i),
          1.1+.85*sin(i*9+t*2.1)+.12*sin(14*t+i),.84*cos(i+t*3)))
@@ -20834,6 +20917,18 @@ const apparitions=(()=>{
        const trim=sweep(body,'seam',accent,[[0,1.4,.222,.022,.02],[.116,1.75,.254,.032,.017],[.23,2,.15,.036,.014],[.124,2.12,.06,.02,.012]]);
        trim.scale.x=side
      }
+     if(robe||still){
+       const throat=sweep(body,'throat',skin,[[0,1.94,.043,.11,.095],[0,2.11,.082,.129,.108],[0,2.31,.093,.092,.094]],.027);
+       motions.push(t=>{throat.scale.z=1+.15*pulse(t*2.18);throat.position.y=.016*sin(t*2.18)});
+       if(!low)for(let j=0;j<3;j++){
+         const ridge=oval(body,cloth,0,1.65,.219,.078,.121,.041);
+         motions.push(t=>{
+           const p=t*1.46+j*2.05;
+           ridge.position.set(.16*sin(.83*p+j),1.66+.16*cos(p),.186+.037*pulse(p));
+           ridge.scale.z=.023+.035*pulse(p)
+         })
+       }
+     }
      const neck=group(body,duo?-.21:0,still?1.96:2.09,.072);
      if(still||gold){
        // Keep the head in anatomical proportions under the long torso's anisotropic scale.
@@ -20846,21 +20941,37 @@ const apparitions=(()=>{
      oval(neck,skin,0,.14,0,.118,.294,.124);
      head=face(neck,0,still?.65:gold?.54:.414,still?.3:.114,duo?.88:1);
      if(still){
+       // Continuous tissue from jaw to collar follows the tilted cervical joint.
+       sweep(neck,'tornNeck',skin,[[0,-.09,0,.123,.126],[0,.17,.051,.122,.142],[0,.42,.138,.085,.084],[0,.61,.232,.122,.111]],.14);
        neck.rotation.z=1.42;
        for(let j=0;j<6;j++){
          const drip=oval(neck,skin,-.21,.36+.046*j,.096,.021,.025,.016);
          motions.push(t=>{const h=.15+.17*pulse(1.8*t+j);
-           drip.scale.x=h;drip.position.x=-.18-h})
+           drip.scale.x=h*1.5;drip.position.x=-.18-h*1.5;drip.rotation.z=.11*sin(t*2+j)})
        }
      }
      if(duo){
        const second=face(body,.254,2.425,.215,.89,true);
        oval(body,skin,.24,2.204,.093,.14,.246,.136,-.31);
        oval(body,skin,.228,1.91,.027,.283,.388,.256,-.32);
+       // Paired rib cages strain against one fused centre. Each has its own breathing phase.
+       for(const side of sides){
+         const cage=group(body,side*.208,1.68,.001);
+         const half=sweep(cage,'ribMass',skin,[[0,-.68,0,.204,.25],[0,-.39,.052,.244,.32],
+           [0,-.08,.06,.28,.349],[0,.222,.029,.325,.321],[0,.39,0,.235,.245],[0,.546,.04,.107,.13]],.036);
+         const back=sweep(cage,'vertebrae',skin,[[0,-.64,-.165,.028,.03],[0,-.23,-.34,.04,.044],[0,.24,-.327,.05,.06],[0,.51,-.144,.025,.032]]);
+         motions.push((t,b,w,y,step,walk)=>{
+           const heave=sin(t*(side>0?2.33:1.55)+side*1.71);
+           cage.rotation.z=-side*(.087+.075*heave);
+           half.scale.z=1+.053*heave+.045*walk*sin(2*step-.54);
+           cage.position.y=1.68+.027*heave
+         })
+       }
+       sweep(body,'sternum',skin,[[0,.91,.27,.061,.042],[0,1.31,.348,.124,.092],[0,1.78,.36,.107,.061],[0,2.01,.26,.068,.059]],.105);
        const small=hand(body,-1,.095,1.19,.46);
        oval(body,skin,.055,1.31,.375,.072,.19,.122,.42);
        motions.push((t,b,w)=>{second.rotation.set(.29-.16*w,-.48+.23*b,-.29-.14*b);small.rotation.z=.48*sin(t*3.4)});
-       if(!low)swarm(shine,14,(t,i,o)=>{
+       if(!low)swarm(material('milk',0xe9e0bc,null,54,0xc8c1a7,.17),14,(t,i,o)=>{
          const u=(t*1.13+i*.618)%1;
          o.position.set(.09+u*.54*sin(i*4),1.34+.48*u-1.78*u*u,.39+.57*u);
          o.scale.setScalar((1-u)*(.4+1.1*pulse(t*2)))
@@ -20878,7 +20989,8 @@ const apparitions=(()=>{
          const n=low?4:10;
          for(let j=0;j<n;j++){
            const a=j/n;
-           oval(wing,wm,side*(.32+.26*a),.43-.76*a,-.04*j,.082+.12/n,.78-.18*a,.04,-side*(.62+a*1.27))
+           const feather=oval(wing,wm,side*(.32+.26*a),.43-.76*a,-.04*j,.082+.12/n,.78-.18*a,.04,-side*(.62+a*1.27))
+           motions.push(t=>feather.rotation.x=.13*sin(t*1.26-a*1.8-pair*.6))
          }
          motions.push((t,b,w,y,s,v,rank)=>{wing.visible=!pair||rank>=3;wing.rotation.z=side*(-.41+.05*sin(t*1.4-pair*.4)-pair*.69);wing.scale.setScalar((.96+rank*.063)*(pair?.76:1))})
        }
@@ -21009,11 +21121,14 @@ const apparitions=(()=>{
    panel.innerHTML='<div style="position:absolute;top:6px;left:8px;right:6px;display:flex;gap:4px;flex-wrap:wrap">'+
     select('species',['白装束','焚児','混漢','肉壁','忌蟲','嫻死','神'])+select('rankView',[1,2,3,4,5].map(n=>'ランク '+n))+
     select('distance',['全身','1m','3m','5m','10m','20m'])+select('action',['接近','静止','予兆','注視'])+
-    select('lightView',['明所','夜間'])+'<a href="./" style="color:white;padding:6px">戻る</a></div>'+
+    select('lightView',['明所','夜間'])+'<button id="faceZoom">顔</button><button id="freezeRig">停止</button>'+'<a href="./" style="color:white;padding:6px">戻る</a></div>'+
     '<div style="position:absolute;bottom:7px;left:10px">向き <input id="turnView" type="range" min="-180" max="180" value="0"> <span id="meter"></span></div>';
    $('app').appendChild(panel);
    for(const el of $('app').children)if(el!==panel&&el!==$('gl')&&!el.contains($('gl')))el.style.display='none';
    $('gl').style.cssText='display:block;visibility:visible;position:absolute;inset:0;opacity:1;z-index:500';
+   let zoom=false,paused=false;
+   $('faceZoom').onclick=()=>{$('faceZoom').textContent=(zoom=!zoom)?'全体':'顔'};
+   $('freezeRig').onclick=()=>{$('freezeRig').textContent=(paused=!paused)?'再開':'停止'};
    const models={};let last=0,clock=0,count=0,since=0;
    function show(ms){
      const k=keys[$('species').selectedIndex],kind=CHALLENGE_KINDS[k];
@@ -21025,15 +21140,19 @@ const apparitions=(()=>{
      for(const id in models)models[id].root.visible=id===k;
      const a=models[k],angle=Number($('turnView').value)*PI/180;
      const dt=min(.1,(ms-last)/1000);last=ms;
-     if(mode!==1&&!(mode===3&&k==='still'))clock+=dt;
+     if(!paused&&mode!==1&&!(mode===3&&k==='still'))clock+=dt;
      a.root.scale.set(x,y,x);a.root.rotation.y=angle;
      a.animate(clock,mode===2?1:0,k==='swift'?clamp(-angle,-2.75,2.75):0,clock*(k==='swift'?11:4),mode===0?1:0,rank,false);
      const night=$('lightView').selectedIndex;
      fill.intensity=night?.24:.6;key.intensity=night?.29:1.45;rim.intensity=night?.68:1.8;
      cam.aspect=view.w/view.h;cam.updateProjectionMatrix();
      cam.position.set(0,$('distance').selectedIndex?1.62:height*.46,dist);
+     if(zoom){
+       a.head.getWorldPosition(cam.position);
+       cam.position.z+=k==='tough'?1.88:k==='screamer'?2.39:k==='god'?1.94:1.18
+     }
      renderer.info.reset();renderer.render(room,cam);count++;
-     if(ms-since>800){$('meter').textContent=Math.round(count*1000/(ms-since))+' fps ／ '+renderer.info.render.triangles+' 三角形';since=ms;count=0}
+     if(ms-since>800){$('meter').textContent=Math.round(count*1000/(ms-since))+' fps ／ '+renderer.info.render.triangles+' 三角形 ／ '+renderer.info.render.calls+' draws';since=ms;count=0}
      requestAnimationFrame(show)
    }
    requestAnimationFrame(show)
