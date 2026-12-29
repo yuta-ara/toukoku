@@ -5195,56 +5195,31 @@ function advanceArenaReturn(dt){
      !boss?.dead||boss.areaIdx!==ARENA_INDEX||!boss.isBoss||!(boss.respawnT>0))return;
   boss.respawnT=Math.max(0,boss.respawnT-dt);
   if(boss.respawnT>1e-8)return;
+  // Preflight the wave as a unit. No partial revivals or false banner while waiting.
+  const anchors=W.arenaReturns.filter(p=>dist2d(p.x,p.z,player.x,player.z)>=18&&
+    areaAtPos(p.x,p.z)===ARENA_INDEX&&isReachableGround(p.x,p.z)&&!pointBlocked(p.x,p.z,.8,true));
+  if(!anchors.length){boss.respawnT=1;return}
   for(const g of challenge.ghosts){
-    if(g.dead&&g.areaIdx===ARENA_INDEX)respawnChallengeGhost(g);
+    if(!g.dead||g.godSummon||g.areaIdx!==ARENA_INDEX)continue;
+    let zone=anchors[0];
+    for(const p of anchors)if(dist2d(p.x,p.z,g.x,g.z)<dist2d(zone.x,zone.z,g.x,g.z))zone=p;
+    respawnChallengeGhost(g,zone);
   }
   challenge.bossDown=false;challenge.bossKilledNow=false;
   assignChallengeRender();drawMinimap();
   showBossBanner("乱戦場の主が復活");
 }
-function respawnChallengeGhost(g){
-  /* god-summoned bodies are one cast's horde, not arena
-     population: they stay dead, so summoning cannot
-     permanently grow (or god-ify) the arena roster */
-  if(g.godSummon)return;
+function respawnChallengeGhost(g,zone){
   g.respawnT=0;
-  var zone=null,zoneD=1e18,fallback=null,fallbackD=-1;
-  (W.safeZones||[]).forEach(function(sz){
-    if(challenge.worldMode&&g.areaIdx>=0&&
-       areaAtPos(sz.x,sz.z)!==g.areaIdx)return;
-    if(!isReachableGround(sz.x,sz.z))return;
-    var pd=dist2d(sz.x,sz.z,player.x,player.z);
-    if(pd>fallbackD){fallbackD=pd;fallback=sz;}
-    if(pd<18)return;
-    var d=dist2d(sz.x,sz.z,g.x,g.z);
-    if(d<zoneD){zoneD=d;zone=sz;}
-  });
-  /* respawn is always at least 15m from the hero: the
-     zone centre must be 18m away (spawn scatter is at
-     most ~2.6m), otherwise wait and retry in 1s instead
-     of reviving on top of the player */
-  if(!zone){g.respawnT=1;return;}
-  var sp=null;
-  if(zone){
-    for(var tries=0;tries<24&&!sp;tries++){
-      var a=rand(0,Math.PI*2);
-      var r=(zone.r||3.3)*rand(0.15,0.8);
-      var x=zone.x+Math.cos(a)*r,z=zone.z+Math.sin(a)*r;
-      if(pointBlocked(x,z,0.8,true))continue;
-      if(!isReachableGround(x,z))continue;
-      sp={x:x,z:z};
-    }
-    if(!sp)sp=nearestReachableGround(zone.x,zone.z)||
-      {x:zone.x,z:zone.z};
-  }else{
-    /* no barrier on the ground (should not happen in
-       play: the town always carries one now) */
-    sp=nearestReachableGround(g.homeX,g.homeZ)||
-      {x:g.homeX,z:g.homeZ};
+  // The anchor itself has passed both clearance and distance checks.
+  let sp=zone;
+  for(let tries=0;tries<24;tries++){
+    const a=rand(0,Math.PI*2),r=zone.r*rand(.15,.8);
+    const x=zone.x+Math.cos(a)*r,z=zone.z+Math.sin(a)*r;
+    if(dist2d(x,z,player.x,player.z)<15||areaAtPos(x,z)!==ARENA_INDEX||
+       pointBlocked(x,z,.8,true)||!isReachableGround(x,z))continue;
+    sp={x,z};break
   }
-  if(challenge.worldMode&&g.areaIdx>=0){
-    var rc3=clampToDistrict(g.areaIdx,sp.x,sp.z,1.5);
-    sp.x=rc3.x;sp.z=rc3.z;}
   var home=(W&&(W.town||W.linked))?challengeDistrict(sp.x,sp.z):
     {x:sp.x,z:sp.z,name:g.district};
   g.homeX=home.x;g.homeZ=home.z;g.district=home.name;
@@ -18124,7 +18099,8 @@ async function buildWorld(){
           hp.x,hp.z+0.9,0);
       });
   }
-  safeZone(-34,0);safeZone(34,0);safeZone(0,34);
+  // Arena respawn anchors are independent of the disabled player protection zones.
+  W.arenaReturns=[[-34,0],[34,0],[0,34]].map(([x,z])=>({x,z,r:CFG.safeRadius}));
   [[-48,-30],[48,-30],[-48,30],[48,30]].forEach(
     function(off){
       B(1.1,2.1,0.7,off[0],off[1],M.locker,{});
