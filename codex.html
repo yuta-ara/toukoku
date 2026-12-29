@@ -1,6 +1,50 @@
 <!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>逃刻｜図鑑</title><link rel="icon" href="mark.svg"><style>
-:root{color-scheme:dark;--ink:#e9e6dd;--low:#a4aeb2;--line:#394248;--hot:#d69f82}*{box-sizing:border-box}body{margin:0;background:#101719;color:var(--ink);font:15px/1.65 system-ui,sans-serif}main{max-width:1120px;margin:auto;padding:16px 18px 40px}header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px}h1{font:700 24px/1.3 serif;letter-spacing:.14em;margin:0}h2{font:700 26px/1.4 serif;margin:2px 0 10px}h3{font-size:15px;color:var(--hot);margin:16px 0 4px}a,button{color:var(--ink)}a{font-size:14px}button,select{font:inherit;background:#222d32;color:inherit;border:1px solid var(--line);border-radius:5px;padding:8px 12px;cursor:pointer}button[aria-selected=true],button[aria-pressed=true]{background:#704436;border-color:#c29886;color:#fff}nav,.families,.ranks{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0}.families button,.ranks button{flex:1;min-width:80px}.ranks button{min-width:100px;padding:8px}.ranks small{display:block;color:#d8c8bd;font-size:11px}.layout{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:18px}.viewer{background:#141b20;border:1px solid var(--line);border-radius:6px;overflow:hidden;align-self:start}iframe{display:block;width:100%;aspect-ratio:1.65;min-height:210px;border:0}.viewer p{color:var(--low);font-size:12px;margin:8px 12px}.sheet{padding:14px 16px;background:#1b2528;border:1px solid var(--line);border-radius:6px}.eyebrow{font-size:12px;color:var(--hot);letter-spacing:.06em}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0}.stat{background:#121a1d;padding:9px;border-radius:4px;color:var(--low);font-size:12px}.stat b{display:block;font-size:23px;color:var(--ink);font-weight:600}.note{font-size:12px;color:var(--low)}.hero-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px}.hero-grid h2{font-size:22px}.hero-grid p{margin:6px 0}.table{width:100%;border-collapse:collapse}.table td,.table th{padding:8px 6px;text-align:left;border-bottom:1px solid var(--line)}.table td:last-child{text-align:right}.record-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px}.record-grid .stat{padding:14px}[hidden]{display:none!important}@media(max-width:700px){main{padding:12px 12px 30px}.layout{grid-template-columns:1fr}.ranks button{min-width:92px}.families button{min-width:72px}.sheet{padding:12px}.stats .stat b{font-size:20px}}
+:root{color-scheme:dark;--bg:#111110;--ink:#e8e6e1;--muted:#9c9a94;--line:#2c2c2a;--accent:#c19a6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 system-ui,sans-serif}
+main{max-width:960px;margin:auto;padding:24px 20px 56px}
+header{display:flex;justify-content:space-between;align-items:baseline;padding-bottom:16px;border-bottom:1px solid var(--line)}
+h1{font:600 22px/1.3 serif;letter-spacing:.18em;margin:0}
+h2{font:600 26px/1.4 serif;margin:4px 0 8px}
+h3{font-size:12px;font-weight:600;letter-spacing:.12em;color:var(--muted);margin:24px 0 4px}
+p{margin:6px 0}
+a{color:var(--muted);font-size:14px;text-underline-offset:3px}
+button{font:inherit;color:var(--muted);background:none;border:0;padding:8px 4px;cursor:pointer}
+button:hover{color:var(--ink)}
+nav{display:flex;gap:24px;margin:4px 0 20px;border-bottom:1px solid var(--line)}
+nav button{padding:12px 2px;margin-bottom:-1px;border-bottom:2px solid transparent}
+nav button[aria-selected=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.families,.ranks{display:flex;flex-wrap:wrap;margin:0 0 4px}
+.families button,.ranks button{flex:1 1 auto;min-width:76px;padding:10px 6px;border-bottom:1px solid var(--line);text-align:center}
+.families small,.ranks small{display:block;font-size:11px;opacity:.65;margin-top:1px}
+.families button[aria-pressed=true],.ranks button[aria-pressed=true]{color:var(--accent);border-bottom:2px solid var(--accent);padding-bottom:9px}
+.ranks{margin-bottom:24px}
+.layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:36px;align-items:start}
+.viewer{border-top:1px solid var(--line);padding-top:12px}
+iframe{display:block;width:100%;aspect-ratio:1.65;min-height:210px;border:0;background:#000}
+.viewer p{color:var(--muted);font-size:12px;margin:10px 0 0}
+.eyebrow{font-size:12px;letter-spacing:.1em;color:var(--muted)}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:20px 0 4px}
+.stat{border-top:1px solid var(--line);padding-top:8px;color:var(--muted);font-size:12px}
+.stat b{display:block;font-size:24px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.35}
+.note{font-size:12px;color:var(--muted);margin-top:20px}
+.hero-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:8px 36px}
+.hero-grid article{border-top:1px solid var(--line);padding:20px 0 8px}
+.hero-grid h2{font-size:22px;margin-top:0}
+.table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.table td,.table th{padding:9px 2px;text-align:left;border-bottom:1px solid var(--line)}
+.table td:last-child{text-align:right}
+.record-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:20px 16px;margin:16px 0 4px}
+[hidden]{display:none!important}
+@media(max-width:700px){
+ main{padding:18px 16px 44px}
+ .layout{grid-template-columns:1fr;gap:28px}
+ nav{gap:18px}
+ .families button,.ranks button{min-width:64px;padding:9px 2px}
+ .stats{gap:12px}
+ .stat b{font-size:20px}
+}
 </style></head><body><main><header><h1>逃刻　図鑑</h1><a href="index.html">タイトルへ戻る</a></header><nav><button data-tab="enemies" aria-selected="true">怪異図鑑</button><button data-tab="heroes" aria-selected="false">主人公</button><button data-tab="records" aria-selected="false">討伐・進行記録</button></nav>
 <section id="enemies"><div class="families" id="families"></div><div class="ranks" id="ranks"></div><div class="layout"><div class="viewer"><iframe title="怪異の3D鑑賞" id="model" style="visibility:hidden" allow="autoplay"></iframe><p>実際の戦闘用3Dモデル。照明・距離・向き・動作を変更できます。種族とランクは上のボタンから選択してください。</p><p id="modelStatus" role="status">3Dモデルを読み込み中… <a href="index.html?study=1" target="_blank" rel="noopener">鑑賞画面を直接開く</a></p></div><article class="sheet" id="enemyInfo"></article></div></section>
 <section id="heroes" hidden><div id="heroInfo" class="hero-grid"></div><p class="note">生命力と基本攻撃力はレベルに応じて上昇します。弓は矢の本数、式神は召喚数なども成長します。加護などの補正は含みません。</p></section>
@@ -9,7 +53,7 @@
 'use strict';
 const F=[['normal','幽霊'],['swift','呪霊'],['brute','鬼族'],['tough','妖怪'],['screamer','妖蟲'],['still','死神'],['god','神族']];
 const order=['normal','swift','brute','tough','screamer','still','god'];
-const familyDesc={normal:'人の姿を残した怨霊。近づくと逃げ道を奪う。',swift:'呪いが宿った俊敏な怪異。速度を生かして距離を詰める。',brute:'強烈な一撃を振るう鬼族。攻撃の予兆を見て間合いを外せ。',tough:'異形の肉体を持つ耐久型。連続攻撃で少しずつ削る。',screamer:'群れを呼び寄せる妖蟲。包囲される前に処理したい。',still:'注視されると動きを止める死神系。視線を外すと危険。',god:'圧倒的な基礎能力を持つ神格。2周目以降の乱戦場で出会う。'};
+const familyDesc={normal:'人の姿を残した怨霊。近づくと逃げ道を奪う。',swift:'呪いが宿った俊敏な怪異。速度を生かして距離を詰める。',brute:'強烈な一撃を振るう鬼族。攻撃の予兆を見て間合いを外せ。',tough:'異形の肉体を持つ耐久型。連続攻撃で少しずつ削る。',screamer:'群れを呼び寄せる妖蟲。包囲される前に処理したい。',still:'正面60度・50m以内で見ている間だけ動きが止まる死神系。目をそらすと動いてくる。',god:'圧倒的な基礎能力を持つ神格。2周目以降の修羅界（乱戦場）で出会う。'};
 const lore={
 '白装束':'白い布に包まれ、夜の道をさまよう死者。','縫い女':'見えない糸を操り、足を止める亡霊。','釘打ち':'怨念を釘に託して近づく者を縛る。','喪主':'葬列を離れられず、迷い込んだ者を引き留める。','鳥居守':'鳥居に留まり、通る者の動きを封じる。',
 '焚児':'焼け焦げた呪いに突き動かされる。','這い影':'低い姿勢で不意に距離を詰める影。','針鼠':'鋭い棘をまとう呪霊。','糸引き':'糸のような呪いで進路を断つ。','火車':'火を従え、猛烈な速さで襲来する。',
@@ -18,9 +62,9 @@ const lore={
 '忌蟲':'不気味な声で周囲の怪異を誘い出す。','呼子':'仲間を呼ぶ声が闇に響く。','産声':'異様な産声を上げ、群れを呼び集める。','空洞':'空洞から響く音が怪異を誘う。','絞首花':'花を思わせる奇怪な形の群れの呼び手。',
 '嫻死':'視線が外れる瞬間を待ち、地の底へ引きずり込む。','逆さ姫':'逆さの姿で迫る死神。','花嫁':'彼岸から迎えに来る花嫁姿の死神。','星喰い':'夜空を喰らうかのような死の気配。','日蝕':'光を覆い隠す最上位の死神。',
 '名もなき神':'名も由来も知られない神格。','ティタン':'巨大な力を体現する神格。','オリンポスの神々':'複数の神威を思わせる存在。','創造神':'天変地異を操る神格。','始源神':'始まりの光を携えた最上位の神。'};
-const arts={kanashibari:'金縛り系の拘束。予兆の範囲から離れる。',bind:'拘束の術。進路を変えて逃れる。',boost:'周囲の怪異を強化する。',wave:'衝撃波。横方向へ退避する。',spikes:'地面から棘が出現する。赤い予兆から離れる。',gather:'周囲の怪異を呼び集め、一斉に追跡させる。',gravehand:'地面から手が出現する防御不可の攻撃。円の外へ出る。',call:'別の怪異を援軍として召喚する。本街道で発動。',meteor:'隕石による防御不可の攻撃。予兆の円から出る。'};
+const arts={kanashibari:'金縛り系の拘束。予兆の範囲から離れる。',bind:'拘束の術。進路を変えて逃れる。',boost:'自身を強化する（疾走・硬化）。',wave:'衝撃波。横方向へ退避する。',spikes:'地面から棘が出現する。赤い予兆から離れる。',gather:'周囲の怪異を呼び集め、一斉に追跡させる。',gravehand:'地面から手が出現する攻撃。金剛・一騎討ちによる軽減が効かない。円の外へ出る。',call:'別の怪異を援軍として召喚する。本街道で発動。',meteor:'隕石による攻撃。金剛・一騎討ちによる軽減が効かない。予兆の円から出る。'};
 const pattern={single:'単発',speed:'速度強化',armor:'防御強化',repeat:'連続',pair:'二方向',fork:'二股',fan:'扇状',row:'列状',cross:'十字',ring:'環状',giant:'拡大範囲',tough:'肉壁系を召喚',still:'死神系を召喚'};
-const H=[['samurai','侍',100,3.05,4.44,'刀：28×Lv／弓：矢1本8','次元斬','接近戦なら刀の広い攻撃範囲、離れた敵には弓の連射。高い生命力を生かして押し切る。'],['gun','レンジャー',90,2.9,4.2,'銃：8×Lv／榴弾：複数敵への範囲攻撃','浮遊砲台','距離を取りながら銃撃し、敵が固まったところを榴弾で攻撃。砲台を活用して継続火力を確保。'],['ninja','忍者',70,4.25,6.25,'手裏剣：9×Lv／鎖鎌：22×Lv','影分身','足の速さを使って包囲を回避し、手裏剣で削る。複数の敵が近づけば鎖鎌で一掃。'],['onmyo','陰陽師',60,2.8,4,'御札：6×Lv／式神：20×Lv×強化倍率','式神召喚','移動方向を意識して御札を飛ばし、式神を使いながら敵から距離を保つ。式神は守備と攻撃、加護回収にも活用できる。']];
+const H=[['samurai','侍',100,3.05,4.44,'刀：28×Lv／弓：64×Lv（直射）','次元斬','接近戦なら刀の広い攻撃範囲、離れた敵には弓の連射。高い生命力を生かして押し切る。'],['gun','レンジャー',90,2.9,4.2,'銃：8×Lv／榴弾：108×Lv（単発・範囲攻撃）','浮遊砲台','距離を取りながら銃撃し、敵が固まったところを榴弾で攻撃。砲台を活用して継続火力を確保。'],['ninja','忍者',70,4.25,6.25,'手裏剣：9×Lv／鎖鎌：22×Lv','影分身','足の速さを使って包囲を回避し、手裏剣で削る。複数の敵が近づけば鎖鎌で一掃。'],['onmyo','陰陽師',60,2.8,4,'御札：6×Lv／式神：20×Lv','式神召喚','移動方向を意識して御札を飛ばし、式神を使いながら敵から距離を保つ。式神は守備と攻撃の両方に活用できる。加護は怪異を倒した時点で自動で得られる。']];
 const $=id=>document.getElementById(id),familyName=k=>F.find(x=>x[0]===k)[1];
 let family='normal',rank=1,tab='enemies',loaded=false;
 const model=$('model');
@@ -38,7 +82,7 @@ function enemyRender(){
  $('families').innerHTML=F.map(([k,n])=>'<button data-family="'+k+'" aria-pressed="'+(k===family)+'">'+n+'<small style="display:block;font-size:11px">'+HuntRules.enemies.find(e=>e.family===k).name+'</small></button>').join('');
  $('ranks').innerHTML=pool.map(e=>'<button data-rank="'+e.rank+'" aria-pressed="'+(rank===e.rank)+'">ランク '+e.rank+'<small>'+e.name+'</small></button>').join('');
  const e=pool.find(e=>e.rank===rank),god=e.family==='god';
- $('enemyInfo').innerHTML='<div class="eyebrow">'+familyName(family)+'　／　ランク '+e.rank+'</div><h2>'+e.name+'</h2><p>'+lore[e.name]+'</p><p>'+familyDesc[family]+'</p><div class="stats">'+[['基礎体力',e.hp],['基礎攻撃力',e.atk],['移動速度',e.speed+' m/s']].map(([k,v])=>'<div class="stat">'+k+'<b>'+v+'</b></div>').join('')+'</div><h3>特殊能力</h3><strong>'+(god?'神技（ランダム発動）':e.skill)+'</strong><p>'+(god?'有象無象召喚・天の怒り・マグマ噴出・原初の光。発動の予兆を確認して退避する。':arts[e.art]+'　発動形式：'+(pattern[e.pattern]||e.pattern))+'</p><h3>出現条件</h3><p>'+(god?'2周目以降の乱戦場。':'本街道・乱戦場。')+' ランク '+e.rank+' は'+(e.rank===5?'5周目以降':e.rank+'周目')+'に対応。'+(!god?' 特殊技解禁の基準：'+e.unlock:'')+'</p><p class="note">基礎能力はゲームの種族データから取得。実戦の数値は敵Lv・補正で変化します。ランクは敵個体の系統内の段階であり、敵Lvとは別です。</p>';
+ $('enemyInfo').innerHTML='<div class="eyebrow">'+familyName(family)+'　／　ランク '+e.rank+'</div><h2>'+e.name+'</h2><p>'+lore[e.name]+'</p><p>'+familyDesc[family]+'</p><div class="stats">'+[['基礎体力',e.hp],['基礎攻撃力',e.atk],['移動速度',e.speed+' m/s']].map(([k,v])=>'<div class="stat">'+k+'<b>'+v+'</b></div>').join('')+'</div><h3>特殊能力</h3><strong>'+(god?'神技（ランダム発動）':e.skill)+'</strong><p>'+(god?'有象無象召喚・天の怒り・マグマ噴出・原初の光。発動の予兆を確認して退避する。':arts[e.art]+'　発動形式：'+(pattern[e.pattern]||e.pattern))+'</p><h3>出現条件</h3><p>'+(god?'2周目以降の修羅界（乱戦場）。':'本街道・修羅界（乱戦場）。')+' ランク '+e.rank+' は'+(e.rank===5?'5周目以降':e.rank+'周目')+'に対応。'+(!god?' 特殊技解禁の基準：'+e.unlock:'')+'</p><p class="note">基礎能力はゲームの種族データから取得。実戦の数値は敵Lv・補正で変化します。ランクは敵個体の系統内の段階であり、敵Lvとは別です。</p>';
  syncModel();
 }
 $('families').onclick=e=>{const b=e.target.closest('button');if(b){family=b.dataset.family;rank=1;enemyRender()}};
@@ -48,7 +92,7 @@ function records(){
  let r={};try{r=JSON.parse(localStorage.getItem('toukoku.record.v1')||'{}')||{}}catch{}
  const num=n=>typeof n==='number'?n.toLocaleString('ja-JP'):String(n||0);
  const stage=r.bestStage||0,cleared=r.cleared||0;
- const items=[['最高到達',stage?Math.floor((stage-1)/10+1)+'周目 '+((stage-1)%10+1)+'面':'未記録'],['最高制圧面数',num(cleared)],['最高主人公Lv',num(r.bestLevel)],['乱戦場最高階級',num(r.bestRank)],['累計討伐',num(r.total)],['主討伐',num(r.kills?.boss)]];
+ const items=[['最高到達',stage?Math.floor((stage-1)/10+1)+'周目 '+((stage-1)%10+1)+'面':'未記録'],['最高制圧面数',num(cleared)],['最高主人公Lv',num(r.bestLevel)],['修羅界最高階級',num(r.bestRank)],['累計討伐',num(r.total)],['主討伐',num(r.kills?.boss)]];
  $('recordStats').replaceChildren(...items.map(([k,v])=>{const d=document.createElement('div');d.className='stat';d.textContent=k;const b=document.createElement('b');b.textContent=v;d.append(b);return d}));
  $('jobRecords').innerHTML=H.map(([k,n])=>'<tr><td>'+n+'</td><td>'+num(r.jobs?.[k]||0)+'</td></tr>').join('');
  $('killRecords').innerHTML=HuntRules.enemies.map(e=>'<tr><td>'+familyName(e.family)+'　'+e.name+'</td><td>'+num(Number(r.kills?.[e.name]||0))+'</td></tr>').join('');

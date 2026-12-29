@@ -1707,8 +1707,10 @@ function katanaAtk(lv=hero.level){
    capped at 9999 for performance; damage numbers are
    coefficient x level with no ceiling. Talismans:
    1+floor((Lv-1)/2) a throw (Lv100=50, Lv1000=500),
-   each 6xLv, at most 99 dealt to one ghost and at most
-   ofudaVolleyCap (594xLv) taken by one enemy per throw.
+   each 6xLv, at most 9999 dealt to one ghost
+   (OFUDA_ASSIGN_CAP) and at most ofudaVolleyCap
+   (594xLv, i.e. 99 talismans' worth of damage) taken
+   by one enemy per throw.
    Past 600 in one throw they bundle into sheaves. */
 function onmyoCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
@@ -6069,9 +6071,15 @@ function challengeDamagePlayer(g,reason,dmgMul){
      carries its own increase and is not counted twice */
   if(g.isBoss&&bossEnraged(g)&&reason!=="orb")
     dmgTaken=Math.round(dmgTaken*1.3);
-  // Separate per-hit caps and a shared recovery window across all sources.
-  dmgTaken=Math.min(dmgTaken,
-    Math.max(1,Math.floor((challenge.lifeMax||100)*(g.areaIdx===6?.26:g.isBoss?.45:.32))));
+  /* No per-hit cap as a share of maximum life: what lands
+     is the enemy's own attack (atkValue, scaled above by
+     the source multiplier / breath 0.8 / enraged-boss 1.3)
+     times the defence corrections -- Kongou armour
+     x0.97 per stack, then the katana duel x0.4 -- with
+     only the shared 0.35s recovery gate (damageReadyAt,
+     set below) spacing hits from every source. Exception:
+     meteor and gravehand ignore both Kongou and the duel
+     reduction, so their full attack lands. */
   dmgTaken=Math.max(1,Math.round(dmgTaken*(reason==="meteor"||reason==="gravehand"?1:Math.pow(.97,hunt.armor))));
   if(weapon.kind==="katana"&&reason!=="meteor"&&reason!=="gravehand"&&HuntRules.duel(g,player,challenge.ghosts))
     dmgTaken=Math.max(1,Math.round(dmgTaken*.4));
@@ -8416,14 +8424,18 @@ function swingKama(){
    dealt to different ghosts, aimed cone first, so the fan
    rakes a crowd instead of stacking on one body.
    One throw can take at most ofudaVolleyCap (594xLv
-   = 99 talismans) off any one enemy. Interval stays
-   0.55s, each talisman 6xLv.
-   The dealing follows the cap: a ghost is dealt at
-   most 99 talismans from one throw, dealt first to
-   the ghost nearest the aim, so a boss under the
-   crosshair takes the whole 99 and the surplus goes
-   to the next ghost. The surplus is not
-   poured into a body that cannot take it: it flies
+   = 99 talismans' worth of damage) off any one enemy;
+   that coefficient-x-level damage cap is unchanged.
+   Interval stays 0.55s, each talisman 6xLv.
+   The dealing follows the assignment cap: a ghost is
+   dealt at most 9999 talismans from one throw
+   (OFUDA_ASSIGN_CAP, the same 9999 ceiling as every
+   other count), dealt first to the ghost nearest the
+   aim, so a boss under the crosshair takes the whole
+   fan (a throw itself never exceeds 9999) and any
+   surplus past the cap would go to the next ghost.
+   The surplus is not poured into a body that cannot
+   take it: it flies
    on unassigned and picks up the next unsaturated
    ghost it comes within homing reach of (a farther
    crowd, a fresh respawn), and a talisman that
@@ -8442,7 +8454,7 @@ function ofudaVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return DEBUG_MODE?DEBUG_STAT:594*lv;}
 var OFUDA_ENTITY_MAX=600;
-var OFUDA_ASSIGN_CAP=99;
+var OFUDA_ASSIGN_CAP=9999;
 // A 22-degree half-angle in 3D, weighted toward aim over range.
 function paperScore(x,y,z,fx,fy,fz,g){
   const dx=g.x-x,dz=g.z-z,dy=groundHeightAt(g.x,g.z)+1.3-y;
@@ -8499,8 +8511,9 @@ function throwOfuda(){
   cand.sort((a,b)=>a.score-b.score);
   /* sheaves only past the entity ceiling, so a throw
      of up to 600 is dealt talisman by talisman and the
-     99 cap is exact; a sheaf that would cross the cap
-     is split, the surplus flying on to the next ghost */
+     9999 assignment cap is exact; a sheaf that would
+     cross the cap is split, the surplus flying on to
+     the next ghost */
   var bundle=Math.max(1,Math.ceil(n/OFUDA_ENTITY_MAX));
   var sheaves=Math.ceil(n/bundle);
   var assignCap=OFUDA_ASSIGN_CAP;
@@ -8510,7 +8523,7 @@ function throwOfuda(){
   var dmg=Math.max(1,Math.round(heroParam("ofuda")));
   var cap=ofudaVolleyCap();
   /* centre of the fan is dealt first: the aim ghost
-     takes up to 99, then the next ghost in aim order */
+     takes up to 9999, then the next ghost in aim order */
   var dealOrder=[];
   for(var di=0;di<sheaves;di++)dealOrder.push(di);
   dealOrder.sort(function(a,b){
@@ -14008,9 +14021,12 @@ function strikeRetinue(ninja,tech){
   retinue.turn++;
   for(const [g,dmg] of hits){
     if(hunt.pending.length)break;
-    // per-enemy cap is coefficient x level (4 units' worth),
-    // however many clones/turrets converge on one body
-    const capped=Math.min(dmg,tech.hit*4);
+    // per-enemy cap is 9999 units' worth (tech.hit x 9999,
+    // the same 9999 ceiling as the clone/turret count
+    // itself), however many clones/turrets converge on
+    // one body; melee splash from neighbouring groups is
+    // what can still push a body past it
+    const capped=Math.min(dmg,tech.hit*9999);
     if(!g.dead)damageChallengeGhost(g,Math.max(1,Math.round(capped)),false,0,player.x,player.z,ninja?'clone':'support');
   }
 }
