@@ -1538,8 +1538,8 @@ function challengeDensity(id){
   return CHALLENGE_DENSITIES[id]||CHALLENGE_DENSITIES.normal;
 }
 /* base heal chance for an ordinary ghost; tough kinds and
-   high respawn multipliers drop far more (healDropChance) */
-var CHALLENGE_HEAL_DROP_CHANCE=0.12;
+   high respawn multipliers drop far more (enemyDropChance) */
+var CHALLENGE_DROP_CHANCE=0.12;
 /* no limit on simultaneous attacks: every ghost who
    reaches her lands her hit. Only the same ghost waits
    this long before striking again, so one body cannot
@@ -2357,13 +2357,13 @@ function bossEnraged(g){
 /* healing comes from the hard fights: an ordinary ghost
    rarely leaves any, a tough or brute often does, and every
    respawn rank adds to the chance. Low life adds a little
-   pity. Health is still the only supply there is. */
-function healDropChance(g){
+   pity. Roll the item type separately after a successful drop. */
+function enemyDropChance(g){
   var kd=kindOf(g);
   if(kd.bossKind)return 1;
   var base=kd.id==="tough"?0.45:kd.id==="brute"?0.38:
     (kd.id==="screamer"||kd.id==="still")?0.16:
-    kd.id==="swift"?0.10:CHALLENGE_HEAL_DROP_CHANCE;
+    kd.id==="swift"?0.10:CHALLENGE_DROP_CHANCE;
   var c=base+Math.min(0.36,powerRank(g)*0.09);
   if(challenge.lifeMax>0&&
      challenge.life/challenge.lifeMax<0.35)c+=0.10;
@@ -2618,7 +2618,7 @@ function updateWeaponUI(){
       weapon.kind==="onmyo"?shikiCdLeft():weapon.kind==="ninja"?weapon.cd:0;
     sub.classList.toggle("cooling",cdLeft>0);
     if(hasSub&&cdLeft>0&&weapon.kind!=="ninja"&&selectedHero!=="samurai")
-      nameEl.textContent+=" "+Math.ceil(cdLeft);
+      nameEl.textContent+=" "+(Math.ceil(cdLeft*10)/10).toFixed(1);
   }
 
   /* the order tag rides on the summon button alone:
@@ -4784,12 +4784,37 @@ function clearHealDrops(){
     if(dr.obj&&dr.obj.parent)dr.obj.parent.remove(dr.obj);});
   challenge.drops=[];
 }
-/* supplies she sometimes leaves behind, and the town drops on
-   its own now and then: health only. Each
-   reads by shape and a muted glow; walk over to take it, and
-   a full pocket leaves it lying there for later. */
-var SUPPLY_STYLE={
-  heal:{glow:0x9fe8b4,ring:0xa8e6bc,label:"回復"}};
+// Town supplies remain healing only. Each enemy drop rolls once for its type.
+const BOONS=[
+ {key:'ferocity',name:'烈火',mark:'焔',stat:'攻撃力',desc:'本人の攻撃 ×1.03',color:0xef9476},
+ {key:'blood',name:'血潮',mark:'滴',stat:'撃破時回復',desc:'最大HPの1%を加算',color:0x74ddd3},
+ {key:'armor',name:'金剛',mark:'盾',stat:'被ダメージ',desc:'被ダメージ ×0.97',color:0xf4cc76},
+ {key:'haste',name:'疾風',mark:'風',stat:'移動速度',desc:'移動速度 ×1.03',color:0x87bdf5},
+ {key:'cooldown',name:'時縮',mark:'刻',stat:'再使用時間',desc:'式神・榴弾 ×0.97',color:0xd6afff}
+];
+const SUPPLY_STYLE={heal:{glow:0x9fe8b4,ring:0xa8e6bc}};
+for(const b of BOONS)SUPPLY_STYLE[b.key]={glow:b.color,ring:b.color};
+function boonTotal(key){
+ const count=hunt[key],reduced=key==='armor'||key==='cooldown';
+ const value=key==='blood'?count:100*(reduced?1-.97**count:1.03**count-1);
+ if(reduced&&value>=99.995)return '−99.99%超';
+ return (count?(reduced?'−':'＋'):'')+(value>=100000?value.toExponential(2):Number(value.toFixed(2)))+'%';
+}
+function abilityCooldown(seconds){return seconds*.97**(hunt?.cooldown||0)}
+function grantBoon(key){
+ hunt[key]++;
+ if(key!=='cooldown')return;
+ // Shorten the remaining portion once, including inactive jobs' running timers.
+ _shikiSummonCd*=.97;
+ if(weapon.bombCd>0)weapon.bombCd*=.97;
+ for(const [job,saved] of Object.entries(hunt.jobTimers||{})){
+   if(job===selectedHero)continue;
+   const elapsed=game.elapsed-saved.at;
+   for(const k of ['bomb','summon'])if(saved[k]>elapsed)saved[k]-=.03*(saved[k]-elapsed);
+ }
+ updateWeaponUI();
+}
+const dropMaterials=new Map();
 var _dropAssets=null;
 function spawnSupplyDrop(x,z,type){
   type=SUPPLY_STYLE[type]?type:"heal";
@@ -4810,23 +4835,34 @@ function spawnSupplyDrop(x,z,type){
         emissive:0x7fd79a,emissiveIntensity:1.5,
         roughness:0.35}),
       ringGeo:new THREE.TorusGeometry(0.36,0.025,6,24),
+      gem:new THREE.OctahedronGeometry(.265)};
+  }
+  if(!dropMaterials.has(type)){
+    dropMaterials.set(type,{
+      gemMat:new THREE.MeshStandardMaterial({color:st.glow,emissive:st.glow,emissiveIntensity:.52,roughness:.32}),
       ringMat:new THREE.MeshBasicMaterial({color:st.ring,
         transparent:true,opacity:0.75,depthWrite:false,
         blending:THREE.AdditiveBlending}),
       glowMat:new THREE.SpriteMaterial({
         map:softDotTexture(),color:st.glow,transparent:true,
         opacity:0.5,depthWrite:false,
-        blending:THREE.AdditiveBlending})};
+        blending:THREE.AdditiveBlending})});
   }
+  const mats=dropMaterials.get(type);
   var grp=new THREE.Group();
-  var v=new THREE.Mesh(_dropAssets.vGeo,_dropAssets.mat);
-  v.position.y=0.55;grp.add(v);
-  var h=new THREE.Mesh(_dropAssets.hGeo,_dropAssets.mat);
-  h.position.y=0.55;grp.add(h);
+  if(type!=="heal"){
+    const gem=new THREE.Mesh(_dropAssets.gem,mats.gemMat);
+    gem.scale.set(.82,1.38,.82);gem.position.y=.55;grp.add(gem);
+  }else{
+    var v=new THREE.Mesh(_dropAssets.vGeo,_dropAssets.mat);
+    v.position.y=0.55;grp.add(v);
+    var h=new THREE.Mesh(_dropAssets.hGeo,_dropAssets.mat);
+    h.position.y=0.55;grp.add(h);
+  }
   var ring=new THREE.Mesh(_dropAssets.ringGeo,
-    _dropAssets.ringMat);
+    mats.ringMat);
   ring.rotation.x=Math.PI/2;ring.position.y=0.06;grp.add(ring);
-  var glow=new THREE.Sprite(_dropAssets.glowMat);
+  var glow=new THREE.Sprite(mats.glowMat);
   glow.scale.set(1.5,1.5,1);glow.position.y=0.55;grp.add(glow);
   grp.position.set(x,0,z);
   scene.add(grp);
@@ -4834,12 +4870,20 @@ function spawnSupplyDrop(x,z,type){
     t:rand(0,6),life:60});
   challenge.dropsSpawned++;
 }
-function spawnHealDrop(x,z){
-  spawnSupplyDrop(x,z,"heal");}
-function supplyWanted(type){
-  return challenge.life<challenge.lifeMax;
+function spawnEnemyDrop(x,z){
+  const roll=Math.floor(Math.random()*100);
+  spawnSupplyDrop(x,z,roll<80?'heal':BOONS[Math.floor((roll-80)/4)].key);
 }
-function takeSupply(){
+function supplyWanted(type){
+  return type!=='heal'||challenge.life<challenge.lifeMax;
+}
+function takeSupply(type){
+  if(type!=='heal'){
+    const boon=BOONS.find(b=>b.key===type);
+    grantBoon(type);
+    notifyHunt(boon.name+' ＋1　'+boon.stat+' '+boonTotal(type),1.7);
+    return;
+  }
   challenge.life=Math.min(challenge.lifeMax,challenge.life+Math.round(challenge.lifeMax*.25));
   updateLifeUI();
   updateWeaponUI();
@@ -4857,11 +4901,9 @@ function updateHealDrops(dt){
     if(!gone&&game.mode==="playing"&&!player.hiddenMode&&
        supplyWanted(dr.type||"heal")&&
        dist2d(player.x,player.z,dr.x,dr.z)<1.8){
-      takeSupply();
+      takeSupply(dr.type||"heal");
       challenge.dropsPicked++;
       sndChime();
-      if(dr.type&&dr.type!=="heal")
-        toast(SUPPLY_STYLE[dr.type].label,1.1);
       spawnHitBurst(dr.x,0.7,dr.z,14);
       gone=true;
     }
@@ -5726,7 +5768,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     /* she does not vanish on the hit: she folds, sinks and
        comes apart over most of a second, then is gone */
     spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+1.1,g.z,30);
-    if(!g.isBoss&&Math.random()<healDropChance(g))spawnHealDrop(g.x,g.z);
+    if(!g.isBoss&&Math.random()<enemyDropChance(g))spawnEnemyDrop(g.x,g.z);
     assignChallengeRender();
     var bonus=0;
     weapon.kills++;
@@ -5750,8 +5792,8 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     sndGhostDown(g);
     if(g.isBoss&&challenge.areaMode){
       challenge.bossDown=true;challenge.bossKilledNow=true;
-      spawnHealDrop(g.x,g.z);
-      spawnHealDrop(g.x+1.6,g.z);
+      spawnEnemyDrop(g.x,g.z);
+      spawnEnemyDrop(g.x+1.6,g.z);
       spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+1.6,g.z,70);
       game.shock=Math.max(game.shock,0.7);
       game.fovPulse=Math.max(game.fovPulse||0,0.9);
@@ -7971,7 +8013,7 @@ function updateBombFx(dt){
 function throwBomb(){
   if(weapon.bombCd>0)return;
   if(player.hiddenMode)breakHidingForAttack();
-  weapon.bombCd=BOMB_CD;
+  weapon.bombCd=abilityCooldown(BOMB_CD);
   const yaw=camYawNow(),pitch=settings.levelLook ? .035 : player.pitch+.035;
   const tech=HuntRules.technique("gun",hero.level);
   challengeGear.projectiles.push({kind:"shell",t:0,x:player.x,z:player.z,
@@ -10239,11 +10281,11 @@ function summonShikigami(){
   if(_shikiCastT>0||_shikiSummonCd>0)return;
   if(player.hiddenMode)breakHidingForAttack();
   /* one second of chanting, defenceless: feet planted
-     at a crawl, no attacks. The 10s cooldown runs
+     at a crawl, no attacks. The base 10s cooldown runs
      from the start of the chant. */
   _shikiCastT=SHIKI_CAST;
   player.castT=SHIKI_CAST;
-  _shikiSummonCd=SHIKI_CD;
+  _shikiSummonCd=abilityCooldown(SHIKI_CD);
   if(!playSfx("spell",0.55,0,1)){
     tone(392,587,0.9,"sine",0.12);
     tone(784,1175,0.8,"triangle",0.06,0.1);
@@ -17240,7 +17282,7 @@ function buildMinimapBase(){}
 function drawMinimap(time){}
 /* small map: the shape of the place, hide spots (pale
    diamonds), barriers (red rings: she respawns there),
-   heal drops (green dots), every ghost as a dot in her
+   supplies (green crosses and colored gems), every ghost as a dot in her
    area colour, growing with respawn rank, the red boss
    (one large red
    dot, clamped to the edge when off-window) and you, as
@@ -17394,10 +17436,10 @@ function drawMinimapInner(cv){
   ctx.fillStyle="#0a1018";
   ctx.fillRect(0,0,S,S);
   ctx.drawImage(minimapCache.canvas,0,0);
-  /* heal drops */
+  /* supplies */
   if(typeof challenge!=="undefined"&&challenge.active&&challenge.drops){
-    ctx.fillStyle="rgba(140,230,160,0.95)";
     challenge.drops.forEach(function(dr){
+      ctx.fillStyle=dr.type==='heal'?'#8ce6a0':'#'+SUPPLY_STYLE[dr.type].ring.toString(16).padStart(6,'0');
       var x=mx(dr.x),y=mz(dr.z);
       if(x<0||y<0||x>S||y>S)return;
       ctx.beginPath();ctx.arc(x,y,3,0,Math.PI*2);ctx.fill();
@@ -20508,7 +20550,7 @@ function newHunt(){
  eraseArt();
  clearRoadScene();
  for(let kind of ["normal","brute","swift","tough","screamer","still"])faceAsset(kind,false);
- hunt={chapter:0,damageReadyAt:0,shield:0,chain:0,ferocity:0,blood:0,armor:0,haste:0,pending:[],notice:'',noticeUntil:0,lastHit:null,hitAt:-9};
+ hunt={chapter:0,damageReadyAt:0,shield:0,chain:0,ferocity:0,blood:0,armor:0,haste:0,cooldown:0,pending:[],notice:'',noticeUntil:0,lastHit:null,hitAt:-9};
  $('fall').hidden=true;$('blessing').hidden=true;$('huntTip').textContent='';$('target').textContent='';
  $('enemyHealth').hidden=true;$('signal').hidden=true;
 }
@@ -20521,13 +20563,15 @@ function offerBlessing(){
  const training=hunt.pending[0]==='training';
  const box=$('blessing');box.hidden=false;
  box.querySelector('h2').textContent='加護を一つ選べ';
- box.querySelector('footer').textContent=(training?'選択から3秒後に主と倒れた敵が復活':'選択後に体力全快')+'　／　加護は何度でも重ねがけ可能';
+ box.querySelector('footer').textContent=(training?'選択から3秒後に主と倒れた敵が復活':'選択後に体力全快')+'　／　累積値は拾った加護を含む選択前の効果';
  $('districtWin').textContent=training?'乱戦場　／　主を撃破':routeName()+'　制圧';
- $('boons').innerHTML=[['烈火','本人の攻撃力 ×1.03','ferocity'],['血潮','撃破時の回復 ＋最大HPの1%','blood'],['金剛','被ダメージ ×0.97','armor'],['疾風','移動速度 ×1.03','haste']].map(([name,desc,k],i)=>'<button data-choice="'+k+'"><span>'+['焔','滴','盾','風'][i]+'</span><b>'+name+'</b><small>'+desc+'</small><em>取得済み　'+hunt[k]+'</em></button>').join('');
+ $('boons').innerHTML=BOONS.map(({key,name,mark,stat,desc})=>
+   '<button data-choice="'+key+'"><span>'+mark+'</span><b>'+name+'</b><small>'+desc+
+   '</small><em>取得 '+hunt[key]+' 回</em><strong>'+stat+' '+boonTotal(key)+'</strong></button>').join('');
  $('boons').onclick=e=>{
    let btn=e.target.closest('button');if(!btn||box.hidden)return;
    if(!hunt.pending.length||!btn.dataset.choice)return;
-   hunt[btn.dataset.choice]++;
+   grantBoon(btn.dataset.choice);
    const reward=hunt.pending.shift();
    if(training){
      box.hidden=true;
