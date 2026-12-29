@@ -1703,8 +1703,8 @@ function katanaAtk(lv=hero.level){
    capped at 9999 for performance; damage numbers are
    coefficient x level with no ceiling. Talismans:
    1+floor((Lv-1)/2) a throw (Lv100=50, Lv1000=500),
-   each 6xLv, at most 2 dealt to one ghost and at most
-   ofudaVolleyCap (12xLv) taken by one enemy per throw.
+   each 6xLv, at most 99 dealt to one ghost and at most
+   ofudaVolleyCap (594xLv) taken by one enemy per throw.
    Past 600 in one throw they bundle into sheaves. */
 function onmyoCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
@@ -2656,20 +2656,26 @@ function updateWeaponUI(){
   }
 
   /* the order tag rides on the summon button alone:
-     swipe up for attack, down for guard, tap summons */
+     swipe up attack, down guard, left normal, right
+     wander; tap summons */
   var modeTag=$("shikiMode");
   if(modeTag){
     var isOnmyo=weapon.kind==="onmyo";
-    var attacking=typeof _shikiOrder!=="undefined"&&
-      _shikiOrder==="attack";
+    var ord=(typeof _shikiOrder!=="undefined"&&
+      typeof SHIKI_ORDER_LABELS!=="undefined"&&
+      SHIKI_ORDER_LABELS[_shikiOrder])?_shikiOrder:"normal";
     modeTag.classList.toggle("on",isOnmyo);
-    modeTag.classList.toggle("attack",isOnmyo&&attacking);
-    modeTag.textContent=attacking?"攻撃":"守れ";
+    modeTag.classList.toggle("attack",isOnmyo&&ord==="attack");
+    modeTag.classList.toggle("wander",isOnmyo&&ord==="wander");
+    modeTag.classList.toggle("normal",isOnmyo&&ord==="normal");
+    modeTag.textContent=(typeof SHIKI_ORDER_LABELS!=="undefined"?SHIKI_ORDER_LABELS[ord]:"通常");
     if(sub){
-      sub.classList.toggle("shikiGuard",isOnmyo&&!attacking);
-      sub.classList.toggle("shikiAttack",isOnmyo&&attacking);
+      sub.classList.toggle("shikiGuard",isOnmyo&&ord==="guard");
+      sub.classList.toggle("shikiAttack",isOnmyo&&ord==="attack");
+      sub.classList.toggle("shikiNormal",isOnmyo&&ord==="normal");
+      sub.classList.toggle("shikiWander",isOnmyo&&ord==="wander");
       sub.setAttribute("aria-label",isOnmyo?
-        "式神を召喚（上スワイプで攻撃、下スワイプで守れ）":
+        "式神を召喚（上スワイプで攻撃、下で守れ、左で通常、右で散策）":
         lb[0]+(selectedHero==="samurai"?"の自動連射（上向きで流星雨、下向きで直射）":""));
     }
   }
@@ -5819,8 +5825,10 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     const martial=['katana','bow','ninja','gun'].includes(weapon.kind)||source==='wave'||source==='support'||source==='clone';
     dmg*=HuntRules.bossFactor(hero.level,g.recommended,open,martial);
     if(source==="melee"&&!hasLOS(player.x,player.z,g.x,g.z))return false;
-    // Keep the original talisman budget. Sword, bow, gun and ninja techniques scale freely.
-    if(!martial){
+    /* the burst pool gates non-martial damage; talismans
+       are exempt, or the pool would erase the 99-hit
+       volley (bossFactor above still applies) */
+    if(!martial&&source!=="ofuda"){
       const limit=g.maxHp*HuntRules.pressure(hero.level,g.recommended,open);
       g.burst=Math.min(limit,(g.burst??limit)+Math.max(0,game.elapsed-(g.burstAt??game.elapsed))*limit);
       g.burstAt=game.elapsed;
@@ -8404,17 +8412,14 @@ function swingKama(){
    Lv50, 50 at Lv100, 500 at Lv1000), fanned out and
    dealt to different ghosts, aimed cone first, so the fan
    rakes a crowd instead of stacking on one body.
-   Count x power would square against a lone boss, so
-   one throw can take at most ofudaVolleyCap (12xLv
-   off any one enemy, the same bargain
-   the bow makes: the crowd pays full, the single
-   body is capped. Interval stays 0.55s, each
-   talisman 6xLv.
+   One throw can take at most ofudaVolleyCap (594xLv
+   = 99 talismans) off any one enemy. Interval stays
+   0.55s, each talisman 6xLv.
    The dealing follows the cap: a ghost is dealt at
-   most 2 talismans from one throw, so
-   the cap is actually reachable against a lone
-   boss (dealt only two, the throw stayed linear
-   however high the cap rose). The surplus is not
+   most 99 talismans from one throw, dealt first to
+   the ghost nearest the aim, so a boss under the
+   crosshair takes the whole 99 and the surplus goes
+   to the next ghost. The surplus is not
    poured into a body that cannot take it: it flies
    on unassigned and picks up the next unsaturated
    ghost it comes within homing reach of (a farther
@@ -8432,8 +8437,9 @@ function swingKama(){
    talisman is its own body in the air. */
 function ofudaVolleyCap(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return DEBUG_MODE?DEBUG_STAT:12*lv;}
+  return DEBUG_MODE?DEBUG_STAT:594*lv;}
 var OFUDA_ENTITY_MAX=600;
+var OFUDA_ASSIGN_CAP=99;
 // A 22-degree half-angle in 3D, weighted toward aim over range.
 function paperScore(x,y,z,fx,fy,fz,g){
   const dx=g.x-x,dz=g.z-z,dy=groundHeightAt(g.x,g.z)+1.3-y;
@@ -8488,42 +8494,55 @@ function throwOfuda(){
     if(score<Infinity)cand.push({g,score});
   }
   cand.sort((a,b)=>a.score-b.score);
-  var bundle=Math.max(1,Math.ceil(n/Math.min(OFUDA_ENTITY_MAX,Math.max(48,living*3))));
-  var entities=Math.ceil(n/bundle);
-  /* her share of one throw, in talismans and in
-     simulated sheaves: 2 talismans,
-     enough sheaves to reach ofudaVolleyCap */
-  var assignCap=2;
-  var perGhost=Math.max(1,Math.ceil(assignCap/bundle));
+  /* sheaves only past the entity ceiling, so a throw
+     of up to 600 is dealt talisman by talisman and the
+     99 cap is exact; a sheaf that would cross the cap
+     is split, the surplus flying on to the next ghost */
+  var bundle=Math.max(1,Math.ceil(n/OFUDA_ENTITY_MAX));
+  var sheaves=Math.ceil(n/bundle);
+  var assignCap=OFUDA_ASSIGN_CAP;
   var vs={id:weapon.ofudaVolley,assignCap:assignCap,
     assign:new Map(),dmg:new Map()};
   weapon.lastOfudaCount=n;
-  weapon.lastOfudaEntities=entities;
-  // A narrow spread remains inside the aimed cone, including large volleys.
-  const fan=Math.min(.16,.025*(entities-1));
-  const step=entities>1?fan/(entities-1):0;
-  const jitter=Math.min(1,(entities-1)/12);
   var dmg=Math.max(1,Math.round(heroParam("ofuda")));
   var cap=ofudaVolleyCap();
+  /* centre of the fan is dealt first: the aim ghost
+     takes up to 99, then the next ghost in aim order */
   var dealOrder=[];
-  for(var di=0;di<entities;di++)dealOrder.push(di);
+  for(var di=0;di<sheaves;di++)dealOrder.push(di);
   dealOrder.sort(function(a,b){
-    return Math.abs(a-(entities-1)/2)-
-      Math.abs(b-(entities-1)/2);});
-  var dealTarget=new Array(entities).fill(null);
-  if(cand.length){
-    var dealN=Math.min(entities,cand.length*perGhost);
-    for(var dj=0;dj<dealN;dj++){
-      var dt2=cand[dj%cand.length].g;
-      dealTarget[dealOrder[dj]]=dt2;
-      vs.assign.set(dt2,(vs.assign.get(dt2)||0)+
-        Math.min(bundle,n-dealOrder[dj]*bundle));
+    return Math.abs(a-(sheaves-1)/2)-
+      Math.abs(b-(sheaves-1)/2);});
+  var chunks=[],candIdx=0;
+  for(var dj=0;dj<dealOrder.length;dj++){
+    var sheafI=dealOrder[dj];
+    var left=Math.min(bundle,n-sheafI*bundle);
+    while(left>0){
+      while(candIdx<cand.length&&
+        (vs.assign.get(cand[candIdx].g)||0)>=assignCap)
+        candIdx++;
+      if(candIdx>=cand.length){
+        chunks.push({sheaf:sheafI,count:left,target:null});
+        left=0;break;
+      }
+      var tg=cand[candIdx].g;
+      var room=assignCap-(vs.assign.get(tg)||0);
+      var take=Math.min(left,room);
+      chunks.push({sheaf:sheafI,count:take,target:tg});
+      vs.assign.set(tg,(vs.assign.get(tg)||0)+take);
+      left-=take;
     }
   }
+  var entities=chunks.length;
+  weapon.lastOfudaEntities=entities;
+  // A narrow spread remains inside the aimed cone, including large volleys.
+  const fan=Math.min(.16,.025*(sheaves-1));
+  const step=sheaves>1?fan/(sheaves-1):0;
+  const jitter=Math.min(1,(sheaves-1)/12);
   for(var i=0;i<entities;i++){
-    var sheaf=Math.min(bundle,n-i*bundle);
-    var target=dealTarget[i];
-    var off=(i-(entities-1)/2)*step;
+    var sheaf=chunks[i].count;
+    var target=chunks[i].target;
+    var off=(chunks[i].sheaf-(sheaves-1)/2)*step;
     var ca=Math.cos(off),sa=Math.sin(off);
     var dx=fx*ca+fz*sa,dz=-fx*sa+fz*ca;
 
@@ -8582,19 +8601,20 @@ function throwOfuda(){
    all still there and still fighting; only the
    seeing of them gives way, so the ghost and the
    ground stay readable through the crowd.
-   They take one of two orders, switched by swiping
-   on the summon button itself (up: 攻撃, down:
-   守れ, guard first; a tap still summons).
-   Guard: a ghost is only picked up inside 12m of
-   the hero and the chase is dropped past 16m, and
-   with nothing to chase they fall back into rings
-   behind her. Attack: no leash at all — they hunt
-   every living ghost on the map, however far from
-   her, crossing area boundaries after them, and
-   only come back to patrol a wide ring around her
-   when nothing is left alive to hunt. The ghosts
-   stay contained by their own rules; the army
-   does not.
+   They take one of four orders, switched by swiping
+   on the summon button itself (up: 攻撃, down: 守れ,
+   left: 通常, right: 散策; a tap still summons).
+   A run starts on 通常.
+   守れ: they hold formation around her and strike
+   only what enters their own attack range, from
+   where they stand. 通常: the role army as designed
+   (knight front, fox healing, dragon rear), hunting
+   inside a leash around her. 散策: each body walks
+   its own route across the whole map, striking only
+   what enters its range without leaving the route.
+   攻撃: no leash at all, every form hunts every
+   living ghost, the fox included, holding its own
+   recommended fighting distance.
    Every summon rolls its form at random from eight:
    the pitch black knight who whirls his katana, the
    white dog god who leaps and bites, the dragon who
@@ -8610,22 +8630,24 @@ function throwOfuda(){
    flank, mid and rear ranks instead of eight copies
    of the same melee body. */
 var SHIKI_CD=10,SHIKI_CAST=1;
-/* the two orders: guard keeps them at her side,
-   attack sends them hunting the whole map. Radii
-   are measured from the hero to the ghost;
-   returnR is how far a body itself may stray
-   before it gives up and comes back. Attack's
-   radii are infinite on purpose: seek, leash and
-   return never cut a chase, so a body sent across
-   the map stays sent until its ghost falls or the
-   order changes. */
+/* the four orders. Radii are measured from the hero
+   to the ghost; returnR is how far a body itself may
+   stray before it gives up and comes back. 守れ and
+   散策 pick targets only inside their own attack
+   range (see updateShikigami), so their seekR only
+   bounds the shared candidate list. 攻撃 and 散策
+   have infinite leash/return on purpose. */
 var SHIKI_ORDERS={
   guard:{seekR:12,leashR:16,returnR:24},
+  normal:{seekR:34,leashR:44,returnR:56},
+  wander:{seekR:0,leashR:Infinity,returnR:Infinity},
   attack:{seekR:Infinity,leashR:Infinity,
     returnR:Infinity}};
-var _shikiOrder="guard";
+var SHIKI_ORDER_LABELS={guard:"守れ",normal:"通常",
+  wander:"散策",attack:"攻撃"};
+var _shikiOrder="normal";
 function shikiOrder(){return SHIKI_ORDERS[_shikiOrder]||
-  SHIKI_ORDERS.guard;}
+  SHIKI_ORDERS.normal;}
 /* never more than 9999 alive at once, and
    no lifespan: the ceiling and death are the only
    ways a body leaves */
@@ -8968,18 +8990,20 @@ function resetShikigamiArmy(){
   _shikiList=[];_shikiCastT=0;_shikiSummonCd=0;
   _shikiPending=0;_shikiPendingQueue=[];
   _shikiInit=false;
-  /* every run starts on guard */
-  _shikiOrder="guard";
+  /* every run starts on 通常 */
+  _shikiOrder="normal";
 }
 /* the order, set by swiping on the summon button
-   (up: attack, down: guard) and applied to every
-   body at once. Guard drops any chase already past
-   its leash; attack sends everyone looking again
-   this frame. Paused, this refuses outright. */
+   (up: attack, down: guard, left: normal, right:
+   wander) and applied to every body at once,
+   including bodies summoned afterwards. Guard and
+   normal drop any chase already past their leash;
+   wander hands out fresh destinations. Paused,
+   this refuses outright. */
 function setShikiOrder(mode){
   if(game.mode!=="playing"||weapon.kind!=="onmyo")
     return false;
-  if(mode!=="attack"&&mode!=="guard")return false;
+  if(!SHIKI_ORDERS[mode])return false;
   if(_shikiOrder===mode)return false;
   _shikiOrder=mode;
   var order=shikiOrder();
@@ -8987,13 +9011,16 @@ function setShikiOrder(mode){
     /* staggered, so ten thousand do not all re-pick
        in the same frame; the budget spreads them */
     sh.pickT=Math.min(sh.pickT,(idx%48)*0.01);
+    sh.wanderX=null;sh.wanderZ=null;sh.wanderT=0;
     if(sh.target&&
        dist2d(sh.target.x,sh.target.z,player.x,player.z)>
          order.leashR)
       setShikiTarget(sh,null);
   });
   if(!playSfx("switch",0.4,0,
-     _shikiOrder==="attack"?1.25:0.85))
+     _shikiOrder==="attack"?1.25:
+     _shikiOrder==="wander"?1.05:
+     _shikiOrder==="normal"?0.95:0.85))
     sndClick();
   updateWeaponUI();
   return true;
@@ -10983,8 +11010,12 @@ function applyShikiLOD(sh,detail){
   }
 }
 function canShikiHit(sh,g,range){
-  return !!g&&!g.dead&&
-    dist2d(g.x,g.z,sh.x,sh.z)<=(range||3)+0.6&&
+  if(!g||g.dead)return false;
+  /* never strike through a floor: a body on another
+     level is not a target, however close in plan */
+  if(W.mapRuntime&&Math.abs(groundHeightAt(sh.x,sh.z)-
+     groundHeightAt(g.x,g.z))>3.2)return false;
+  return dist2d(g.x,g.z,sh.x,sh.z)<=(range||3)+0.6&&
     hasLOS(sh.x,sh.z,g.x,g.z);
 }
 /* ---- role effects: one bounded pool for every form ----
@@ -11354,6 +11385,8 @@ function updateShikigami(dt){
      every body. The old code rescanned every ghost,
      and every shikigami, for every shikigami. */
   var attacking=_shikiOrder==="attack";
+  var guarding=_shikiOrder==="guard";
+  var wandering=_shikiOrder==="wander";
   var candG=[],candD=[];
   var ghostHash=new Map();
   for(var gi=0;gi<challenge.ghosts.length;gi++){
@@ -11465,7 +11498,10 @@ function updateShikigami(dt){
        radii are infinite, so only death ends a chase. */
     if(sh.target&&(sh.target.dead||
        dist2d(sh.target.x,sh.target.z,player.x,player.z)>
-         order.leashR||dPlayer>order.returnR))
+         order.leashR||dPlayer>order.returnR||
+       ((guarding||wandering)&&
+        dist2d(sh.target.x,sh.target.z,sh.x,sh.z)>
+          shikiCfg(sh.form).range+6)))
       setShikiTarget(sh,null);
     /* pick a target. Guard reads the short candidate
        list inside 12m of her, near her and near this
@@ -11490,7 +11526,27 @@ function updateShikigami(dt){
       }else{
         pickBudget--;
         var best=null,bs=Infinity,bestClaim=0,bestDist=0;
-        if(attacking){
+        if(guarding||wandering){
+          /* strike only what is already inside this
+             body's own attack range; never chase */
+          var effRange=shikiCfg(sh.form).range;
+          var nearPool=shikiGhostsNear(sh.x,sh.z,
+            effRange,ghostHash,160);
+          for(var ni=0;ni<nearPool.length;ni++){
+            var ng=nearPool[ni];
+            if(ng.dead)continue;
+            if(W.mapRuntime&&Math.abs(
+               groundHeightAt(sh.x,sh.z)-
+               groundHeightAt(ng.x,ng.z))>3.2)continue;
+            var nClaim=ng._shikiClaim||0;
+            if(sh.target===ng)nClaim--;
+            var nd=dist2d(sh.x,sh.z,ng.x,ng.z);
+            var nScore=nd+7*Math.min(Math.max(0,nClaim),3)+
+              (hasLOS(sh.x,sh.z,ng.x,ng.z)?0:50);
+            if(nScore<bs){bs=nScore;best=ng;
+              bestClaim=nClaim;bestDist=nd;}
+          }
+        }else if(attacking){
           var pool;
           if(candG.length<=96){
             pool=candG;
@@ -11529,6 +11585,9 @@ function updateShikigami(dt){
           for(var pi=0;pi<pool.length;pi++){
             var pg2=pool[pi];
             if(pg2.dead)continue;
+            if(W.mapRuntime&&Math.abs(
+               groundHeightAt(sh.x,sh.z)-
+               groundHeightAt(pg2.x,pg2.z))>3.2)continue;
             var claimed=pg2._shikiClaim||0;
             if(sh.target===pg2)claimed--;
             var pd2=dist2d(sh.x,sh.z,pg2.x,pg2.z);
@@ -11540,6 +11599,9 @@ function updateShikigami(dt){
         }else{
           for(var pi3=0;pi3<candG.length;pi3++){
             var pg3=candG[pi3];
+            if(W.mapRuntime&&Math.abs(
+               groundHeightAt(sh.x,sh.z)-
+               groundHeightAt(pg3.x,pg3.z))>3.2)continue;
             var claimed3=pg3._shikiClaim||0;
             if(sh.target===pg3)claimed3--;
             var pd3=dist2d(sh.x,sh.z,pg3.x,pg3.z);
@@ -11567,13 +11629,15 @@ function updateShikigami(dt){
     /* latecomers to a crowded melee ring wider instead
        of standing inside each other; ranged ranks take
        a lateral offset instead of a wider ring */
-    if(cfg.role==="front"||cfg.role==="flank")
+    if(_shikiOrder==="normal"&&
+       (cfg.role==="front"||cfg.role==="flank"))
       stand+=Math.min(2.25,
         Math.floor((sh.claimRank||0)/8)*0.75);
     sh.standNow=stand;
     /* the fox follows the wounded: reselection is
        staggered and reads the shared wounded list */
-    if(sh.form==="fox"){
+    if(sh.form==="fox"&&attacking)sh.healTarget=null;
+    if(sh.form==="fox"&&!attacking){
       var ht=sh.healTarget;
       if(ht&&(ht.gone||ht.hp<=0||ht.hp>=ht.maxHp))
         sh.healTarget=ht=null;
@@ -11585,6 +11649,12 @@ function updateShikigami(dt){
           if(_shikiOrder==="guard"&&
              dist2d(wsh.x,wsh.z,player.x,player.z)>22)
             continue;
+          if(_shikiOrder==="normal"&&
+             dist2d(wsh.x,wsh.z,player.x,player.z)>40)
+            continue;
+          if(wandering&&
+             dist2d(wsh.x,wsh.z,sh.x,sh.z)>cfg.range)
+            continue;
           var wScore=dist2d(sh.x,sh.z,wsh.x,wsh.z)+
             (wsh.hp/wsh.maxHp)*18;
           if(wScore<hScore){hScore=wScore;hBest=wsh;}
@@ -11592,14 +11662,14 @@ function updateShikigami(dt){
         sh.healTarget=hBest;
       }
     }
-    if(sh.form==="fox"&&sh.healTarget){
+    if(sh.form==="fox"&&sh.healTarget&&!guarding&&!wandering&&!attacking){
       /* behind the wounded ally, on the player's side */
       var ha=sh.healTarget;
       var hdx=player.x-ha.x,hdz=player.z-ha.z;
       var hd=Math.sqrt(hdx*hdx+hdz*hdz)||1;
       tx=ha.x+hdx/hd*2.8+(-hdz/hd)*((sh.id%5)-2)*0.8;
       tz=ha.z+hdz/hd*2.8+(hdx/hd)*((sh.id%5)-2)*0.8;
-    }else if(sh.target){
+    }else if(sh.target&&!guarding&&!wandering){
       sh.orbitA+=sdt*(shikiIsSerpent(sh.form)?0.85:
         sh.form==="crow"?0.5:0.14)*sh.orbitDir;
       var slotA=sh.orbitA+idx*2.399;
@@ -11635,8 +11705,7 @@ function updateShikigami(dt){
         /* hold the firing distance: back away when the
            enemy closes, approach only past the range.
            On guard the ring shrinks inside her leash. */
-        var effStand=_shikiOrder==="guard"?
-          Math.min(stand,13):stand;
+        var effStand=stand;
         if(tDist>=(cfg.minStand||6)&&tDist<=cfg.range-2&&
            (((game.frameNo+sh.id)%6)!==0||
             hasLOS(sh.x,sh.z,sh.target.x,sh.target.z))){
@@ -11652,6 +11721,36 @@ function updateShikigami(dt){
         tx=sh.target.x+Math.sin(slotA)*stand;
         tz=sh.target.z+Math.cos(slotA)*stand;
       }
+    }else if(wandering){
+      /* its own route across the whole map: a fresh
+         destination per body, away from her, never
+         rerouted by a ghost (strikes happen in range,
+         on the way past) */
+      sh.wanderT=(sh.wanderT||0)-sdt;
+      if(sh.wanderX==null||sh.wanderT<=0||
+         dist2d(sh.x,sh.z,sh.wanderX,sh.wanderZ)<2.5){
+        var bound=Math.max(20,mapHalf()-6);
+        var wx=sh.x,wz=sh.z;
+        for(var wt=0;wt<14;wt++){
+          var wa=Math.random()*Math.PI*2+sh.id*2.399;
+          var wr=bound*Math.sqrt(Math.random());
+          wx=Math.cos(wa)*wr;wz=Math.sin(wa)*wr;
+          if(!W.mapRuntime){
+            wx=clamp(wx,-bound,bound);
+            wz=clamp(wz,-bound,bound);
+          }
+          if(dist2d(wx,wz,player.x,player.z)<18)continue;
+          if(dist2d(wx,wz,sh.x,sh.z)<25&&wt<10)continue;
+          if(pointBlocked(wx,wz,0.6,true))continue;
+          if(W.mapRuntime&&Math.abs(
+             groundHeightAt(wx,wz)-
+             groundHeightAt(sh.x,sh.z))>4.5&&wt<10)continue;
+          break;
+        }
+        sh.wanderX=wx;sh.wanderZ=wz;
+        sh.wanderT=40+((sh.id*37)%20);
+      }
+      tx=sh.wanderX;tz=sh.wanderZ;
     }else if(_shikiOrder==="attack"){
       /* nothing left alive to hunt: come back and
          patrol a wide ring around her, rear ranks
@@ -11698,7 +11797,7 @@ function updateShikigami(dt){
        A body hunting on attack is never yanked back:
        being across the map is the order working. */
     if(dPlayer>(count>1000?140:85)&&
-       !(attacking&&sh.target)){
+       !wandering&&!(attacking&&sh.target)){
       sh.x=player.x+rand(-1.5,1.5);
       sh.z=player.z+rand(-1.5,1.5);
       sh.trail.length=0;
@@ -11708,8 +11807,8 @@ function updateShikigami(dt){
     /* the pounce: dog and tiger cross the last metres
        in one short dash, ground kicked up behind them,
        instead of being faster than her all the time */
-    if(cfg.dashR&&sh.target&&sh.dashT<=0&&sh.dashCd<=0&&
-       sh.cd<=0.3){
+    if(cfg.dashR&&sh.target&&!guarding&&!wandering&&
+       sh.dashT<=0&&sh.dashCd<=0&&sh.cd<=0.3){
       var dashD=dist2d(sh.x,sh.z,sh.target.x,sh.target.z);
       if(dashD>cfg.range*0.9&&dashD<=cfg.dashR&&
          hasLOS(sh.x,sh.z,sh.target.x,sh.target.z)){
@@ -11746,9 +11845,9 @@ function updateShikigami(dt){
     var dist=Math.sqrt(dx*dx+dz*dz);
     var maxSpeed=cfg.speed;
     if(sh.dashT>0)maxSpeed=cfg.dashSpeed||maxSpeed;
-    if(!sh.target&&dPlayer>12)
+    if(!sh.target&&dPlayer>12&&!wandering)
       maxSpeed*=1+Math.min(1.6,(dPlayer-12)/28);
-    else if(sh.target&&dist>18)
+    else if(sh.target&&dist>18&&!guarding&&!wandering)
       /* the long hunt is flown, not walked: up to
          three times the body's speed across the map,
          easing back to the plain rate inside 18m so
@@ -11803,8 +11902,24 @@ function updateShikigami(dt){
     var ease=1-Math.exp(-4.5*sdt);
     sh.vx+=(wvx-sh.vx)*ease;
     sh.vz+=(wvz-sh.vz)*ease;
+    var prevX=sh.x,prevZ=sh.z;
     sh.x+=sh.vx*sdt;sh.z+=sh.vz*sdt;
     if(W.mapRuntime){sh.x=clamp(sh.x,-mapHalf()+1,mapHalf()-1);sh.z=clamp(sh.z,-mapHalf()+1,mapHalf()-1);}
+    /* never inside a wall or across a floor edge:
+       slide along one axis, else stay. Far spirit
+       lights in a huge army skip the test. */
+    if(sh.detail<3||count<=600){
+      if(pointBlocked(sh.x,sh.z,0.38,true)||
+         !terrainStep(prevX,prevZ,sh.x,sh.z,0.38)){
+        if(!pointBlocked(prevX,sh.z,0.38,true)&&
+           terrainStep(prevX,prevZ,prevX,sh.z,0.38)){
+          sh.x=prevX;sh.vx=0;
+        }else if(!pointBlocked(sh.x,prevZ,0.38,true)&&
+           terrainStep(prevX,prevZ,sh.x,prevZ,0.38)){
+          sh.z=prevZ;sh.vz=0;
+        }else{sh.x=prevX;sh.z=prevZ;sh.vx=0;sh.vz=0;}
+      }
+    }
     sh.speedNow=Math.sqrt(sh.vx*sh.vx+sh.vz*sh.vz);
     /* facing: the prey when close, the run otherwise */
     var wantYaw=sh.faceYaw;
@@ -11821,8 +11936,8 @@ function updateShikigami(dt){
        the form's own hit delay. Intervals and per-hit
        shares come from SHIKI_CFG; the base attack
        formula itself is untouched. */
-    if(sh.form==="fox"&&sh.healCd<=0&&sh.atkT<=0&&
-       !sh.pending){
+    if(sh.form==="fox"&&!attacking&&sh.healCd<=0&&
+       sh.atkT<=0&&!sh.pending){
       var healTargets=[];
       for(var hwi=0;hwi<_shikiWounded.length&&
           healTargets.length<cfg.healCount;hwi++){
@@ -11862,9 +11977,10 @@ function updateShikigami(dt){
           canFire=false;
       }else if(atkD<=cfg.range){
         canFire=hasLOS(sh.x,sh.z,sh.target.x,sh.target.z);
-        if(canFire&&sh.form==="fox"){
+        if(canFire&&sh.form==="fox"&&!attacking){
           /* foxfire only when no wounded ally in support
-             range is waiting for the heal */
+             range is waiting for the heal (on attack the
+             fox fights like everyone else) */
           for(var fwi=0;fwi<_shikiWounded.length;fwi++){
             var fw=_shikiWounded[fwi];
             if(fw!==sh&&!fw.gone&&fw.hp>0&&
@@ -12818,7 +12934,18 @@ function updateChallengeGear(dt){
             const value=paperScore(p.x,p.y,p.z,p.vx*inv,p.vy*inv,p.vz*inv,enemy);
             if(value<score){score=value;p.targetRef=enemy}
           }
-          if(p.targetRef)vs.assign.set(p.targetRef,(vs.assign.get(p.targetRef)||0)+p.bundle);
+          if(p.targetRef){
+            var room2=vs.assignCap-(vs.assign.get(p.targetRef)||0);
+            if(p.bundle>room2){
+              var surplus=Object.assign({},p);
+              surplus.bundle=p.bundle-room2;
+              surplus.targetRef=null;surplus.retargetT=0.05;
+              surplus.hitSet=Object.assign({},p.hitSet);
+              challengeGear.projectiles.push(surplus);
+              p.bundle=room2;
+            }
+            vs.assign.set(p.targetRef,(vs.assign.get(p.targetRef)||0)+p.bundle);
+          }
         }
       }
       steerPaper(p,dt);
@@ -12907,7 +13034,8 @@ function updateChallengeGear(dt){
           }
           if(hitDmg>0){
             damageChallengeGhost(g,hitDmg,false,0.7,
-              p.x-p.vx*0.05,p.z-p.vz*0.05,"projectile");
+              p.x-p.vx*0.05,p.z-p.vz*0.05,
+              p.kind==="ofuda"?"ofuda":"projectile");
             if(typeof sndBowHit==="function")
               sndBowHit(relPan(g.x,g.z)*0.7);
           }
@@ -18871,8 +18999,13 @@ function resetSpecialInput(){
     if(!r||r.id!==e.pointerId||!r.summon||r.swiped)return;
     const p=toLogical(e),dx=p.x-r.x,dy=p.y-r.y;
     r.distance=Math.max(r.distance,Math.hypot(dx,dy));
-    if(Math.abs(dy)>=26&&Math.abs(dy)>=Math.abs(dx)*1.1){
-      r.swiped=true;setShikiOrder(dy<0?"attack":"guard");
+    if(Math.max(Math.abs(dx),Math.abs(dy))>=26&&
+       Math.max(Math.abs(dx),Math.abs(dy))>=
+         Math.min(Math.abs(dx),Math.abs(dy))*1.1){
+      r.swiped=true;
+      setShikiOrder(Math.abs(dy)>=Math.abs(dx)?
+        (dy<0?"attack":"guard"):
+        (dx<0?"normal":"wander"));
     }
   }
   sub.addEventListener("pointermove",track);
@@ -20814,7 +20947,7 @@ function switchHero(next){
  weapon.cd=left('cd');weapon.bombCd=left('bomb');
  if(next==='onmyo'&&hunt.reserve){
    const r=hunt.reserve;
-   _shikiList=r.list;_shikiOrder=r.order;_shikiInit=r.init;
+   _shikiList=r.list;_shikiOrder=SHIKI_ORDERS[r.order]?r.order:"normal";_shikiInit=r.init;
    _shikiPendingQueue=r.queue;_shikiPending=r.pending;_shikiSummonCd=left('summon');
    for(const sh of _shikiList){
      sh.gone=false;
