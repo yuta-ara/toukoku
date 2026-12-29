@@ -1924,7 +1924,9 @@ function challengeChaseSpeed(gt){
    kind: sight and sound only, exactly as before.
    normal: the baseline. swift: small, quick, fragile.
    still: tall, broken-necked, sees farther than any other
-   kind and comes on regardless of your gaze. screamer: her cry pulls the
+   kind; she stops dead only while held in the centre of
+   your view, and comes on the moment you look away.
+   screamer: her cry pulls the
    street toward her. brute: slow, huge, thick arms, a punch
    that takes three life and throws you. tough: ordinary pace
    or slower, but shot after shot barely makes her flinch. */
@@ -2577,7 +2579,7 @@ function applyKindToGhost(g,kindId,keepTier){
   if(g.teleSlot)hideTelegraph(g);
   g.atkPhase=0;g.atkT=0;g.atkCdT=rand(0.4,1.2);
   g.atkHitDone=false;
-  g.screamCd=rand(6,14);g.screamT=0;
+  g.screamCd=rand(6,14);g.screamT=0;g.watched=false;
   g.speedNow=0;g.searchQueue=null;g.searchBuilt=false;
   g.searchPauseT=0;g.flankT=0;g.hideCheckT=0;
   g.path=null;g.pathI=0;g.pathTx=null;g.pathTz=null;
@@ -5740,6 +5742,7 @@ function updateGhostAttack(g,stepDt,d,sees){
      (g.isBoss||playerNear||(g._shikiClaim||0)>0))
     nearSh=nearestShikigamiTo(g,maxTrig);
   if(!playerNear&&!nearSh)return;
+  if(!g.isBoss&&kind==="still"&&g.watched&&!nearSh)return;
   var nearD=nearSh?nearSh.d:1e9;
   var candD=Math.min(playerNear?d:1e9,nearD);
   def=baseDef;
@@ -5776,6 +5779,7 @@ function updateGhostAttack(g,stepDt,d,sees){
   if(!targetSh&&(def.type==="beam"||
       def.type==="throw"||def.type==="charge")&&!sees)
     return;
+  if(!g.isBoss&&kind==="still"&&g.watched&&!targetSh)return;
   g.atkDef=def;
   g.atkTargetSh=def.area?null:targetSh;
   g.atkPhase=1;
@@ -6563,6 +6567,19 @@ function updateChallenge(dt){
        hands for about a second, loud and lit, before it
        flies. Break sight, hide, step aside, or cut/shoot
        the flame out of the air — all four work. */
+    /* still's gaze freeze is judged before attacks, so
+       turning to face her seals a new strike this update
+       rather than one update later; the full condition is
+       spelled out at the movement code below. */
+    g.watched=false;
+    if(!g.isBoss&&g.kind==="still"&&d>2.4&&d<=50&&
+       !player.hiddenMode&&!prot&&game.grace<=0){
+      var pfx=-Math.sin(camYawNow()),pfz=-Math.cos(camYawNow());
+      var lookDot=(pfx*(g.x-player.x)+pfz*(g.z-player.z))/(d||1);
+      if(lookDot>Math.cos(Math.PI/6)&&
+         losCached(g,g.x,g.z,player.x,player.z))
+        g.watched=true;
+    }
     if(g.shotCd==null)g.shotCd=rand(2.5,5);
     g.shotCd-=stepDt;
     /* the strong throw in every area alike: kind, not
@@ -6616,10 +6633,16 @@ function updateChallenge(dt){
        shadows near it, else patrol her territory and pause
        to listen. Speeds are calm; only the swift is fast. */
     var kd=kindOf(g);
-    /* the still one does not freeze under your gaze any
-       more: she moves, hunts and strikes whether you look
-       at her or not. The broken joints and the tracking
-       eyes stay as pure appearance. */
+    /* the still one: held in the centre of your view she
+       is a statue; look away and she is already closer.
+       The cone is about 60 degrees across (+-30 degrees
+       from the camera's forward line) and reaches 50m,
+       past her 38m sight and the 44m perception gate:
+       freezing is about being watched, not about whether
+       she has noticed you. A wall between you ends it,
+       and point blank (2.4m or closer) she still strikes,
+       so staring cannot pin her at arm's length. The
+       screamer's cry overrides the freeze for its 5s. */
     var speed=0,tx=g.tx,tz=g.tz;
     if(g.flankT>0)g.flankT-=stepDt;
     if(g.staggerT>0){
@@ -6719,7 +6742,7 @@ function updateChallenge(dt){
     g.speedNow=(g.speedNow||0)+clamp(speed-(g.speedNow||0),
       -3.4*stepDt,accel*stepDt);
     speed=g.speedNow;
-    if(isCastingArt(g)||(g.atkPhase===1&&g.atkDef?.area)){speed=0;g.speedNow=0;}
+    if((g.watched&&!(g.lureUntil>game.elapsed))||isCastingArt(g)||(g.atkPhase===1&&g.atkDef?.area)){speed=0;g.speedNow=0;}
     /* separation: two of her never stack into one body */
     var sepX=0,sepZ=0,sepN=0;
     var gcx=Math.floor(g.x/5),gcz=Math.floor(g.z/5);
@@ -6828,7 +6851,7 @@ function updateChallenge(dt){
     g.stuckT+=stepDt;
     if(g.stuckT>2.2){
       var stuckMoved=dist2d(g.x,g.z,g.stuckX,g.stuckZ);
-      if(speed>0&&stuckMoved<0.35){
+      if(speed>0&&stuckMoved<0.35&&!g.watched){
         challenge.stuckEvents=(challenge.stuckEvents||0)+1;
         g.path=null;g.pathDone=false;g.repathT=0;
         var esc=null,escScore=1e18;
@@ -6910,10 +6933,11 @@ function updateChallenge(dt){
          the targets below feed the same exponential
          interpolation as every other pose, so nothing
          ever snaps frame to frame. Joint time stops
-         as she moves. Attack poses
+         while she is watched, so she freezes mid-break
+         exactly as she freezes mid-step. Attack poses
          damp the arm terms so the strike still reads. */
       var jStill=kd.id==="still"||g.bossKindId==="still";
-      if(jStill)g.jointT=(g.jointT||0)+dt;
+      if(jStill)g.jointT=(g.jointT||0)+(g.watched?0:dt);
       var jt=(g.jointT||0)+g.index*2.39;
       var j1=jStill?Math.tanh(3.4*Math.sin(jt*0.53)):0;
       var j2=jStill?Math.tanh(3.4*Math.sin(jt*0.37+2.1)):0;
@@ -6938,7 +6962,7 @@ function updateChallenge(dt){
       if(atkKind==="swift"&&g.atkPhase===2)leanT2+=0.3;
       if(atkKind==="screamer")leanT2+=atkEnv*0.22;
       var rollT2=0.05+Math.sin(g.phase)*0.055*(kd.sway||1)*
-        1+j3*0.14+
+        (g.watched?0.08:1)+j3*0.14+
         (kd.wriggle?Math.sin(g.phase*2.3)*0.27:0)+
         (g.staggerT>0?Math.sin(game.elapsed*30+g.index)*0.13:0);
       var poseK=1-Math.exp(-8*dt);
@@ -6958,7 +6982,7 @@ function updateChallenge(dt){
            swing as before. */
         if(atkKind==="normal"&&g.atkPoseT>0)
           reach=-2.45+atkEnv*2.75;
-        var swingAmp=(kd.swing||1)*
+        var swingAmp=(g.watched?0.03:1)*(kd.swing||1)*
           (kd.kit&&kd.kit.bridge?0.4:
            kd.kit&&kd.kit.wall?0.35:1);
         var armK=1-Math.exp(-11*dt);
@@ -7026,7 +7050,8 @@ function updateChallenge(dt){
               g.parts.head.rotation.z)*(1-Math.exp(-5*dt));
           }else{
             var cHeadT=kd.id==="still"?clamp(cToP,-1.45,1.45):
-              (g.state==="chase"||g.seesNow||dNow<9)?
+              (g.state==="chase"||g.seesNow||dNow<9||
+              g.watched)?
               clamp(cToP,-1,1):
               Math.sin(g.phase*0.31)*0.38;
             /* still keeps her eyes on you through the
@@ -7034,7 +7059,7 @@ function updateChallenge(dt){
                slow twist rides on top of it */
             if(jStill)cHeadT+=0.18*j1;
             g.parts.head.rotation.y+=(cHeadT-g.parts.head.rotation.y)*
-              (1-Math.exp(-4.5*dt));
+              (1-Math.exp(-(g.watched?9:4.5)*dt));
             g.parts.head.rotation.x=(g.state==="chase"?0.27:0.11)+
               (kd.headPitch||0)-screamPose*0.55+
               (jStill?0.34+0.18*j3+
@@ -7461,7 +7486,7 @@ function updateChallenge(dt){
     ghost.awareness=nearest.awareness;ghost.seesNow=nearest.seesNow;
     ghost.clueAgo=nearest.clueAgo;
     challenge.nearestKind=nearest.kind;
-    if(nearestD<42&&
+    if(nearestD<42&&!nearest.watched&&
        (nearest.speedNow||0)>0.25){
       nearest.stepT-=dt*(nearest.state==="chase"?1.35:0.9);
       if(nearest.stepT<=0){
@@ -7477,7 +7502,7 @@ function updateChallenge(dt){
       var gd=g.distNow||999;
       if(gd<secondD){secondD=gd;second=g;}
     });
-    if(second&&secondD<24&&
+    if(second&&secondD<24&&!second.watched&&
        (second.speedNow||0)>0.25){
       second.stepT=(second.stepT||0.3)-dt;
       if(second.stepT<=0){
@@ -15359,13 +15384,14 @@ function updateGhostVisual(dt,time,dist){
   /* still on the full model: same broken-joint cycles
      as the pooled bodies, here with elbows, wrists,
      knees and ankles to break as well. Joint time
-     runs while she moves;
+     stops while she is watched or frozen, so the
+     whole wrong pose holds still under your gaze;
      every term feeds a lerp target, never a raw
      per-frame addition, so transitions stay smooth. */
   var isStillMain=!!(mkd&&(mkd.id==="still"||
     (mainKind&&mainKind.bossKindId==="still")));
   if(isStillMain)A.jointT=(A.jointT||0)+
-    (frozen?0:dt);
+    ((frozen||(mainKind&&mainKind.watched))?0:dt);
   var mjt=(A.jointT||0)+
     (mainKind?mainKind.index*2.39:0);
   var mj1=isStillMain?Math.tanh(3.4*Math.sin(mjt*0.53)):0;
@@ -16495,7 +16521,7 @@ function sndFootstep(run,crouch,floor){
    Suction release, wet slap, skin ticks, a droplet. Floor changes it;
    hard floors throw a short echo back. Spatial, so direction is clear. */
 function playEnemyStep(source,distance){
-  if(source.kind==='god')return;
+  if(source.kind==='god'||source.watched)return;
   const pan=spatialMix(source.x,source.z).pan;
   const blocked=!hasLOS(player.x,player.z,source.x,source.z);
   sndGhostStep(distance+(blocked?6:0),pan*(blocked?.52:1),source);
@@ -20749,6 +20775,7 @@ function artEligible(g,n,now,spec){
  if(g.dead||g.reinforcement||g.areaIdx!==challenge.areaIndex||
    (g.atkPhase&&!(g.isBoss&&g.atkPhase===1&&g.atkDef?.area))||
    g.staggerT>0||g.flameChargeT>0||g.exposed>now||
+   (!g.isBoss&&g.kind==='still'&&g.watched)||
    (!g.isBoss&&!g.seesNow))return false;
  if(n<2&&g.profile?.family!=='god'&&g.bossKindId!=='god')return false;
  if(!g.isBoss&&(!g.profile||
@@ -21920,7 +21947,7 @@ const apparitions=(()=>{
          st={k,last:now,time:g.index*1.73,step:0,yaw:target,ry:g.ry,wind:0,walk:0};pose.set(g,st)
        }
        const dt=clamp(now-st.last,0,.15);st.last=now;
-       {
+       if(!(k==='still'&&g.watched)){
          st.wind+=((g.atkPhase===1||g.casting?1:0)-st.wind)*(1-exp(-13*dt));
          st.time+=dt;st.walk+=(min(1,(g.speedNow||0)/2)-st.walk)*(1-exp(-10*dt));
          st.step+=dt*(k==='swift'?11:k==='brute'?4:6)*st.walk;
