@@ -4873,10 +4873,18 @@ function spawnSupplyDrop(x,z,type){
   challenge.dropsSpawned++;
 }
 function spawnEnemyDrop(x,z,god){
-  const roll=Math.random(),heal=god?0.8:0.99;
-  spawnSupplyDrop(x,z,roll<heal?'heal':
-    BOONS[Math.min(BOONS.length-1,
-      Math.floor((roll-heal)/((1-heal)/BOONS.length)))].key);
+  /* a god always drops: half heal, half a boon (10% each
+     of the five). Anyone else's drop is 99% heal, 1% boon.
+     A boon is granted the moment it drops -- no walking
+     over to pick it up; only healing lies on the ground. */
+  const roll=Math.random(),heal=god?0.5:0.99;
+  if(roll<heal){spawnSupplyDrop(x,z,'heal');return}
+  const boon=BOONS[Math.min(BOONS.length-1,
+    Math.floor((roll-heal)/((1-heal)/BOONS.length)))];
+  grantBoon(boon.key);
+  notifyHunt(boon.name+' ＋1　'+boon.stat+' '+boonTotal(boon.key),1.7);
+  spawnHitBurst(x,groundHeightAt(x,z)+1.1,z,14);
+  sndChime();
 }
 function supplyWanted(type){
   return type!=='heal'||challenge.life<challenge.lifeMax;
@@ -19705,10 +19713,10 @@ const enemyArts={
  /* god arts: range is fixed per art, never scaled by
     rank; power rides on atkValue (species x enemy level)
     times mul, well past ordinary arts (1.0, meteor 1.55) */
- godcall:{delay:1.6,r:10,color:0xc688ff,label:'有象無象召喚　神の周囲から離れる',mul:0},
- godflame:{delay:1.4,r:6,color:0xff5a1f,label:'天の怒り　炎の帯から横に出る',mul:2.2},
- godmagma:{delay:1.6,r:4.5,color:0xff7a1a,label:'マグマ噴出　輪から出る',mul:2.6},
- godlight:{delay:1.8,r:7,color:0xfff2c0,label:'原初の光　光の円から出る',mul:3.2}
+ godcall:{delay:2.4,r:7,color:0xc688ff,label:'有象無象召喚　神の周囲から離れる',mul:0},
+ godflame:{delay:2.2,r:4,color:0xff5a1f,label:'天の怒り　炎の帯から横に出る',mul:2.2},
+ godmagma:{delay:2.4,r:3.2,color:0xff7a1a,label:'マグマ噴出　輪から出る',mul:2.6},
+ godlight:{delay:2.6,r:5,color:0xfff2c0,label:'原初の光　光の円から出る',mul:3.2}
 };
 /* A god does not own one signature art: every cast draws
    at random from this pool (normal beam attack unchanged).
@@ -20077,8 +20085,8 @@ function artParts(g,spec){
      return parts[parts.length-1];
    };
    if(key==='godflame'){
-     /* a 12m-wide band of flame the full 124m across the
-        arena (diameter), telegraphed 1.4s, then travelling
+     /* an 8m-wide band of flame the full 124m across the
+        arena (diameter), telegraphed 2.2s, then travelling
         at 36m/s so stepping sideways out of the band works */
      mk(g.x,g.z,true,124).speed=36;
    }else if(key==='godcall'){
@@ -20152,11 +20160,15 @@ function beginArt(g,spec){
    noiseSweep(1.95,160,2000,.14,'bandpass',0,null,null,2);
  return art;
 }
-function artEligible(g,n,now){
+function artEligible(g,n,now,spec){
+ /* god arts start closer in (24m) than a boss's other
+    arts (31m); ordinary ghosts stay at 20m */
+ const godArt=spec?.pattern==='god'||g.profile?.family==='god'||
+   g.bossKindId==='god';
  if(g.dead||g.reinforcement||g.areaIdx!==challenge.areaIndex||
    (g.atkPhase&&!(g.isBoss&&g.atkPhase===1&&g.atkDef?.area))||
    g.staggerT>0||g.flameChargeT>0||g.exposed>now||
-   g.distNow>(g.isBoss||g.profile?.family==='god'?31:20)||
+   g.distNow>(godArt?24:g.isBoss?31:20)||
    (!g.isBoss&&!g.seesNow))return false;
  if(n<2&&g.profile?.family!=='god'&&g.bossKindId!=='god')return false;
  if(!g.isBoss&&(!g.profile||
@@ -20204,7 +20216,7 @@ function startQueuedArts(n,now){
       wall, or into a global gate that closed meanwhile
       (bind/kanashibari and gather keep their 12s gates;
       a gated request is dropped, not held at the head) */
-   if(!artEligible(g,n,now))continue;
+   if(!artEligible(g,n,now,spec))continue;
    if((spec.art==='bind'||spec.art==='kanashibari')&&
      now<(hunt.bindReady||0))continue;
    if(spec.art==='gather'&&now<(hunt.gatherReady||0))continue;
