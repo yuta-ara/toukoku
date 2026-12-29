@@ -1,25 +1,13 @@
 'use strict';
-// EX arena, 250x250, design coords NW-origin. Single heightfield:
-// the underground lines are roofed trenches. Where a surface road
-// crosses a trench the floor rises to a -1m saddle so both the road
-// and the tunnel stay passable (instead of a bridge splitting the
-// tunnel). The east bank is notched where the EW road passes, with
-// a deck box over the notch.
+// EX arena, 250x250, design coords NW-origin. Single heightfield.
+// The former underground lines (north/south/west trenches, -8m)
+// are filled in: the whole basin floor is walkable ground, so
+// nobody falls into a hole they cannot jump out of. The east
+// bank is notched where the EW road passes, with a deck box
+// over the notch.
 ToukokuMaps.register('shurakai',d=>{
   const p=(x,z)=>ToukokuMaps.local(d,x,z);
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-  const segDist=(x,z,x1,z1,x2,z2)=>{
-    const dx=x2-x1,dz=z2-z1,t=clamp(((x-x1)*dx+(z-z1)*dz)/(dx*dx+dz*dz),0,1);
-    return Math.hypot(x-(x1+dx*t),z-(z1+dz*t));};
-  const lineDist=(x,z,pts)=>Math.min(...pts.slice(0,-1).map((a,i)=>
-    segDist(x,z,a[0],a[1],pts[i+1][0],pts[i+1][1])));
-  const NORTH=[[64,75],[88,75],[125,88],[162,75],[186,75]];
-  const SOUTH=[[64,175],[88,175],[125,162],[162,175],[186,175]];
-  const WEST=[[100,79.2],[94,110],[94,140],[100,170.8]];
-  // Road/tunnel crossings raised to a saddle.
-  const CROSS=[[125,88],[125,162],[94,125],[75,75],[175,75],[75,175],
-    [175,175],[96.6,96.6],[96.6,153.4]];
-  const rampX=x=>clamp((x-64)/24,0,1)*clamp((186-x)/24,0,1);
   function height(X,Z){
     // East bank +6, ramps at both ends, notch for the EW road.
     const bank=6*clamp((X-179)/2,0,1)*clamp((203-X)/2,0,1)
@@ -27,39 +15,11 @@ ToukokuMaps.register('shurakai',d=>{
       *clamp((Math.abs(Z-125)-5)/14,0,1);
     // North-east black-rock hill, top +3.
     const hill=3*clamp((28-Math.hypot(X-193,Z-54))/20,0,1);
-    // South-east sunken temple, centre -3.
+    // South-east sunken temple, centre -3 (gentle 9m slopes,
+    // walkable in and out; not a pit).
     const q=Math.max(Math.abs(X-191),Math.abs(Z-192));
     const temple=-3*clamp((15-q)/9,0,1);
-    let h=bank+hill+temple;
-    // Underground trenches: flat core, linear banks (steep at -8,
-    // walkable where a saddle raises the floor to -1).
-    const base=h;
-    const trench=(dist,half,depth)=>{
-      const f=clamp((half+1.5-dist)/1.5,0,1);
-      return f>0?base-8*depth*f:1e9;};
-    const dN=lineDist(X,Z,NORTH),dS=lineDist(X,Z,SOUTH),dW=lineDist(X,Z,WEST);
-    h=Math.min(h,trench(dN,3,rampX(X)));
-    h=Math.min(h,trench(dS,3,rampX(X)));
-    h=Math.min(h,trench(dW,2.5,1));
-    // Saddles at road crossings: blend the trench floor up to a
-    // -1m profile that ramps to 0 away from the trench centreline,
-    // so both the road and the tunnel stay walkable.
-    let w=0;
-    for(const [cx,cz] of CROSS){
-      const dist=Math.hypot(X-cx,Z-cz);
-      if(dist<26){
-        const t=clamp((dist-7)/19,0,1);
-        w=Math.max(w,1-t*t*(3-2*t));
-      }
-    }
-    if(w>0){
-      const prox=clamp((8-Math.min(dN,dS,dW))/8,0,1);
-      // Blend toward the saddle profile (-0.8 on the centreline,
-      // 0 away from the trench): continuous across the mouth,
-      // along the tunnel and out of the ramp exits.
-      h=h*(1-w)-0.8*prox*w;
-    }
-    return h;
+    return bank+hill+temple;
   }
   const surface=new ToukokuMaps.Surface(d.size,(x,z)=>height(x+125,z+125),{step:1});
   const T=id=>'assets/map-textures/'+id+'.webp';
@@ -70,8 +30,8 @@ ToukokuMaps.register('shurakai',d=>{
       ch11_ground_arena_stone:T('ch11_ground_arena_stone'),
       ch11_prop_broken_torii:T('ch11_prop_broken_torii'),
       ch11_wall_black_rock:T('ch11_wall_black_rock'),
-      ch11_wall_tunnel_blue:T('ch11_wall_tunnel_blue'),
-      ch11_wall_tunnel_red:T('ch11_wall_tunnel_red'),
+      // ch11_wall_tunnel_blue / ch11_wall_tunnel_red are no
+      // longer declared: the underground they lined is filled.
       ch02_wall_red_brick:T('ch02_wall_red_brick'),
       ch04_prop_white_trunk:T('ch04_prop_white_trunk'),
       ch04_wall_lava_rock:T('ch04_wall_lava_rock'),
@@ -94,8 +54,6 @@ ToukokuMaps.register('shurakai',d=>{
         rock=api.material('ch11_wall_black_rock',0xb8b8b8,2,2),
         rockDark=api.material('ch11_wall_black_rock',0x6e7278,3,3),
         torii=api.material('ch11_prop_broken_torii',0xd8c8c0,2,2),
-        blue=api.material('ch11_wall_tunnel_blue',0xbac8dc,3,1),
-        red=api.material('ch11_wall_tunnel_red',0xdcb8b0,3,1),
         brick=api.material('ch02_wall_red_brick',0xb8a8a0,3,2),
         banner=api.material('ch05_prop_blank_banner',0xe8c878,1,1),
         bannerRed=api.material('ch05_prop_blank_banner',0xc86858,1,1),
@@ -123,7 +81,7 @@ ToukokuMaps.register('shurakai',d=>{
       }
 
       box(220,26,1,125,6,fogSky,{y:12,collide:false,occlude:false,ao:false,cast:false});
-      // Road strips following the terrain; skipped over open trench.
+      // Road strips following the terrain.
       function road(points,width,mat=roadMat,step=6){
         for(let i=0;i<points.length-1;i++){
           const [x1,z1]=points[i],[x2,z2]=points[i+1];
@@ -167,7 +125,7 @@ ToukokuMaps.register('shurakai',d=>{
         box(11,.7,4.6,x,z,torii,{y:3.3,ry,collide:false});
       }
 
-      // Broken giant torii over the north road, before the trench.
+      // Broken giant torii over the north road.
       cyl(1.1,1.4,13,114,68,torii,{collide:true,seg:10});
       cyl(1.1,1.4,10.5,136,68,torii,{collide:true,seg:10});
       box(17,1.2,1.6,119,68,torii,{y:13.2,collide:false});
@@ -240,50 +198,11 @@ ToukokuMaps.register('shurakai',d=>{
       for(const [x,z] of [[80,112],[170,112],[80,138],[170,138]])
         cyl(1,1.4,3.6,x,z,standing,{collide:true,seg:8});
 
-      // Underground: roof slabs, wall pillars and entrance cheeks.
-      // Roof is skipped over ramps and saddle crossings (open there).
-      function tunnel(pts,mat,half,depthFn){
-        for(let i=0;i<pts.length-1;i++){
-          const [x1,z1]=pts[i],[x2,z2]=pts[i+1];
-          const len=Math.hypot(x2-x1,z2-z1),n=Math.max(1,Math.round(len/6));
-          const ry=Math.atan2(x2-x1,z2-z1);
-          for(let k=0;k<n;k++){
-            const t=(k+.5)/n,x=x1+(x2-x1)*t,z=z1+(z2-z1)*t;
-            if(depthFn(x,z)<.8)continue;
-            if(CROSS.some(([cx,cz])=>Math.hypot(x-cx,z-cz)<8))continue;
-            // Roof rises with the saddle floor near crossings.
-            const ry2=Math.max(-2.3,Math.min(1.2,fl(x,z)+3.4));
-            box(half*2+5,.6,len/n+.4,x,z,mat,
-              {y:ry2,ry,collide:false,occlude:true,ao:false});
-          }
-          // Pillars along both walls.
-          const m=Math.max(1,Math.round(len/14));
-          for(let k=0;k<=m;k++){
-            const t=k/m,x=x1+(x2-x1)*t,z=z1+(z2-z1)*t;
-            if(fl(x,z)>-6)continue;
-            const px=Math.cos(ry),pz=-Math.sin(ry);
-            for(const s of [-1,1])
-              box(1.2,5.6,1.2,x+px*s*(half+.4),z+pz*s*(half+.4),mat,
-                {y:-5.2,ry});
-          }
-        }
-      }
-      tunnel(NORTH,blue,3,x=>rampX(x));
-      tunnel(SOUTH,red,3,x=>rampX(x));
-      tunnel(WEST.slice(0,3),blue,2.5,()=>1);
-      tunnel(WEST.slice(2),red,2.5,()=>1);
-      // Entrance cheek walls flanking the four ramps, gap where the
-      // diagonal road crosses each ramp.
-      for(const zc of [75,175])for(const x0 of [64,186]){
-        const dir=x0===64?1:-1;
-        for(const s of [-1,1])for(let k=0;k<3;k++){
-          const x=x0+dir*(4+k*8);
-          if(Math.abs(x-(x0===64?75:175))<6)continue;
-          const depth=-8*rampX(x);
-          box(8.2,4.5,1.2,x,zc+s*5.6,rock,{y:depth+1.4});
-        }
-      }
-      // White marker stones at the west junctions.
+      // (The underground roof slabs, tunnel pillars and entrance
+      // cheek walls that stood here are gone with the trenches:
+      // filled ground needs no lining and leaves no hole to
+      // fall into. The two white marker stones at the old west
+      // junctions stay as plain standing stones.)
       for(const [x,z] of [[104,84],[104,166]])
         cyl(.8,1.1,2.6,x,z,standing,{collide:true,seg:8});
     }

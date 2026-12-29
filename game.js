@@ -8992,6 +8992,7 @@ function setShikiOrder(mode){
        in the same frame; the budget spreads them */
     sh.pickT=Math.min(sh.pickT,(idx%48)*0.01);
     sh.wanderX=null;sh.wanderZ=null;sh.wanderT=0;
+    sh.navPath=null;sh.navT=0;sh.navBanG=null;
     if(sh.target&&
        dist2d(sh.target.x,sh.target.z,player.x,player.z)>
          order.leashR)
@@ -11429,6 +11430,15 @@ function updateShikigami(dt){
      of the shared candidate list), so the rear ranks
      of a hundred are not starved by the front. */
   var pickBudget=Math.max(8,Math.ceil(count/48));
+  /* A* routes for the army share the ghosts' nav grid, on
+     their own token budget: near, shaped bodies first (the
+     spend test below), far lights only from surplus, so a
+     huge army never pays a pathfinding lump in one frame.
+     Bodies that cannot spend yet still slide along walls
+     and retry; nobody presses a wall forever. */
+  updateShikigami._pathTokens=Math.min(8,
+    (updateShikigami._pathTokens||0)+
+    dt*(count<=60?30:count<=600?18:10));
   /* strike sounds are capped per tenth of a second: a
      thousand jaws landing together is one roar, not
      a thousand voices */
@@ -11565,6 +11575,8 @@ function updateShikigami(dt){
           for(var pi=0;pi<pool.length;pi++){
             var pg2=pool[pi];
             if(pg2.dead)continue;
+            if(pg2===sh.navBanG&&time<(sh.navBanUntil||0))
+              continue;
             if(W.mapRuntime&&Math.abs(
                groundHeightAt(sh.x,sh.z)-
                groundHeightAt(pg2.x,pg2.z))>3.2)continue;
@@ -11579,6 +11591,8 @@ function updateShikigami(dt){
         }else{
           for(var pi3=0;pi3<candG.length;pi3++){
             var pg3=candG[pi3];
+            if(pg3===sh.navBanG&&time<(sh.navBanUntil||0))
+              continue;
             if(W.mapRuntime&&Math.abs(
                groundHeightAt(sh.x,sh.z)-
                groundHeightAt(pg3.x,pg3.z))>3.2)continue;
@@ -11780,7 +11794,7 @@ function updateShikigami(dt){
        !wandering&&!(attacking&&sh.target)){
       sh.x=player.x+rand(-1.5,1.5);
       sh.z=player.z+rand(-1.5,1.5);
-      sh.trail.length=0;
+      sh.trail.length=0;sh.navPath=null;sh.navT=0;
       spawnHitBurst(sh.x,1.3,sh.z,18);
       dPlayer=dist2d(sh.x,sh.z,player.x,player.z);
     }
@@ -11821,20 +11835,154 @@ function updateShikigami(dt){
           dur:0.5,opacity:0.34,color:0x7fd4ff});
       }
     }
-    var dx=tx-sh.x,dz=tz-sh.z;
+    /* route around walls, like the ghosts do: when the
+       straight line to the goal is blocked, follow an A*
+       route over the shared nav grid (challengeFindPath,
+       which already falls back to the nearest reachable
+       ground when the goal itself cannot be reached).
+       Applies to every order — a chase, a wander
+       destination, the guard formation, a heal slot — so
+       no body stands grinding on a wall or a trench lip
+       while its goal sits on the other side. Direct
+       steering is kept whenever the way is actually
+       clear, and the pounce dash stays a straight line. */
+    var goalDist=dist2d(sh.x,sh.z,tx,tz);
+    var steerX=tx,steerZ=tz,navFinal=true;
+    sh.navT=(sh.navT||0)-sdt;
+    /* pinned check: wanting to move and not moving means
+       the wall won this round; force a fresh route, and
+       if even A* cannot get closer, drop the goal (a new
+       wander destination, or another ghost for a while)
+       instead of pressing forever */
+    sh.navStuckT=(sh.navStuckT||0)+sdt;
+    if(sh.navStuckT>1.6){
+      var navMoved=sh.navStuckX==null?99:
+        dist2d(sh.x,sh.z,sh.navStuckX,sh.navStuckZ);
+      if(goalDist>2.5&&navMoved<0.35&&
+         sh.dashT<=0&&(sh.rootUntil||0)<=time){
+        sh.navPath=null;sh.navT=0;sh.navUrgent=true;
+      }
+      sh.navStuckT=0;sh.navStuckX=sh.x;sh.navStuckZ=sh.z;
+    }
+    if(sh.dashT>0||goalDist<1.4){
+      sh.navPath=null;sh.navUrgent=false;
+    }else{
+      var navStale=!sh.navPath||sh.navI>=sh.navPath.length||
+        dist2d(sh.navTx||0,sh.navTz||0,tx,tz)>
+          (wandering?6:sh.target?10:12);
+      /* a stale route is dropped only once the repath
+         throttle allows a fresh decision; until then the
+         old route still leads roughly the right way */
+      if(navStale&&sh.navPath&&sh.navT<=0)sh.navPath=null;
+      if(sh.navPath){
+        while(sh.navI<sh.navPath.length){
+          var nwp=sh.navPath[sh.navI];
+          var nwd=dist2d(sh.x,sh.z,nwp.x,nwp.z);
+          if(nwd<1.6){sh.navI++;continue;}
+          if(sh.navI+1<sh.navPath.length&&nwd<7&&
+             ((game.frameNo+sh.id)%4)===0&&
+             ghostPathClear(sh.x,sh.z,
+               sh.navPath[sh.navI+1].x,
+               sh.navPath[sh.navI+1].z)){sh.navI++;continue;}
+          break;
+        }
+        if(sh.navI>=sh.navPath.length){
+          /* route walked out. If its last point fell well
+             short of the goal it was routed to, that was
+             the nearest reachable ground, not the goal:
+             give the goal up rather than press on. If it
+             did reach the routed goal, the goal simply
+             moved since — re-decide below as usual. */
+          var navEnd=sh.navPath[sh.navPath.length-1];
+          var navShort=dist2d(navEnd.x,navEnd.z,
+            sh.navTx||0,sh.navTz||0)>4;
+          sh.navPath=null;
+          if(navShort&&goalDist>6){
+            if(wandering){sh.wanderX=null;sh.wanderT=0;}
+            else if(sh.target){
+              sh.navBanG=sh.target;
+              sh.navBanUntil=time+6;
+              setShikiTarget(sh,null);sh.pickT=0;
+            }
+            sh.navT=Math.max(sh.navT,0.8);
+          }else sh.navT=0;
+        }else{
+          steerX=sh.navPath[sh.navI].x;
+          steerZ=sh.navPath[sh.navI].z;
+          navFinal=sh.navI>=sh.navPath.length-1;
+          /* the goal came into the open while routing:
+             cut straight to it */
+          if(goalDist<26&&((game.frameNo+sh.id)%6)===0&&
+             ghostPathClear(sh.x,sh.z,tx,tz)&&
+             !pointBlocked(tx,tz,0.4,true)){
+            sh.navPath=null;steerX=tx;steerZ=tz;
+            navFinal=true;
+          }
+        }
+      }
+      if(!sh.navPath&&sh.navT<=0){
+        /* decide direct vs route, throttled per body.
+           A clear straight line needs no route; a blocked
+           one spends an A* token (near bodies first, far
+           lights only from surplus — they skip the wall
+           test in a huge army anyway and cannot pin). */
+        var navDirect=goalDist<70&&
+          ghostPathClear(sh.x,sh.z,tx,tz)&&
+          !pointBlocked(tx,tz,0.4,true);
+        if(navDirect){
+          /* re-check rarely for the far ranks: the
+             straight line rarely closes, and the pinned
+             check above catches it when it does */
+          sh.navT=(sh.detail>=3||count>600?2.5:
+            count>120?1.2:0.35)+((sh.id*37)%10)*0.05;
+          sh.navUrgent=false;
+        }else{
+          var navPri=sh.navUrgent||sh.detail<2||
+            dPlayer<70||count<=120;
+          if(updateShikigami._pathTokens>=1&&
+             (navPri||updateShikigami._pathTokens>=3)){
+            updateShikigami._pathTokens-=1;
+            var navRoute=challengeFindPath(sh.x,sh.z,tx,tz);
+            sh.navUrgent=false;
+            if(navRoute&&navRoute.length){
+              sh.navPath=navRoute;sh.navI=0;
+              sh.navTx=tx;sh.navTz=tz;
+              sh.navT=wandering?2.5:sh.target?0.9:1.2;
+              steerX=navRoute[0].x;steerZ=navRoute[0].z;
+              navFinal=navRoute.length<2;
+            }else{
+              /* already as close as the ground allows */
+              sh.navT=1.2;
+              if(wandering){sh.wanderX=null;sh.wanderT=0;}
+              else if(sh.target){
+                sh.navBanG=sh.target;
+                sh.navBanUntil=time+6;
+                setShikiTarget(sh,null);sh.pickT=0;
+              }
+            }
+          }else{
+            /* no token yet: slide along the wall this
+               frame and ask again almost at once */
+            sh.navT=0.12+((sh.id*37)%10)*0.02;
+          }
+        }
+      }
+    }
+    var dx=steerX-sh.x,dz=steerZ-sh.z;
     var dist=Math.sqrt(dx*dx+dz*dz);
     var maxSpeed=cfg.speed;
     if(sh.dashT>0)maxSpeed=cfg.dashSpeed||maxSpeed;
     if(!sh.target&&dPlayer>12&&!wandering)
       maxSpeed*=1+Math.min(1.6,(dPlayer-12)/28);
-    else if(sh.target&&dist>18&&!guarding&&!wandering)
+    else if(sh.target&&goalDist>18&&!guarding&&!wandering)
       /* the long hunt is flown, not walked: up to
          three times the body's speed across the map,
          easing back to the plain rate inside 18m so
          the arrival is a strike, not a flyby */
-      maxSpeed*=1.35+Math.min(1.65,(dist-18)/90);
+      maxSpeed*=1.35+Math.min(1.65,(goalDist-18)/90);
+    /* ease into the goal, not into every waypoint */
     var wantV=dist>0.05?
-      Math.min(maxSpeed,dist*2.6):0;
+      Math.min(maxSpeed,(navFinal?dist:goalDist)*2.6):0;
     var wvx=dist>0.05?dx/dist*wantV:0;
     var wvz=dist>0.05?dz/dist*wantV:0;
     /* and out of her own body and her face: close in
