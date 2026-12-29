@@ -50,9 +50,9 @@ ToukokuMaps.register('stalingrad', d => {
     },
     groundTexture: 'ch02_ground_snow_rubble',
     skyTexture: 'ch02_bg_snow_factory',
-    env: { weather: 'snowfog', fog: [0x4a586a, 55, 108], bg: 0x2c3846,
-      hemiSky: 0xc2d2e2, hemiGround: 0x545e66, hemiInt: 1.9,
-      moon: 0xe8f0f8, moonInt: 1.8, floor: 'concrete', toward: .5, kinds: {} },
+    env: { weather: 'snowfog', fog: [0x66788c, 55, 108], bg: 0x46566a,
+      hemiSky: 0xc2d2e2, hemiGround: 0x6c7880, hemiInt: 2.35,
+      moon: 0xe8f0f8, moonInt: 2.1, floor: 'concrete', toward: .5, kinds: {} },
     player: p(53, 88), boss: p(48, 49),
     enemies: [p(16, 28), p(78, 62), p(37, 27)],
     dress(api) {

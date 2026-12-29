@@ -14,7 +14,7 @@ ToukokuMaps.register('yomi',d=>{
   const eastH=z=>z>=83?0:z>=65?(83-z)/18*6:z>=35?6:z>=17?(z-17)/18*6:0;
   function height(X,Z){
     // River bed, with steep banks; crossings are raised back over it.
-    const river=clamp(Z-33,0,1)*clamp(67-Z,0,1);
+    const river=clamp((Z-31)/4,0,1)*clamp((69-Z)/4,0,1);
     let h=-3.5*river;
     const raise=(target,alpha)=>{h=Math.max(h,target*alpha+h*(1-alpha));};
     // West stone bed: -2 in the middle, 8m ramps at both ends.
@@ -46,18 +46,18 @@ ToukokuMaps.register('yomi',d=>{
       common_ground_dark_earth:'assets/map-textures/common_ground_dark_earth.webp'
     },
     groundTexture:'ch10_ground_stone_floor',skyTexture:'ch10_bg_sky_purple',
-    env:{weather:'fog',fog:[0x665282,51,114],bg:0x3e3052,
-      hemiSky:0xb09ed0,hemiGround:0x443c52,hemiInt:1.9,
-      moon:0xd8ccf0,moonInt:2.0,floor:'water',toward:.5,kinds:{}},
+    env:{weather:'fog',fog:[0x8a74a8,51,114],bg:0x5c4a78,
+      hemiSky:0xc8b8e4,hemiGround:0x5e5470,hemiInt:2.4,
+      moon:0xd8ccf0,moonInt:2.4,floor:'water',toward:.5,kinds:{}},
     player:p(50,89),boss:p(50,19),
     enemies:[p(14,55),p(79,49),p(32,27)],
     dress(api){
-      const stone=api.material('ch10_prop_standing_stone',0xa8a4b4,2,2),
+      const stone=api.material('ch10_prop_standing_stone',0xc4c0cc,2,2),
         plaster=api.material('ch10_wall_white_plaster',0xe8e2d4,2,2),
-        floorMat=api.material('ch10_ground_stone_floor',0x9a96a8,2,1),
-        water=api.material('ch10_water_black_river',0x8a84a8,10,4),
+        floorMat=api.material('ch10_ground_stone_floor',0xbcb8c8,2,1),
+        water=api.material('ch10_water_black_river',0xa8a2c4,10,4),
         mural=api.material('ch10_bg_yomi_river',0xffffff,1,1),
-        dark=api.material('common_ground_dark_earth',0x4a4454,3,3),
+        dark=api.material('common_ground_dark_earth',0x6e6478,3,3),
         bark=api.material('japanese_cedar_bark',0x5a4a3e,1.5,2.5),
         phone=api.material('common_prop_red_phone',0xffffff,1,1);
       const box=(w,h,dep,x,z,mat,o={})=>{

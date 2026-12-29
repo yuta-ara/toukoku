@@ -13,7 +13,7 @@
 #hpNum{text-align:left}#xpNum{text-align:right}
 #target{top:calc(76px + var(--sa-t));font-size:12px;font-weight:500;padding:3px 15px}
 #target b{color:#ff836c}
-#hud #minimap{border:1px solid #e1d7be99;box-shadow:0 2px 14px #0007;border-radius:50%;filter:saturate(.6)}
+#hud #minimap{border:1px solid #e1d7be99;box-shadow:0 2px 14px #0007;border-radius:14px}
 #hud #killTally{background:linear-gradient(90deg,#02070c99,transparent);text-shadow:0 2px 4px black;padding:3px 5px;font-size:11px;gap:1px 9px}
 #hud #killTally .zero{opacity:.72}
 #hud #areaOverview{width:94px;top:calc(54px + var(--sa-t));right:calc(15px + var(--sa-r));opacity:.88;filter:saturate(.55)}

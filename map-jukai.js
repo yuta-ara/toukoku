@@ -78,9 +78,9 @@ ToukokuMaps.register('jukai',d=>{
     skyTexture:'ch04_bg_forest_canopy',
     // weather 'fog' scales fog to 0.55x/0.72x in applyEnv, so these
     // numbers land on the designed 14-45 m green-grey fog.
-    env:{weather:'fog',fog:[0x76867a,25,62],bg:0x4c5a50,
-      hemiSky:0xc0d0c0,hemiGround:0x42503e,hemiInt:1.8,
-      moon:0xd6e4d2,moonInt:1.55,floor:'leaves',toward:.5,kinds:{}},
+    env:{weather:'fog',fog:[0x8fa294,25,62],bg:0x66766a,
+      hemiSky:0xc0d0c0,hemiGround:0x586a54,hemiInt:2.25,
+      moon:0xd6e4d2,moonInt:1.9,floor:'leaves',toward:.5,kinds:{}},
     player:p(49,87),boss:p(22,45),
     enemies:[p(18,66),p(68,23),p(80,52)],
     dress(api){

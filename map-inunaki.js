@@ -51,9 +51,9 @@ ToukokuMaps.register('inunaki', d => {
     },
     groundTexture: 'ch01_ground_wet_asphalt',
     skyTexture: 'ch01_bg_village_tunnel',
-    env: { weather: 'fog', fog: [0x3a4f66, 44, 94], bg: 0x24344a,
-      hemiSky: 0xa8c0d8, hemiGround: 0x46545f, hemiInt: 2.0,
-      moon: 0xd4e4f4, moonInt: 1.9, floor: 'gravel', toward: .5, kinds: {} },
+    env: { weather: 'fog', fog: [0x546e88, 44, 94], bg: 0x3a4f68,
+      hemiSky: 0xa8c0d8, hemiGround: 0x5c6c78, hemiInt: 2.4,
+      moon: 0xd4e4f4, moonInt: 2.2, floor: 'gravel', toward: .5, kinds: {} },
     player: p(49, 89), boss: p(48, 21),
     enemies: [p(14, 54), p(84, 45), p(53, 35)],
     dress(api) {

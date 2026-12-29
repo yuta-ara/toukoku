@@ -42,9 +42,9 @@ ToukokuMaps.register('shurakai',d=>{
       common_bg_fog_sky:T('common_bg_fog_sky')
     },
     groundTexture:'ch11_ground_arena_stone',skyTexture:'ch11_bg_shura_sky',
-    env:{weather:'clear',fog:[0x3e5260,45,115],bg:0x1f2f3e,
-      hemiSky:0xb4d8de,hemiGround:0x5a5950,hemiInt:2.1,
-      moon:0xdce8f4,moonInt:2.2,floor:'concrete',toward:.5,kinds:{}},
+    env:{weather:'clear',fog:[0x587080,45,115],bg:0x364c5e,
+      hemiSky:0xb4d8de,hemiGround:0x706e62,hemiInt:2.45,
+      moon:0xdce8f4,moonInt:2.5,floor:'concrete',toward:.5,kinds:{}},
     // The hero starts at the west edge, centre height, and
     // the roster placement keeps every enemy at least 100m
     // from this point, so the arena never opens surrounded.

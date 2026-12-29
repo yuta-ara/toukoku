@@ -17853,10 +17853,10 @@ function drawMinimapInner(cv){
   var bound=(W.town?362:Math.max(30,(W.worldR||76)-2));
   /* tap toggles between the close view and the whole map */
   var viewR=minimapZoom?(W.mapRuntime?mapHalf():bound)
-    :(W.mapRuntime?Math.min(48,mapHalf()):48);
-  var cx=minimapZoom||bound<=88?0:clamp(Math.round(player.x/16)*16,
+    :(W.mapRuntime?mapHalf():48);
+  var cx=minimapZoom||W.mapRuntime||bound<=88?0:clamp(Math.round(player.x/16)*16,
     -bound+viewR,bound-viewR);
-  var cz=minimapZoom||bound<=88?0:clamp(Math.round(player.z/16)*16,
+  var cz=minimapZoom||W.mapRuntime||bound<=88?0:clamp(Math.round(player.z/16)*16,
     -bound+viewR,bound-viewR);
   var scale=(S/2-6)/viewR;
   function mx(x){return S/2+(x-cx)*scale;}
@@ -18041,22 +18041,24 @@ function drawMinimapInner(cv){
     camYawNow():player.yaw;
   var fx=-Math.sin(viewYaw),fz=-Math.cos(viewYaw);
   var ang=Math.atan2(fz,fx);
-  ctx.fillStyle="rgba(169,220,255,0.16)";
+  ctx.fillStyle="rgba(169,220,255,0.30)";
   ctx.beginPath();
   ctx.moveTo(px,py);
-  ctx.arc(px,py,26,ang-0.62,ang+0.62);
+  ctx.arc(px,py,34,ang-0.62,ang+0.62);
   ctx.closePath();ctx.fill();
-  ctx.strokeStyle="rgba(169,220,255,0.85)";
-  ctx.lineWidth=2;
-  ctx.beginPath();ctx.arc(px,py,10,0,Math.PI*2);ctx.stroke();
+  ctx.strokeStyle="rgba(169,220,255,0.9)";
+  ctx.lineWidth=1.6;ctx.stroke();
+  ctx.strokeStyle="rgba(255,255,255,0.95)";
+  ctx.lineWidth=2.6;
+  ctx.beginPath();ctx.arc(px,py,13,0,Math.PI*2);ctx.stroke();
   ctx.save();
   ctx.translate(px,py);ctx.rotate(ang);
   ctx.fillStyle="#ffffff";
   ctx.strokeStyle="rgba(4,6,10,0.95)";
-  ctx.lineWidth=2.4;
+  ctx.lineWidth=3;
   ctx.beginPath();
-  ctx.moveTo(10,0);ctx.lineTo(-7,6.5);ctx.lineTo(-3,0);
-  ctx.lineTo(-7,-6.5);ctx.closePath();
+  ctx.moveTo(13,0);ctx.lineTo(-9,8.5);ctx.lineTo(-4,0);
+  ctx.lineTo(-9,-8.5);ctx.closePath();
   ctx.fill();ctx.stroke();
   ctx.restore();
 }
