@@ -27,7 +27,7 @@ async function phase(n,label){
 }
 function loadSurface(name){
  if(!inFlight.has(name))inFlight.set(name,(async()=>{
-   const url=surfacePaths[name];if(!url)throw Error('画像未登録 '+name);
+   const url=surfacePaths[name]||surfacePaths.shroud||surfacePaths.silk;if(!url)throw Error('画像未登録 '+name);if(!surfacePaths[name])console.warn('画像未登録のため代替使用',name);
    const img=new Image();img.crossOrigin='anonymous';img.src=url;
    await timed(img.decode(),name+'.webp');
    images.set(name,img);
@@ -37,7 +37,7 @@ function loadSurface(name){
 }
 async function timed(task,label){
  let id;
- try{return await Promise.race([task,new Promise((_,fail)=>id=setTimeout(()=>fail(Error('タイムアウト')),30000))])}
+ try{return await Promise.race([task,new Promise((_,fail)=>id=setTimeout(()=>fail(Error('タイムアウト')),15000))])}
  catch(e){throw Error(label+' '+e.message)}finally{clearTimeout(id)}
 }
 let firstMusic;
@@ -52,7 +52,11 @@ async function prepare(){
  ...Object.entries(soundPaths).map(([key,path])=>async()=>{_sfxBufs[key]=await audio(path);_sfxReady++})];
  const count=jobs.length;
  await Promise.all(Array.from({length:4},async()=>{
-   while(jobs.length){await jobs.shift()();finished++;
+   while(jobs.length){const job=jobs.shift();
+     try{await job()}catch(e){console.warn('素材読み込み失敗、続行',e.message);
+       inFlight.forEach((v,k)=>{if(!images.has(k))inFlight.delete(k)});
+       try{await job()}catch(e2){console.warn('素材再試行も失敗、続行',e2.message)}}
+     finished++;
      if(booting)await phase(2+Math.floor(26*finished/count),'素材');
      else await nextPaint()
    }
@@ -76,9 +80,9 @@ function firstDeck(){
  return {paused:true,get volume(){return gain.gain.value},set volume(v){gain.gain.value=v},
  getAttribute(){return 'area0'},play(){
    if(!this.paused)return;
-   node=AC.createBufferSource();node.buffer=firstMusic;node.loop=true;node.connect(gain);
+   if(!firstMusic)return;node=AC.createBufferSource();node.buffer=firstMusic;node.loop=true;node.connect(gain);
    at=AC.currentTime;node.start(0,offset);this.paused=false;
- },pause(){if(this.paused)return;offset=(offset+AC.currentTime-at)%firstMusic.duration;node.stop();node.disconnect();this.paused=true}}
+ },pause(){if(this.paused)return;offset=firstMusic?(offset+AC.currentTime-at)%firstMusic.duration:0;node.stop();node.disconnect();this.paused=true}}
 }
 async function warm(){
  camera.position.set(player.x,player.camH+player.groundH,player.z);
@@ -6687,7 +6691,7 @@ function updateChallenge(dt){
     }
     if(g.obj&&g.renderKind!=="main"){
       var stagger=g.staggerT>0?clamp(g.staggerT/0.8,0,1):0;
-      g.obj.visible=true;
+      g.obj.visible=dNow>0.55;
       var visK=1-Math.exp(-16*dt);
       if(Math.abs(g.obj.position.x-g.x)>3||
          Math.abs(g.obj.position.z-g.z)>3)
@@ -7086,7 +7090,7 @@ function updateChallenge(dt){
              something under the skin is breathing */
           if(g.parts.mouth){
             var jawP=1+Math.max(0,Math.sin(gt*2.7))*0.35;
-            g.parts.mouth.scale.y*=jawP;}
+            g.parts.mouth.scale.y=(g.parts.mouth.userData.baseY??(g.parts.mouth.userData.baseY=g.parts.mouth.scale.y))*jawP;}
           if(g.parts.head)g.parts.head.rotation.z+=
             Math.sin(gt*3.1)*0.08;
           if(g.parts.kit&&g.parts.kit.kitCluster){
