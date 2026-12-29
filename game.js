@@ -2531,32 +2531,23 @@ function applyKindToGhost(g,kindId,keepTier){
     g.areaIdx=challenge.areaMode?(challenge.areaIndex||0):-1;
   if(g.areaIdx===ARENA_INDEX)
     g.respawnCount=Math.max(0,challenge.arenaRank||0);
-  g.powerMul=g.areaIdx===ARENA_INDEX?
-    HuntRules.arenaFactor(challenge.arenaRank):
-    ghostRespawns(g)?
-    Math.pow(2,Math.min(RESPAWN_RANK_MAX,
-      Math.max(0,g.respawnCount||0))):1;
-  const tuning=HuntRules.curve(g.areaIdx,g.areaIdx===6?challenge.arenaRank||0:0,challenge.bossCycle||1,hunt.chapter);
-  // Round species and elite stats at rank zero, then scale exactly once.
-  const rankMul=tuning.mul||1;
-  g.maxHp=k.bossKind?tuning.bossHp/rankMul:Math.max(1,Math.round(tuning.hp/rankMul*(k.hpMul||1)));
-  g.atkValue=k.bossKind?tuning.bossAtk/rankMul:Math.max(1,Math.round(tuning.atk/rankMul*(k.atkMul||1)));
-  g.recommended=tuning.target;
+  /* one rule for every enemy: strength is the displayed
+     enemy level times the species base values, the boss
+     ten times its species. No hidden internal level. */
   const zone=hunt.chapter;
   const n=((challenge.bossCycle||1)-1)*10+zone;
+  g.monsterLevel=HuntRules.enemyLevel(n,challenge.arenaRank,g.areaIdx===6);
+  g.powerMul=g.monsterLevel;
+  if(k.bossKind)
+    g.profile=HuntRules.profileForFamily(g.bossKindId||"normal",challenge.bossCycle);
+  const spec=HuntRules.stats(g.profile,g.monsterLevel,k.bossKind);
+  g.maxHp=spec.hp;g.atkValue=spec.atk;
   g.variant=(!g.isBoss&&g.areaIdx!==6&&n>=1&&g.index%(n>=5?4:7)===2)?(n>=2&&Math.floor(g.index/4)%2?'echo':'hunter'):'';
-  g.exposed=0;g.burst=g.burstAt=null;
+  g.exposed=0;
   if(g.variant)g.maxHp=Math.round(g.maxHp*1.22);
-  if(!g.isBoss&&tuning.levelRatio>1){
-    const end=HuntRules.curve(5,0,challenge.bossCycle-1,9);
-    g.maxHp=tuning.levelRatio*Math.round(Math.round(end.hp*(k.hpMul||1))*(g.variant?1.22:1));
-    g.atkValue=tuning.levelRatio*Math.round(end.atk*(k.atkMul||1))
-  }
-  g.maxHp*=rankMul;g.atkValue*=rankMul;
   g.xpValue=HuntRules.yieldXp(n,challenge.arenaRank,g.areaIdx===6,g.isBoss,g.isBoss?50:HuntRules.xpWeight(g.profile,n+1,g.areaIdx===6,g.reinforcement));
   g.hp=g.maxHp;
-  g.speedBase=g.isBoss?1:HuntRules.speedScale(tuning.base);
-  g.monsterLevel=HuntRules.enemyLevel(n,challenge.arenaRank,g.areaIdx===6);
+  g.speedBase=g.isBoss?1:HuntRules.speedScale(g.monsterLevel);
   g.bossCd=2.5;g.lungeCd=2;g.lungeT=0;g.flameChargeT=0;
   g.bossSeen=false;
   g.flameChargeMax=0.92;g.enraged=false;g.stealthUntil=0;
@@ -4133,7 +4124,7 @@ function pickChallengeWanderTarget(g){
      area's spec: a Lv1 visitor to area 1 meets the
      boss by walking to her, not by being hunted
      across the tunnel */
-  var bossGate=Math.max(3,g.recommended||1);
+  var bossGate=Math.max(3,g.monsterLevel||1);
   if(g.isBoss&&challenge.areaMode&&!g.dead&&
      hero.level>=bossGate&&
      game.mode==="playing"&&Math.random()<0.6&&
@@ -5820,24 +5811,13 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   if(g.armorUntil>game.elapsed)dmg*=.1; /* 硬化: 10分の1 */
   const ally=source==='shiki'||source==='clone';
   dmg=HuntRules.damage(dmg,challenge.killStreak||0,ally?0:hunt.ferocity);
+  /* no under-level damage reduction anywhere: the level
+     gap is the HP and attack gap itself. The one boss
+     modifier left is the exposed window, a flat reward
+     for dodging the big attack, the same at any level. */
   if(g.isBoss&&g.areaIdx!==6&&source!=="shiki"){
-    const open=g.exposed>game.elapsed;
-    const martial=['katana','bow','ninja','gun'].includes(weapon.kind)||source==='wave'||source==='support'||source==='clone';
-    dmg*=HuntRules.bossFactor(hero.level,g.recommended,open,martial);
+    if(g.exposed>game.elapsed)dmg*=1.65;
     if(source==="melee"&&!hasLOS(player.x,player.z,g.x,g.z))return false;
-    /* the burst pool gates non-martial damage; talismans
-       are exempt, or the pool would erase the 99-hit
-       volley (bossFactor above still applies) */
-    if(!martial&&source!=="ofuda"){
-      const limit=g.maxHp*HuntRules.pressure(hero.level,g.recommended,open);
-      g.burst=Math.min(limit,(g.burst??limit)+Math.max(0,game.elapsed-(g.burstAt??game.elapsed))*limit);
-      g.burstAt=game.elapsed;
-      dmg=Math.min(dmg,g.burst);g.burst-=dmg;
-      if(dmg<=0)return false;
-    }
-  }
-  if(!g.isBoss&&g.areaIdx!==6&&stageNo()>1){
-    dmg*=HuntRules.resolve(hero.level,g.recommended);
   }
   hunt.lastHit=g;hunt.hitAt=game.elapsed;
   g.hp=Math.max(0,g.hp-dmg);weapon.hits++;if(dmg>0)impact(g);
@@ -21087,9 +21067,9 @@ function syncHunt(){
  }
  const chain=challenge.killStreak||0;
  let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':chain>=2?chain+'連撃　威力 ＋'+Math.min(6,chain-1)*3.5+'%':t<6?'赤い予兆を見たら横に移動':t<11?'ポーズから修羅界で鍛えられる':'';
- if(b&&!mid&&stageNo()>1&&hero.level<b.recommended*.88&&t>=hunt.noticeUntil&&!danger)tip='格上　与ダメージ '+Math.round(100*HuntRules.resolve(hero.level,b.recommended))+'%　／　ポーズで修行';
+ if(b&&!mid&&stageNo()>1&&hero.level<(b.monsterLevel||1)*.88&&t>=hunt.noticeUntil&&!danger)tip='格上　主 Lv '+fmtNum(b.monsterLevel||1)+'　／　ポーズで修行';
  if(b&&!mid&&!b.dead&&b.distNow<27&&t>=hunt.noticeUntil&&!danger){
-   tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<b.recommended*.8?'主が硬い　ポーズで修行':'大技をかわして反撃'
+   tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<(b.monsterLevel||1)*.8?'主が硬い　ポーズで修行':'大技をかわして反撃'
  }
  if(area===0&&!danger&&t<5&&t>=hunt.noticeUntil){
    tip=!weapon.autoFire?'右下をタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'

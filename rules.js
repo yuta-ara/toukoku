@@ -172,17 +172,6 @@ const HuntRules=(()=>{
    return {level,xp:total-threshold(level)};
  }
  function levelAt(xp){return Number(awardXp(1,Math.floor(xp)).level)}
- // n is zero-based and never resets at a cycle boundary.
- const goals=[4,13,28,52,90,145,220,320,460,650];
- const wages=[4,9,20,44,95,200,410,810,1570,3100];
- // One full crossing multiplies combat stats by ten over the previous finale.
- function scale(n,step){return 10**Math.floor(n/10)*step**(n-9-Math.floor(n/10))}
- function target(n){
-   return n<10?goals[n]:Math.round(650*Math.sqrt(scale(n,1.58)))
- }
- function reward(n){
-   return n<10?wages[n]:Math.round(3100*scale(n,1.99))
- }
  // Training uses one visible enemy level. Only the training
  // rank scales its stats and XP: enemy level is 2^rank with a
  // digit coefficient on top (rank0=1, rank3=8, rank4=20,
@@ -224,51 +213,35 @@ const HuntRules=(()=>{
    const stage=n%10,loop=Math.floor(n/10);
    return Math.min(1e308,2**stage*5120**loop);
  }
- // Preserve the former Lv12 training rewards without raising arena HP or damage.
- // Rounding belongs BEFORE the rank multiplier. Story XP still uses the actual level.
- const arenaXpBase=12;
+ // One rule for every enemy, story and arena, gods and
+ // bosses included: strength is enemy level times the
+ // species base values in the table above. The boss is
+ // ten times its species. There is no hidden internal
+ // level, no assumed player level, and no damage
+ // reduction for being under-levelled: a level gap shows
+ // up as the HP and attack gap itself.
+ function stats(profile,level,boss=false){
+   const mul=level*(boss?10:1);
+   return {hp:Math.max(1,Math.round(profile.hp*mul)),
+     atk:Math.max(1,Math.round(profile.atk*mul))};
+ }
+ // XP is species weight times enemy level squared over
+ // four. The square is not decoration: the level-up cost
+ // grows roughly with the square of the level (digit
+ // segments), so XP proportional to enemy level alone
+ // falls further behind every stage and the player can
+ // never catch the doubling enemy level. With the square,
+ // killing about thirty enemies and the boss per stage
+ // keeps the player level next to the enemy level all the
+ // way (stage 3: enemy Lv4, player about Lv7 after; stage
+ // 10: enemy Lv512, player about Lv536 after). The same
+ // formula serves the arena at its displayed level, so
+ // there is no separate arena XP base. Boss weight is 50.
  function yieldXp(n,rank,arena,boss,weight){
+   const level=arena?arenaFactor(rank):enemyLevel(n,rank,false);
    const value=boss?50:weight;
-   if(arena)return Math.max(1,Math.round(arenaXpBase*value))*arenaFactor(rank);
-   return Math.max(1,Math.round(enemyLevel(n,rank,false)*value))
+   return Math.max(1,Math.round(value*level*level/4));
  }
- function curve(area,rank,cycle,chapter=area){
-   const stats=baseCurve(area,rank,cycle,chapter);
-   stats.bossHp*=10;stats.bossAtk*=10;
-   return stats;
- }
- function baseCurve(area,rank,cycle,chapter){
-   const n=(cycle-1)*10+chapter;
-   const power=L=>L; // enemy HP is coefficient x enemy level
-   if(area===6){
-    // Arena stats are proportional to the displayed enemy
-    // level: mul is arenaLevel itself, and the rank0 (Lv1)
-    // coefficients match story stage1 (hp38 / atk11 before
-    // species multipliers). Boss base equals the normal
-    // base; curve() applies the boss x10 on top.
-    const base=1,mul=arenaFactor(rank);
-    return {base,target:Math.ceil(base*1.15),mul,hp:mul*38,bossHp:mul*38,atk:mul*11,bossAtk:mul*11}
-   }
-   const goal=target(n);
-   if(n>=10){
-    // Enemy level carries the lap jump. Within a lap retain the existing
-    // HP/attack growth relative to XP so later chapters do not get harder.
-    const level=enemyLevel(n,0,false),boundary=n%10===0;
-    const anchor=boundary?n-1:9;
-    const ref=boundary?baseCurve(5,0,cycle-1,9):baseCurve(5,0,1,9);
-    const ratio=level/enemyLevel(anchor,0,false);
-    const steps=boundary?0:n-9-Math.floor(n/10);
-    const out={base:level,target:goal,levelRatio:boundary?ratio:1};
-    for(const key of ['hp','bossHp','atk','bossAtk']){
-      const step=key.toLowerCase().endsWith('atk')?1.26:1.58;
-      out[key]=Math.round(ref[key]*ratio*(step/1.99)**steps);
-    }
-    return out
-   }
-   const base=n?Math.ceil(goal*.74):1;
-   return {base,target:goal,hp:Math.round((38+2*n)*power(base)),bossHp:Math.round((145+18*n)*power(goal)),atk:(11+n)*base,bossAtk:(18+n)*goal}
- }
- // Keep the under-level penalty but reward rapid weapon hits near the boss target.
  // Technique counts grow on a straight line, +1 per 100
  // levels, capped at 9999 for performance. Hit damage is
  // coefficient x level with no ceiling; reach is linear
@@ -285,20 +258,6 @@ const HuntRules=(()=>{
      reach:Math.min(145,20+.14*(lv-1)),interval:.32,hit:8*lv};
    return null;
  }
- function weaponMastery(level,goal){
-   return Math.max(0,Math.min(1,(level/goal-.8)*5))
- }
- function bossFactor(level,goal,open,martial=false){
-   const ratio=Math.min(1,level/goal);
-   return Math.max(.025,ratio**3)*(open?1.65:.32+(martial?.68*weaponMastery(level,goal):0))
- }
- function pressure(level,goal,open,martial=false){
-   return (open?.135:.019)*Math.max(.10,Math.min(1,level/goal)**3)+(martial?weaponMastery(level,goal)*(open?.32:.16):0)
- }
- function resolve(level,goal){
-   const f=Math.min(1,level/(goal*.92));
-   return Math.max(.075,f**6)
- }
  function road(chapter){return [0,1,2,3,4,1,3,4,2,5][chapter]}
  function predict(x,z,vx,vz,time){
    return {x:x+vx*time,z:z+vz*time}
@@ -308,6 +267,6 @@ const HuntRules=(()=>{
    const close=e=>(e.x-player.x)**2+(e.z-player.z)**2<=100;
    return close(g)&&!ghosts.some(e=>e!==g&&!e.dead&&close(e));
  }
- return {duel,arenaMax,awardXp,xpCost,trainingProfile,cycleRank,profileForFamily,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,resolve,road,pressure,enemyLevel,yieldXp,target,bossFactor,predict,reward,curve,levelAt,damage,GOD_SCALE}
+ return {duel,arenaMax,awardXp,xpCost,trainingProfile,cycleRank,profileForFamily,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,road,enemyLevel,yieldXp,stats,predict,levelAt,damage,GOD_SCALE}
 })();
 if(typeof module!=='undefined')module.exports=HuntRules;
