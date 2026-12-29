@@ -5053,6 +5053,7 @@ function flankPoint(g){
 }
 function assignFlank(g,side,seconds){
   if(!g||g.dead)return;
+  g.noiseOnly=false;
   g.flankSide=side||g.flankSide||1;
   g.flankT=Math.max(g.flankT||0,seconds||rand(6,9));
   var fp=flankPoint(g);
@@ -5232,6 +5233,25 @@ function challengeNoiseRadius(){
   var base=player.dashing?17:player.moving?(player.crouch?2.2:6.5):0;
   return base*(FLOOR_NOISE[player.floor]||1)*charOf().noise;
 }
+/* sound attracts only while it sounds: an enemy drawn
+   by noise alone, never having seen the player in the
+   last few seconds, forgets one second after the last
+   sound it heard and goes back to wandering. Sight,
+   close presence, being hit and the screamer's call
+   are separate and keep their own memory. */
+var NOISE_FORGET_SEC=1.0;
+function markNoiseHeard(g){
+  if(game.elapsed-(g.sawAt==null?-99:g.sawAt)<=5)return;
+  g.noiseOnly=true;g.lastHeardAt=game.elapsed;
+}
+function forgetNoise(g){
+  g.noiseOnly=false;g.state="wander";
+  g.awareness=Math.min(g.awareness,0.25);
+  g.flankT=0;g.clueAgo=99;g.lastAgo=99;
+  g.searchBuilt=false;g.searchQueue=null;
+  g.path=null;g.pathDone=false;g.repathT=0;
+  pickChallengeWanderTarget(g);
+}
 /* a loud sound: the nearest few in earshot turn toward
    where it was, with an error that grows with distance.
    No live tracking, and never the whole map at once. */
@@ -5255,7 +5275,8 @@ function challengeNoise(x,z,radius,power){
     var g=c.g,d=c.d;
     var err=Math.min(17,d*0.16)*(1.2-power*0.4);
     var a=rand(0,Math.PI*2),e=rand(0,err);
-    if(g.state!=="chase"||d<22){
+    markNoiseHeard(g);
+    if(g.state!=="chase"||d<22||g.noiseOnly){
       g.lastX=clampBoundX(x+Math.cos(a)*e);
       g.lastZ=clampBoundZ(z+Math.sin(a)*e);
       g.lastAgo=Math.min(g.lastAgo,2.5-power*1.2);
@@ -5783,6 +5804,7 @@ function challengeScream(g){
     o.lastZ=clampBoundZ(cz+Math.sin(a)*e);
     o.lastAgo=Math.min(o.lastAgo,1.5);o.clueAgo=0;
     o.searchBuilt=false;o.searchQueue=null;
+    markNoiseHeard(o);
     o.awareness=Math.max(o.awareness,sees?0.58:0.46);
     if(o.state==="wander")o.state="search";
     o.repathT=0;
@@ -5909,6 +5931,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     }
     return true;
   }
+  g.noiseOnly=false;g.sawAt=game.elapsed;
   g.awareness=1;g.clueAgo=0;
   g.lastX=player.x;g.lastZ=player.z;g.lastAgo=0;g.repathT=0;
   if(g.state!=="chase"){g.state="chase";stats.detections++;}
@@ -6073,6 +6096,7 @@ function challengeDamagePlayer(g,reason,dmgMul){
     $("slit").style.display="none";
   }
   player.hurtBoostT=0;
+  g.noiseOnly=false;g.sawAt=game.elapsed;
   g.awareness=1;g.lastX=hitX;g.lastZ=hitZ;
   g.lastAgo=0;g.clueAgo=0;g.state="chase";
   return true;
@@ -6431,6 +6455,8 @@ function updateChallenge(dt){
     /* the barrier never ends a hunt: it is where she
        respawns, and she hunts straight through it */
     if(sees||hears||sensedClose){
+      if(sees||sensedClose){g.noiseOnly=false;g.sawAt=game.elapsed;}
+      else markNoiseHeard(g);
       g.clueAgo=0;g.lastAgo=0;
       if(sees||sensedClose){g.lastX=player.x;g.lastZ=player.z;}
       else{/* heard only: direction and a rough place */
@@ -6462,7 +6488,12 @@ function updateChallenge(dt){
     }else{
       g.clueAgo+=stepDt;g.lastAgo+=stepDt;
       g.awareness=Math.max(0,g.awareness-stepDt*0.09);
-      if(g.state==="chase"&&g.lastAgo>5){
+      if(g.noiseOnly&&
+         game.elapsed-(g.lastHeardAt||0)>NOISE_FORGET_SEC){
+        /* the sound stopped and she never saw you:
+           the attraction ends here, about a second on */
+        forgetNoise(g);
+      }else if(g.state==="chase"&&g.lastAgo>5){
         g.state="search";stats.escapes++;
         g.searchBuilt=false;g.searchQueue=null;g.repathT=0;
       }else if(g.state==="search"&&g.lastAgo>34){
@@ -6475,6 +6506,7 @@ function updateChallenge(dt){
        when it lapses, anyone not actually seeing or
        hearing the player forgets and wanders again */
     if(g.lureUntil>game.elapsed){
+      g.noiseOnly=false;
       g.awareness=1;g.state="chase";
       g.lastX=player.x;g.lastZ=player.z;
       g.lastAgo=0;g.clueAgo=0;g.flankT=0;
@@ -7385,6 +7417,7 @@ function updateChallenge(dt){
             Math.atan2(player.x-g.x,player.z-g.z),stepDt*1.6);
           if(g.hideCheckT>0.9){
             player.hiddenEffective=false;
+            g.noiseOnly=false;g.sawAt=game.elapsed;
             g.awareness=1;g.seesNow=true;g.state="chase";
             g.lastX=player.x;g.lastZ=player.z;
             g.lastAgo=0;g.clueAgo=0;g.hideCheckT=0;
@@ -7583,10 +7616,12 @@ function breakHidingForAttack(){
       var d=dist2d(g.x,g.z,player.x,player.z);
       if(d<34&&(d<15||hasLOS(g.x,g.z,player.x,player.z))){
         noticed++;
+        g.noiseOnly=false;g.sawAt=game.elapsed;
         g.awareness=1;g.state="chase";g.seesNow=true;
         g.lastX=player.x;g.lastZ=player.z;
         g.lastAgo=0;g.clueAgo=0;g.repathT=0;
       }else if(d<58){
+        markNoiseHeard(g);
         g.awareness=Math.max(g.awareness,0.6);
         if(g.state==="wander")g.state="search";
         g.lastX=clampBoundX(player.x+rand(-4,4));
