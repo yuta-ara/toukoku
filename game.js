@@ -1562,14 +1562,18 @@ var HERO_REVIVE_MAX=3;
 // One shared timer starts when the training boss dies.
 var ARENA_RETURN_DELAY=3;
 /* the centre rank is shared by the whole arena, boss
-   included: every 80 centre kills raise it by one
-   and stats grow with rank and decimal digits, living
-   ghosts re-spec'd on the spot, respawns arriving
-   at the current rank. Per-body ranks diluted the
-   growth across eighty bodies until the centre
-   felt weak however long it was farmed; one shared
-   rank cannot dilute. Death drops one rank, down to zero. */
-var ARENA_RANK_MAX=HuntRules.arenaMax,ARENA_KILLS_PER_RANK=80;
+   included. It rises by one when the boss falls, and
+   the rise lands on the returning wave: the boss and
+   the fallen come back at the new rank (arenaFactor:
+   2^rank with the digit coefficient, unchanged), and
+   the survivors are re-spec'd at that same moment so
+   the label never lies. Kill counts play no part, so
+   the enemy-count setting cannot move the timing.
+   Death drops one rank, down to zero. The arena
+   always fields ARENA_GHOSTS ordinary ghosts plus
+   the one boss, whatever the density setting says;
+   the setting still governs the story areas. */
+var ARENA_RANK_MAX=HuntRules.arenaMax,ARENA_GHOSTS=300;
 var challenge={ghosts:[],score:0,bonusSec:0,safeTimer:8,safeLife:0,
   density:"normal",densityLabel:"普通",ghostTotal:18,scoreMul:1,
   life:100,lifeMax:100,invulnT:0,hitsTaken:0,deaths:0,
@@ -1578,7 +1582,7 @@ var challenge={ghosts:[],score:0,bonusSec:0,safeTimer:8,safeLife:0,
   detailPool:[],lodPool:[],renderT:0,near35:0,near60:0,near90:0,
   drops:[],dropsSpawned:0,dropsPicked:0,
   killClock:0,killStreak:0,lastKillClock:-99,kindKills:{},
-  arenaRank:0,arenaKills:0,bossCycle:1,
+  arenaRank:0,bossCycle:1,
   detailCount:0,lodCount:0,nearestD:0,
   wanderChoices:0,wanderTowardChoices:0};
 /* the score is seconds, nothing else: survival time plus a kill
@@ -4473,19 +4477,23 @@ async function initChallenge(densityId,opts){
   /* an area holds 50 / 100 / 150 ordinary ghosts by the
      chosen density, plus the one red boss, from the
      first frame */
-  if(challenge.areaMode)total=cfg.areaGhosts+1;
+  if(challenge.areaMode)total=
+    (challenge.areaIndex===ARENA_INDEX?ARENA_GHOSTS:cfg.areaGhosts)+1;
   /* the one world: every district carries its own
-     50 / 100 / 150 ordinary ghosts plus its red boss */
-  var arenaGhosts=Math.round(cfg.areaGhosts*0.8);
+     50 / 100 / 150 ordinary ghosts plus its red boss;
+     the arena alone is fixed at ARENA_GHOSTS plus its
+     boss, density setting or not */
+  var arenaGhosts=ARENA_GHOSTS+1;
   if(challenge.worldMode)
     total=cfg.areaGhosts*6+arenaGhosts+6;
   challenge.ghostTotal=total;
   /* Fallen enemies keep their slots. The
-     density chosen at the title (50 / 100 / 150 an area)
-     is the density all run long, and 少ない stays
-     visibly emptier than 多い instead of every setting
-     converging on the same cap within minutes. The cap
-     is the opening count itself, kept as a guard. */
+     density chosen at the title (50 / 100 / 150 an area,
+     the arena fixed at 300) is the density all run
+     long, and 少ない stays visibly emptier than 多い
+     instead of every setting converging on the same cap
+     within minutes. The cap is the opening count
+     itself, kept as a guard. */
   challenge.ghostCap=total;
   challenge.baseGhostCount=total;
   challenge.scoreMul=challenge.areaMode?1:cfg.scoreMul;
@@ -5343,10 +5351,25 @@ function advanceArenaReturn(dt){
     if(dist2d(p.x,p.z,player.x,player.z)>
        dist2d(zone.x,zone.z,player.x,player.z))zone=p;
   challenge.arenaBossReturn={x:zone.x,z:zone.z};
+  /* the boss fell, so the returning wave is one rank
+     stronger: raise the shared rank first, then the
+     boss and the fallen respawn at the new rank and
+     the survivors are re-spec'd to match. A held
+     (fixed) rank does not rise. */
+  let rankedUp=false;
+  if(!challenge.rankHold&&(challenge.arenaRank||0)<ARENA_RANK_MAX){
+    challenge.arenaRank=(challenge.arenaRank||0)+1;
+    challenge.rankBest=Math.max(challenge.rankBest||0,challenge.arenaRank);
+    rankedUp=true;
+  }
   respawnChallengeGhost(boss,zone);
   for(const g of challenge.ghosts){
     if(g===boss||!g.dead||g.godSummon||g.areaIdx!==ARENA_INDEX)continue;
     respawnChallengeGhost(g,{x:zone.x,z:zone.z,r:9});
+  }
+  if(rankedUp){
+    respecArenaGhosts();
+    toast("修行　敵 Lv "+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank)),1.6);
   }
   challenge.bossDown=false;challenge.bossKilledNow=false;
   assignChallengeRender();drawMinimap();
@@ -5920,20 +5943,9 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     campPressure(g.isBoss?0.5:0.36);
     gainXp(paid);
     if(hunt.blood){challenge.life=Math.min(challenge.lifeMax,challenge.life+Math.ceil(.01*hunt.blood*challenge.lifeMax));updateLifeUI()}
-    /* the shared centre rank: every eighty centre
-       kills, boss included, the whole arena advances */
-    if(g.areaIdx===ARENA_INDEX&&!challenge.rankHold){
-      challenge.arenaKills=(challenge.arenaKills||0)+1;
-      if(challenge.arenaKills>=ARENA_KILLS_PER_RANK){
-        challenge.arenaKills=0;
-        if((challenge.arenaRank||0)<ARENA_RANK_MAX){
-          challenge.arenaRank=(challenge.arenaRank||0)+1;
-          challenge.rankBest=Math.max(challenge.rankBest||0,challenge.arenaRank);
-          respecArenaGhosts();
-          toast("修行　敵 Lv "+fmtNum(ghostLevel(g)),1.6);
-        }
-      }
-    }
+    /* the shared centre rank rises when the arena
+       boss falls, landing on the returning wave in
+       advanceArenaReturn -- not on a kill count */
     return true;
   }
   g.noiseOnly=false;g.sawAt=game.elapsed;
@@ -6004,7 +6016,6 @@ function resetAfterFall(){
   /* the centre halves as one: shared rank minus one,
      living ghosts re-spec'd, the dead returning at
      the lowered rank when their wait ends */
-  if(challenge.areaIndex===6)challenge.arenaKills=0;
   if(challenge.areaIndex===6&&(challenge.arenaRank||0)>0){
     challenge.arenaRank--;
     respecArenaGhosts();
@@ -18801,7 +18812,7 @@ function pickSpawns(){
 }
 function resetAreaRun(){
   bossesDown={};challenge.bossCycle=1;
-  challenge.arenaRank=0;challenge.arenaKills=0;challenge.rankBest=0;challenge.rankHold=false;
+  challenge.arenaRank=0;challenge.rankBest=0;challenge.rankHold=false;
   hero.level=1;hero.xp=0;hero.exact=null;
   weapon.kills=0;challenge.kindKills={};
 }
@@ -21069,7 +21080,7 @@ function setTrainingRank(delta){
  else{
    const next=clamp(challenge.arenaRank+delta,0,challenge.rankBest||0);
    if(next===challenge.arenaRank)return;
-   challenge.rankHold=true;challenge.arenaRank=next;challenge.arenaKills=0;
+   challenge.rankHold=true;challenge.arenaRank=next;
    // Reprice all live enemies together, without moving or reviving the player.
    respecArenaGhosts();
    if(delta>0)for(const g of challenge.ghosts)if(!g.dead)g.hp=g.maxHp;
@@ -21137,7 +21148,7 @@ function routeMenu(){
  if(mid){
    $('rankDown').disabled=challenge.arenaRank===0;
    $('rankUp').disabled=challenge.arenaRank>=(challenge.rankBest||0);
-   $('rankMode').textContent='階級 '+challenge.arenaRank+'　'+(challenge.rankHold?'固定':challenge.arenaRank>=ARENA_RANK_MAX?'上限':'自動昇級');
+   $('rankMode').textContent='階級 '+challenge.arenaRank+'　'+(challenge.rankHold?'固定':challenge.arenaRank>=ARENA_RANK_MAX?'上限':'主討伐で昇級');
    $('rankMode').setAttribute('aria-pressed',String(!!challenge.rankHold));
    $('rankDown').onclick=()=>setTrainingRank(-1);
    $('rankUp').onclick=()=>setTrainingRank(1);
@@ -21203,7 +21214,7 @@ function syncHunt(){
  const t=game.elapsed,b=challenge.boss,area=challenge.areaIndex,mid=area===ARENA_INDEX;
  let target=$('target'),active=b&&!b.dead;
  if(mid&&b?.dead&&b.respawnT>0)target.textContent='主と倒れた敵の復活まで '+Math.ceil(b.respawnT)+'秒';
- else if(mid)target.textContent='修行　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':challenge.arenaRank>=ARENA_RANK_MAX?' MAX':'　'+challenge.arenaKills+' / 80');
+ else if(mid)target.textContent='修行　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':challenge.arenaRank>=ARENA_RANK_MAX?' MAX':'　主を倒すと昇級');
  else if(!active){
   target.textContent='制圧済み'
  }else guideTo(b,'第'+(hunt.chapter+1)+'面　'+routeName()+'　主');
@@ -21821,4 +21832,4 @@ const apparitions=(()=>{
 startup=(apparitions.inspect?apparitions.study():titleSetup()).catch(e=>{bootError=e;issue(e)});
 if(!apparitions.inspect)frame();
 
-function population(n,area){return area===ARENA_INDEX?Math.round(n*.8)-1:n}
+function population(n,area){return area===ARENA_INDEX?ARENA_GHOSTS:n}
