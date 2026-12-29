@@ -4539,7 +4539,7 @@ async function initChallenge(densityId,opts){
   challenge.campHeat=0;challenge.campX=player.x;
   challenge.campZ=player.z;challenge.campT=0;
   challenge.campCallT=0;challenge.campCalls=0;
-  challenge.hideT=0;challenge.hideLeaked=0;challenge.cueCount=0;
+  challenge.hideT=0;challenge.cueCount=0;
   challenge.killClock=0;challenge.killStreak=0;
   challenge.lastKillClock=-99;
   game.currentSafe=null;
@@ -7440,39 +7440,12 @@ function updateChallenge(dt){
     challenge.hiddenTime=(challenge.hiddenTime||0)+dt;
     challenge.hiddenFreeze=(challenge.hiddenFreeze||0)+dt;
     challenge.hideT=(challenge.hideT||0)+dt;
-    /* hiding works, and hiding forever does not: first the
-       nearest comes to check the shadows near you (not your
-       exact place), then another, then breath leaks as a
-       rough sound clue every so often. The score stays
-       frozen the whole time, so none of it can be farmed. */
-    var hideStage=challenge.hideT>30?3:
-      challenge.hideT>20?2:challenge.hideT>11?1:0;
-    if(hideStage>(challenge.hideLeaked||0)){
-      challenge.hideLeaked=hideStage;
-      if(hideStage>=3)sndBreath(true);
-      var seekers=challenge.ghosts.filter(function(g){
-          return !g.dead&&
-            dist2d(g.x,g.z,player.x,player.z)<75;})
-        .sort(function(a,b){
-          return dist2d(a.x,a.z,player.x,player.z)-
-            dist2d(b.x,b.z,player.x,player.z);})
-        .slice(0,hideStage>=2?2:1);
-      seekers.forEach(function(g){
-        if(g.state==="chase")return;
-        g.state="search";
-        g.awareness=Math.max(g.awareness,0.55+hideStage*0.08);
-        var err=hideStage>=3?5:9;
-        g.lastX=clampBoundX(player.x+rand(-err,err));
-        g.lastZ=clampBoundZ(player.z+rand(-err,err));
-        g.lastAgo=0;g.clueAgo=0;g.repathT=0;
-        g.searchBuilt=false;g.searchQueue=null;
-      });
-    }
-    if(challenge.hideT>42){
-      challenge.hideT=30;challenge.hideLeaked=2;
-    }
+    /* hiding quietly draws nobody: no timed leak sends
+       nearby enemies to search the shadows, however long
+       the hide lasts. Only being found at arm's length
+       (the breath check above) breaks a hide. */
   }else{
-    challenge.hideT=0;challenge.hideLeaked=0;
+    challenge.hideT=0;
   }
   updatePresenceCues(dt);
   /* score: the seconds you lasted, plus the kill bonus */
