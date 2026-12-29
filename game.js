@@ -2851,6 +2851,50 @@ function collectTintMats(obj){
   });
   return out;
 }
+/* mogomogo: the body itself writhes in the vertex shader --
+   travelling waves crawl up the torso and around it, pushing
+   the surface in and out along its normal, so the disgusting
+   texture on top rides a surface that never holds still.
+   Amplitude is per family (set in applyKindTint); gods get 0.
+   One shared clock uniform, one program for every body. */
+var MOGO_TIME={value:0};
+var MOGO_AMP={normal:1.6,swift:1.8,still:1.0,screamer:2.4,
+  brute:1.5,tough:0.8,god:0,areaBoss:1.3};
+function addMogo(mat){
+  if(!mat||mat.userData.mogoAmp)return mat;
+  mat.userData.mogoAmp={value:0};
+  mat.userData.mogoPhase={value:Math.random()*6.283};
+  var prev=mat.onBeforeCompile;
+  mat.userData.mogoPrev=prev||null;
+  mat.onBeforeCompile=function(shader){
+    if(prev)prev(shader);
+    shader.uniforms.uMogoTime=MOGO_TIME;
+    shader.uniforms.uMogoAmp=mat.userData.mogoAmp;
+    shader.uniforms.uMogoPhase=mat.userData.mogoPhase;
+    shader.vertexShader=
+      "uniform float uMogoTime;uniform float uMogoAmp;"+
+      "uniform float uMogoPhase;\n"+
+      shader.vertexShader.replace("#include <begin_vertex>",
+      "#include <begin_vertex>\n"+
+      "float mogoAng=atan(position.z,position.x);\n"+
+      "float mogoY=position.y;\n"+
+      "float mogoW=sin(mogoY*4.2-uMogoTime*3.1+uMogoPhase+"+
+      "sin(mogoAng*3.0+uMogoTime*1.7)*1.3)\n"+
+      "+0.65*sin(mogoY*7.5-uMogoTime*4.7+mogoAng*5.0+"+
+      "uMogoPhase*1.7)\n"+
+      "+0.5*sin(mogoAng*8.0+uMogoTime*2.3-mogoY*3.0);\n"+
+      "float mogoMask=smoothstep(-0.2,0.7,mogoY)*"+
+      "(1.0-smoothstep(1.95,2.4,mogoY)*0.5);\n"+
+      "transformed+=normal*mogoW*0.03*uMogoAmp*mogoMask;\n"+
+      "transformed.x+=sin(mogoY*3.0-uMogoTime*2.6+uMogoPhase)*"+
+      "0.022*uMogoAmp*mogoMask;\n"+
+      "transformed.z+=cos(mogoY*2.6-uMogoTime*2.2+"+
+      "uMogoPhase*1.3)*0.022*uMogoAmp*mogoMask;\n");
+  };
+  mat.customProgramCacheKey=function(){
+    return prev?"mogoHair":"mogo1";};
+  return mat;
+}
 function applyKindTint(mats,kind,rank,areaIdx){
   if(!mats)return;
   rank=kind.bossKind?0:Math.max(0,rank||0);
@@ -2914,10 +2958,15 @@ function applyKindTint(mats,kind,rank,areaIdx){
          god:"gold_cloth"}[kind.id]||"cloth_wet";
       if(e.mat.userData.texName!==texName){
         e.mat.userData.texName=texName;
-        e.mat.map=pbrTex(texName,"diff",1,1);
-        if("bumpMap" in e.mat)e.mat.bumpMap=e.mat.map;
+        e.mat.map=pbrTex(texName,"diff",2,2);
+        if("bumpMap" in e.mat){e.mat.bumpMap=e.mat.map;
+          e.mat.bumpScale=e.role==="dress"?0.1:0.07;}
         e.mat.needsUpdate=true;
       }
+      addMogo(e.mat);
+      if(e.mat.userData.mogoAmp)
+        e.mat.userData.mogoAmp.value=
+          MOGO_AMP[kind.id]!=null?MOGO_AMP[kind.id]:1.2;
     }
     var f=kind[e.role]||[1,1,1];
     if(e.role==="dress"&&!kind.bossKind){
@@ -2935,7 +2984,7 @@ function applyKindTint(mats,kind,rank,areaIdx){
          toward white-grey on a phone: drop the colour map
          (bump keeps the cloth relief) so the dress wears
          the area colour itself over its whole area */
-      e.mat.color.setHex(0xe6e2d7).lerp(rc,kind.id==="god"?0:.42).multiplyScalar(.45+dv*.55);
+      e.mat.color.setHex(0xf2ece2).lerp(rc,kind.id==="god"?0:.2).multiplyScalar(.62+dv*.5);
     }else{
       e.mat.color.setHex(e.base);
       e.mat.color.r*=f[0];e.mat.color.g*=f[1];e.mat.color.b*=f[2];
@@ -3710,6 +3759,14 @@ function makeChallengeDetailSlot(){
     if(!matMap[m.uuid]){
       var c=m.clone();
       if(m.onBeforeCompile)c.onBeforeCompile=m.onBeforeCompile;
+      if(m.userData.mogoAmp){
+        /* fresh mogo uniforms for this body: the copied
+           onBeforeCompile closure points at the source
+           material, so rebuild it on the clone */
+        delete c.userData.mogoAmp;
+        delete c.userData.mogoPhase;
+        c.onBeforeCompile=m.userData.mogoPrev||undefined;
+        addMogo(c);}
       if(m.customProgramCacheKey)
         c.customProgramCacheKey=m.customProgramCacheKey;
       matMap[m.uuid]=c;
@@ -5947,11 +6004,11 @@ function animateLump(lump,t,amp){
   if(!lump||!lump.visible)return;
   lump.children.forEach(function(lm,li){
     var a=t*(li?0.62:0.9)+(li?2.6:0);
-    var pulse=(0.85+Math.sin(t*2.6+li*3.1)*0.3)*amp;
-    lm.position.set(Math.sin(a)*0.34,
-      1.28+Math.sin(t*1.25+li*2.2)*0.38,
-      Math.cos(a)*0.3);
-    lm.scale.set(0.42*pulse,0.55*pulse,0.42*pulse);});
+    var pulse=(1.05+Math.sin(t*2.6+li*3.1)*0.45)*amp;
+    lm.position.set(Math.sin(a)*0.4,
+      1.28+Math.sin(t*1.25+li*2.2)*0.46,
+      Math.cos(a)*0.36);
+    lm.scale.set(0.55*pulse,0.72*pulse,0.55*pulse);});
 }
 function animateSpray(spray,t){
   if(!spray)return;
@@ -6003,8 +6060,8 @@ function animateMelt(melt,t){
     var b=m.userData.meltBase,seed;
     if(b){
       seed=b[5];
-      var st=1+Math.sin(t*0.55+seed)*0.16+
-        Math.sin(t*0.23+seed*2.7)*0.08;
+      var st=1+Math.sin(t*0.55+seed)*0.34+
+        Math.sin(t*0.23+seed*2.7)*0.16;
       m.scale.set(b[4],b[3]*st,b[4]*0.62);
       m.position.set(b[0]+Math.sin(t*0.8+seed)*0.012,
         b[1]-b[3]*(st-1)*0.36,b[2]);
@@ -6013,8 +6070,8 @@ function animateMelt(melt,t){
     var tp=m.userData.meltTip;
     if(tp){
       seed=tp[5];
-      var st2=1+Math.sin(t*0.55+seed)*0.16+
-        Math.sin(t*0.23+seed*2.7)*0.08;
+      var st2=1+Math.sin(t*0.55+seed)*0.34+
+        Math.sin(t*0.23+seed*2.7)*0.16;
       m.position.set(tp[0]+Math.sin(t*0.8+seed)*0.02,
         tp[1]-tp[3]*0.36*st2,tp[2]);
       var sq=1+Math.sin(t*0.55+seed-0.6)*0.12;
@@ -6041,14 +6098,14 @@ function animateWallCrowd(crowd,t){
     var push=Math.sin(t*0.62+sd*2.1)*0.5+
       Math.sin(t*1.13+sd*3.7)*0.3;
     person.position.set(
-      b[0]+Math.sin(t*0.83+sd*1.9)*0.035,
-      b[1]+Math.sin(t*0.71+sd*2.6)*0.04,
-      push*0.055);
+      b[0]+Math.sin(t*0.83+sd*1.9)*0.07,
+      b[1]+Math.sin(t*0.71+sd*2.6)*0.08,
+      push*0.13);
     person.rotation.z=b[2]+
-      Math.sin(t*0.58+sd*2.3)*0.14+
+      Math.sin(t*0.58+sd*2.3)*0.26+
       Math.sin(t*1.31+sd)*0.05;
     person.rotation.x=Math.sin(t*0.47+sd*3.1)*0.09;
-    var br=b[3]*(1+Math.sin(t*1.05+sd*4.2)*0.035);
+    var br=b[3]*(1+Math.sin(t*1.05+sd*4.2)*0.09);
     person.scale.set(br,br,br);
     person.children.forEach(function(part){
       if(part.userData.wallHead){
@@ -7109,7 +7166,7 @@ function updateChallenge(dt){
           if(g.parts.head)g.parts.head.rotation.z+=
             Math.sin(gt*3.1)*0.08;
           if(g.parts.kit&&g.parts.kit.kitCluster){
-            var cp=1+Math.sin(g.phase*3.1)*0.045;
+            var cp=1+Math.sin(g.phase*3.1)*0.13+Math.sin(gt*5.3)*0.05;
             g.parts.kit.kitCluster.scale.set(cp,cp,1);}
         }else if(kd.id==="god"){
           /* serene: slow float, no sway, halo light pulse
@@ -7134,23 +7191,23 @@ function updateChallenge(dt){
             var ubx=(g.parts.lod?1.05:1)*udw,
               ubz=(g.parts.lod?0.88:1)*udw;
             g.parts.body.scale.set(
-              ubx*(1+(uw1*0.03+uw2*0.018)*uAmp),
-              1+uw3*0.022*uAmp,
-              ubz*(1-(uw1*0.026-uw2*0.014)*uAmp));
+              ubx*(1+(uw1*0.085+uw2*0.05)*uAmp),
+              1+uw3*0.05*uAmp,
+              ubz*(1-(uw1*0.07-uw2*0.04)*uAmp));
             if(g.parts.rim)g.parts.rim.scale.set(
-              1.032*udw*(1+(uw1*0.03+uw2*0.018)*uAmp),
-              1.006*(1+uw3*0.022*uAmp),
-              1.032*udw*(1-(uw1*0.026-uw2*0.014)*uAmp));}
-          g.obj.rotation.z+=Math.sin(gt*1.9+0.8)*0.018*uAmp;
-          g.obj.rotation.x+=Math.sin(gt*2.6)*0.012*uAmp;
+              1.032*udw*(1+(uw1*0.085+uw2*0.05)*uAmp),
+              1.006*(1+uw3*0.05*uAmp),
+              1.032*udw*(1-(uw1*0.07-uw2*0.04)*uAmp));}
+          g.obj.rotation.z+=Math.sin(gt*1.9+0.8)*0.045*uAmp;
+          g.obj.rotation.x+=Math.sin(gt*2.6)*0.03*uAmp;
           if(g.parts.armL)g.parts.armL.rotation.x+=
-            Math.sin(gt*2.3+2.2)*0.05*uAmp;
+            Math.sin(gt*2.3+2.2)*0.13*uAmp;
           if(g.parts.armR)g.parts.armR.rotation.x+=
-            Math.sin(gt*2.3+4.4)*0.05*uAmp;
+            Math.sin(gt*2.3+4.4)*0.13*uAmp;
           if(g.parts.neck)g.parts.neck.rotation.z+=
-            Math.sin(gt*1.9+1.4)*0.035*uAmp;
+            Math.sin(gt*1.9+1.4)*0.09*uAmp;
           if(g.parts.hem)g.parts.hem.rotation.z+=
-            Math.sin(gt*2.1-1.1)*0.04*uAmp;
+            Math.sin(gt*2.1-1.1)*0.1*uAmp;
           if(g.parts.kit){
             animateFlies(g.parts.kit.kitFlies,gt);
             animateLump(g.parts.kit.kitLump,gt,uAmp);
@@ -18808,6 +18865,7 @@ function frame(ts){
      browser and advance its clock, inflating every measurement */
   var nowMs=(typeof ts==="number"&&ts>0)?ts:(perfStats.lastFrameMs||0);
   perfStats.lastFrameMs=nowMs;
+  MOGO_TIME.value=nowMs/1000;
   maybeAutoQuality(nowMs);
   if(!W)return;
   if((game.mode==="title"||game.mode==="menu"||game.mode==="won"||game.mode==="lost")&&
