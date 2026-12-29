@@ -4875,16 +4875,38 @@ function spawnSupplyDrop(x,z,type){
 function spawnEnemyDrop(x,z,god){
   /* a god always drops: half heal, half a boon (10% each
      of the five). Anyone else's drop is 99% heal, 1% boon.
-     A boon is granted the moment it drops -- no walking
-     over to pick it up; only healing lies on the ground. */
+     It lies on the ground to be picked up -- by the hero,
+     and for a boon also by a shikigami or shadow clone
+     stepping on it. Healing is the hero's alone. */
   const roll=Math.random(),heal=god?0.5:0.99;
-  if(roll<heal){spawnSupplyDrop(x,z,'heal');return}
-  const boon=BOONS[Math.min(BOONS.length-1,
-    Math.floor((roll-heal)/((1-heal)/BOONS.length)))];
-  grantBoon(boon.key);
-  notifyHunt(boon.name+' ＋1　'+boon.stat+' '+boonTotal(boon.key),1.7);
-  spawnHitBurst(x,groundHeightAt(x,z)+1.1,z,14);
-  sndChime();
+  spawnSupplyDrop(x,z,roll<heal?'heal':
+    BOONS[Math.min(BOONS.length-1,
+      Math.floor((roll-heal)/((1-heal)/BOONS.length)))].key);
+}
+function allyOnDrop(dr){
+  /* a shikigami stepping on a boon takes it: look only
+     at the near-grid cells around the drop */
+  if(typeof _shikiList!=="undefined"&&_shikiList.length){
+    if(typeof _shikiNearGrid!=="undefined"&&_shikiNearGrid){
+      const gx=Math.floor(dr.x/8)+48,gz=Math.floor(dr.z/8)+48;
+      for(let cz=gz-1;cz<=gz+1;cz++)for(let cx=gx-1;cx<=gx+1;cx++){
+        if(cx<0||cx>95||cz<0||cz>95)continue;
+        for(const sh of _shikiNearGrid[cz*96+cx])
+          if(!sh.gone&&sh.hp>0&&
+             dist2d(sh.x,sh.z,dr.x,dr.z)<1.8)return true;
+      }
+    }else for(const sh of _shikiList)
+      if(!sh.gone&&sh.hp>0&&
+         dist2d(sh.x,sh.z,dr.x,dr.z)<1.8)return true;
+  }
+  /* and so does a visible shadow clone (the turrets of
+     the ranger do not) */
+  if(typeof retinue!=="undefined"&&weapon.kind==="ninja")
+    for(const u of retinue.slots)
+      if(u.life>0&&u.body.visible&&
+         dist2d(u.body.position.x,u.body.position.z,dr.x,dr.z)<1.8)
+        return true;
+  return false;
 }
 function supplyWanted(type){
   return type!=='heal'||challenge.life<challenge.lifeMax;
@@ -4910,9 +4932,11 @@ function updateHealDrops(dt){
     var rs=1+Math.sin(dr.t*3.4)*0.16;
     dr.ring.scale.set(rs,rs,1);
     var gone=dr.life<=0;
-    if(!gone&&game.mode==="playing"&&!player.hiddenMode&&
+    if(!gone&&game.mode==="playing"&&
        supplyWanted(dr.type||"heal")&&
-       dist2d(player.x,player.z,dr.x,dr.z)<1.8){
+       ((!player.hiddenMode&&
+         dist2d(player.x,player.z,dr.x,dr.z)<1.8)||
+        ((dr.type||"heal")!=="heal"&&allyOnDrop(dr)))){
       takeSupply(dr.type||"heal");
       challenge.dropsPicked++;
       sndChime();
@@ -5254,11 +5278,18 @@ function advanceArenaReturn(dt){
   const anchors=W.arenaReturns.filter(p=>dist2d(p.x,p.z,player.x,player.z)>=18&&
     areaAtPos(p.x,p.z)===ARENA_INDEX&&isReachableGround(p.x,p.z)&&!pointBlocked(p.x,p.z,.8,true));
   if(!anchors.length){boss.respawnT=1;return}
+  /* the boss returns at the spawn point farthest from
+     the hero, and the rest of the wave boils up around
+     that same point */
+  let zone=anchors[0];
+  for(const p of anchors)
+    if(dist2d(p.x,p.z,player.x,player.z)>
+       dist2d(zone.x,zone.z,player.x,player.z))zone=p;
+  challenge.arenaBossReturn={x:zone.x,z:zone.z};
+  respawnChallengeGhost(boss,zone);
   for(const g of challenge.ghosts){
-    if(!g.dead||g.godSummon||g.areaIdx!==ARENA_INDEX)continue;
-    let zone=anchors[0];
-    for(const p of anchors)if(dist2d(p.x,p.z,g.x,g.z)<dist2d(zone.x,zone.z,g.x,g.z))zone=p;
-    respawnChallengeGhost(g,zone);
+    if(g===boss||!g.dead||g.godSummon||g.areaIdx!==ARENA_INDEX)continue;
+    respawnChallengeGhost(g,{x:zone.x,z:zone.z,r:9});
   }
   challenge.bossDown=false;challenge.bossKilledNow=false;
   assignChallengeRender();drawMinimap();
@@ -18219,7 +18250,7 @@ async function buildWorld(){
       });
   }
   // Arena respawn anchors are independent of the disabled player protection zones.
-  W.arenaReturns=[[-34,0],[34,0],[0,34]].map(([x,z])=>({x,z,r:CFG.safeRadius}));
+  W.arenaReturns=[[-34,0],[34,0],[0,34],[0,-34]].map(([x,z])=>({x,z,r:CFG.safeRadius}));
   [[-48,-30],[48,-30],[-48,30],[48,30]].forEach(
     function(off){
       B(1.1,2.1,0.7,off[0],off[1],M.locker,{});
