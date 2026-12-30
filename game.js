@@ -21566,7 +21566,9 @@ const apparitions=(()=>{
      })
    })
  }
- function rig(k,low){
+ function rig(k,low,rank=1,detail=2){
+   const atelier=window.ToukokuEnemyVisuals;
+   if(atelier?.supports(k))return atelier.create(k,detail,rank);
    const root=new T.Group(),body=group(root),motions=[],tints=[];
    const geometry=(name,make)=>once('geo:'+k+low+name,make);
    function material(id,color,texture,shine=9,spec=0x252324,glow=.11,vc=false){
@@ -21942,12 +21944,13 @@ const apparitions=(()=>{
  }
  const enabled=!!renderer.getContext&&query.get('classic')!=='1';
  const layer=new T.Group();layer.name='apparitions';layer.visible=false;scene.add(layer);
- function acquire(k,low){
-   const id=k+low;
+ function acquire(k,low,rank=1,detail=2){
+   const custom=window.ToukokuEnemyVisuals?.supports(k);
+   const id=custom?k+':'+rank+':'+detail:k+low;
    if(!pools.has(id))pools.set(id,{items:[],cursor:0});
    const pool=pools.get(id),i=pool.cursor++;
    if(!pool.items[i]){
-     const a=rig(k,low);pool.items.push(a);layer.add(a.root)
+     const a=rig(k,low,rank,detail);pool.items.push(a);layer.add(a.root)
    }
    return pool.items[i]
  }
@@ -21963,7 +21966,9 @@ const apparitions=(()=>{
        const k=g.isBoss?g.bossKindId:g.kind;
        if(!keys.includes(k))continue;
        const low=g.renderKind==='lod';
-       const a=acquire(k,low),r=a.root;
+       const rank=g.profile?.rank||1;
+       const detail=low||g.distNow>24?0:(g.renderKind==='main'||g.isBoss&&g.distNow<10)?2:1;
+       const a=acquire(k,low,rank,detail),r=a.root;
        hidden.push(o);shown.push(r);o.visible=false;r.visible=true;
        let st=pose.get(g);
        const now=game.elapsed,angle=Math.atan2(player.x-g.x,player.z-g.z)-g.ry;
@@ -21988,7 +21993,10 @@ const apparitions=(()=>{
        }
        r.rotation.set(g.dead?o.rotation.x:0,st.ry,g.dead?o.rotation.z:0,'YXZ');
        r.scale.set(g.scaleX,g.scaleY,g.scaleX);
-       a.animate(st.time,st.wind,st.yaw,st.step,st.walk,g.profile?.rank||1,g.isBoss);
+       const hard=k==='tough'&&rank===1&&g.armorUntil>game.elapsed;
+       if(hard){if(st.hardTime==null)st.hardTime=st.time}
+       else st.hardTime=null;
+       a.animate(st.time,st.wind,st.yaw,st.step,st.walk,rank,g.isBoss,{hard,hardTime:st.hardTime});
        focus.set(g,a.head)
      }
      renderScene()
@@ -22027,15 +22035,17 @@ const apparitions=(()=>{
      const k=keys[$('species').selectedIndex],kind=CHALLENGE_KINDS[k];
      const rank=$('rankView').selectedIndex+1,mode=$('action').selectedIndex;
      const x=k==='god'?1.485:kind.scaleX,y=k==='god'?3.3:kind.scaleY;
-     const height=(k==='swift'?1.9:k==='screamer'?2.3:3.05)*y;
+     const custom=window.ToukokuEnemyVisuals?.supports(k);
+     const height=(custom?window.ToukokuEnemyVisuals.height(k,rank):(k==='swift'?1.9:k==='screamer'?2.3:3.05))*y;
      const dist=[max(2.9,height*(k==='swift'?1.95:1.60)),1,3,5,10,20][$('distance').selectedIndex];
-     if(!models[k]){models[k]=rig(k,false);room.add(models[k].root)}
-     for(const id in models)models[id].root.visible=id===k;
-     const a=models[k],angle=Number($('turnView').value)*PI/180;
+     const modelKey=custom?k+':'+rank:k;
+     if(!models[modelKey]){models[modelKey]=rig(k,false,rank,2);room.add(models[modelKey].root)}
+     for(const id in models)models[id].root.visible=id===modelKey;
+     const a=models[modelKey],angle=Number($('turnView').value)*PI/180;
      const dt=min(.1,(ms-last)/1000);last=ms;
      if(!paused&&mode!==1&&!(mode===3&&k==='still'))clock+=dt;
      a.root.scale.set(x,y,x);a.root.rotation.y=angle;
-     a.animate(clock,mode===2?1:0,k==='swift'?clamp(-angle,-2.75,2.75):0,clock*(k==='swift'?11:4),mode===0?1:0,rank,false);
+     a.animate(clock,mode===2?1:0,k==='swift'?clamp(-angle,-2.75,2.75):0,clock*(k==='swift'?11:4),mode===0?1:0,rank,false,{hard:k==='tough'&&rank===1&&mode===2});
      const night=$('lightView').selectedIndex;
      fill.intensity=night?.24:.6;key.intensity=night?.29:1.45;rim.intensity=night?.68:1.8;
      cam.aspect=view.w/view.h;cam.updateProjectionMatrix();
