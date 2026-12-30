@@ -286,13 +286,14 @@ const HuntRules=(()=>{
    const value=boss?50:weight;
    return Math.max(1,Math.round(value*level*level/4));
  }
- // Technique counts grow on a straight line, +1 per 100
- // levels, capped at 9999 for performance. Hit damage is
+ // Companion counts grow by +1 per 100 levels, capped at 999.
+ // Dimension-slash counts retain the separate 9999 ceiling. Hit damage is
  // coefficient x level with no ceiling; reach is linear
  // with its existing cap; interval is fixed.
+ const ALLY_CAP=999;
  function technique(job,lv){
    lv=Math.max(1,Math.floor(lv)||1);
-   const count=Math.min(9999,1+Math.floor(lv/100));
+   const count=Math.min(ALLY_CAP,1+Math.floor(lv/100));
    if(job==='samurai')return {name:'次元斬',unit:'段',
      count:Math.min(9999,2+Math.floor(lv/100)),
      reach:Math.min(200,6+.48*(lv-1)),interval:.34};
@@ -311,6 +312,6 @@ const HuntRules=(()=>{
    const close=e=>(e.x-player.x)**2+(e.z-player.z)**2<=100;
    return close(g)&&!ghosts.some(e=>e!==g&&!e.dead&&close(e));
  }
- return {duel,arenaMax,awardXp,xpCost,trainingProfile,cycleRank,profileForFamily,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,road,enemyLevel,yieldXp,stats,predict,levelAt,damage,GOD_SCALE}
+ return {duel,arenaMax,awardXp,xpCost,trainingProfile,cycleRank,profileForFamily,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,road,enemyLevel,yieldXp,stats,predict,levelAt,damage,GOD_SCALE,ALLY_CAP}
 })();
 if(typeof module!=='undefined')module.exports=HuntRules;

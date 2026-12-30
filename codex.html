@@ -47,9 +47,9 @@ iframe{display:block;width:100%;aspect-ratio:1.65;min-height:210px;border:0;back
 }
 </style></head><body><main><header><h1>逃刻　図鑑</h1><a href="index.html">タイトルへ戻る</a></header><nav><button data-tab="enemies" aria-selected="true">怪異図鑑</button><button data-tab="heroes" aria-selected="false">主人公</button><button data-tab="records" aria-selected="false">討伐・進行記録</button></nav>
 <section id="enemies"><div class="families" id="families"></div><div class="ranks" id="ranks"></div><div class="layout"><div class="viewer"><iframe title="怪異の3D鑑賞" id="model" style="visibility:hidden" allow="autoplay"></iframe><p>実際の戦闘用3Dモデル。照明・距離・向き・動作を変更できます。種族とランクは上のボタンから選択してください。</p><p id="modelStatus" role="status">3Dモデルを読み込み中… <a href="index.html?study=1" target="_blank" rel="noopener">鑑賞画面を直接開く</a></p></div><article class="sheet" id="enemyInfo"></article></div></section>
-<section id="heroes" hidden><div id="heroInfo" class="hero-grid"></div><p class="note">生命力と基本攻撃力はレベルに応じて上昇します。弓は矢の本数、式神は召喚数なども成長します。加護などの補正は含みません。</p></section>
+<section id="heroes" hidden><div id="heroInfo" class="hero-grid"></div><p class="note">生命力と基本攻撃力はレベルに応じて上昇します。弓は矢の本数、式神は召喚数なども成長します。式神・影分身・浮遊砲台は最大999体（基）。烈火は3種すべてに適用され、式神には金剛・疾風も適用されます。隕石・引きずり込みは金剛を無効にします。基礎数値は加護などの補正を含みません。</p></section>
 <section id="records" hidden><h2>これまでの戦い</h2><div class="record-grid" id="recordStats"></div><p class="note">最高到達・最高レベル・討伐数をこの端末のブラウザに保存します。途中の戦闘状態を復元する機能ではありません。サイトデータの削除・シークレットモード・別端末には引き継がれません。デバッグ中の戦績は対象外です。</p><h3>主人公別最高レベル</h3><table class="table" id="jobRecords"></table><h3>怪異別累計討伐数</h3><table class="table" id="killRecords"></table></section></main>
-<script src="rules.js"></script><script>
+<script src="rules.js?v=ally999"></script><script>
 'use strict';
 const F=[['normal','幽霊'],['swift','呪霊'],['brute','鬼族'],['tough','妖怪'],['screamer','妖蟲'],['still','死神'],['god','神族']];
 const order=['normal','swift','brute','tough','screamer','still','god'];

@@ -1723,17 +1723,17 @@ function onmyoCount(lv){
    dozen projectiles so the frame only pays for sheaves. */
 function shurikenCount(lv){return onmyoCount(lv);}
 /* the shikigami batch: 1+floor(Lv/100) bodies a
-   summoning, +1 per 100 levels, capped at 9999
-   (Lv1=1, Lv100=2, Lv1000=11, Lv999800+=9999).
+   summoning, +1 per 100 levels, capped at 999
+   (Lv1=1, Lv100=2, Lv1000=11, Lv99800+=999).
    Each body is plain coefficient x level, like every
    other hero line: attack 20xLv, life 100xLv (times
    the form's hpMul), no second level factor. No
    lifespan: a body stays
    until it falls or a newer summoning pushes the army
-   past 9999 alive and the oldest return. */
+   past 999 alive and the oldest return. */
 function shikigamiCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
-  return Math.min(9999,1+Math.floor(lv/100));}
+  return Math.min(HuntRules.ALLY_CAP,1+Math.floor(lv/100));}
 /* every hero's single-body line is coefficient x level:
    counts grow on their own line (capped at 9999 for
    performance), damage numbers have no ceiling, and no
@@ -4828,10 +4828,10 @@ function clearHealDrops(){
 }
 // Town supplies remain healing only. Each enemy drop rolls once for its type.
 const BOONS=[
- {key:'ferocity',name:'烈火',mark:'焔',stat:'攻撃力',desc:'本人の攻撃 ×1.03',color:0xef9476},
+ {key:'ferocity',name:'烈火',mark:'焔',stat:'攻撃力',desc:'本人・式神・分身・砲台の攻撃 ×1.03',color:0xef9476},
  {key:'blood',name:'血潮',mark:'滴',stat:'撃破時回復',desc:'最大HPの1%を加算',color:0x74ddd3},
- {key:'armor',name:'金剛',mark:'盾',stat:'被ダメージ',desc:'被ダメージ ×0.97',color:0xf4cc76},
- {key:'haste',name:'疾風',mark:'風',stat:'移動速度',desc:'移動速度 ×1.03',color:0x87bdf5},
+ {key:'armor',name:'金剛',mark:'盾',stat:'被ダメージ',desc:'本人・式神の被ダメージ ×0.97',color:0xf4cc76},
+ {key:'haste',name:'疾風',mark:'風',stat:'移動速度',desc:'本人・式神の移動速度 ×1.03',color:0x87bdf5},
  {key:'cooldown',name:'時縮',mark:'刻',stat:'再使用時間',desc:'式神・榴弾 ×0.97',color:0xd6afff}
 ];
 const SUPPLY_STYLE={heal:{glow:0x9fe8b4,ring:0xa8e6bc}};
@@ -5854,8 +5854,8 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   if(!(dmg>0))return false;
   if(dmg===Infinity)dmg=Number.MAX_VALUE;
   if(g.armorUntil>game.elapsed)dmg*=.1; /* 硬化: 10分の1 */
-  const ally=source==='shiki'||source==='clone';
-  dmg=HuntRules.damage(dmg,challenge.killStreak||0,ally?0:hunt.ferocity);
+  // Ferocity also buffs shikigami, shadow clones and support turrets, once per hit.
+  dmg=HuntRules.damage(dmg,challenge.killStreak||0,hunt.ferocity);
   /* no under-level damage reduction anywhere: the level
      gap is the HP and attack gap itself. The one boss
      modifier left is the exposed window, a flat reward
@@ -8615,12 +8615,12 @@ function throwOfuda(){
    One free at the start, then a batch every 10s of
    cooldown after a 1s defenceless chant:
    shikigamiCount bodies at once (1 at Lv1, 2 at
-   Lv100, 11 at Lv1000, 1000 at Lv99999), each
+   Lv100, 11 at Lv1000, 999 at Lv99800+), each
    strong in proportion (attack 20xLv, life
    100xLv times the form's hpMul). A body has no
    lifespan: it stays until it falls, or a newer
    summoning pushes the total past the hard ceiling
-   of 9999 alive and the oldest return first.
+   of 999 alive and the oldest return first.
    The frame cost is bounded however large the army
    grows: a batch materialises over frames on a
    time budget (never one frozen lump, never a body
@@ -8693,10 +8693,10 @@ var SHIKI_ORDER_LABELS={guard:"守れ",normal:"通常",
 var _shikiOrder="normal";
 function shikiOrder(){return SHIKI_ORDERS[_shikiOrder]||
   SHIKI_ORDERS.normal;}
-/* never more than 9999 alive at once, and
+/* never more than 999 alive at once, and
    no lifespan: the ceiling and death are the only
    ways a body leaves */
-var SHIKI_MAX=9999;
+var SHIKI_MAX=HuntRules.ALLY_CAP;
 var _shikiSeq=0;
 var SHIKI_FORMS=["knight","dog","dragon","fox",
   "crow","tiger","snake","oni"];
@@ -9111,9 +9111,11 @@ function trimShikigamiToCap(){
 }
 /* Each spirit in the strike takes the calculated damage once.
    Damage never scales with the target spirit’s HP. */
-function damageShikigami(sh,dmg){
+function damageShikigami(sh,dmg,reason){
   if(!sh||sh.hp<=0)return false;
-  sh.hp-=Math.max(1,Math.round(dmg));
+  // Keep the existing armour-piercing exception shared with the player.
+  const armorMul=reason==='meteor'||reason==='gravehand'?1:Math.pow(.97,hunt?.armor||0);
+  sh.hp-=Math.max(1,Math.round(dmg*armorMul));
   sh.hurtFlash=1;
   spawnHitBurst(sh.x,1.2,sh.z,8);
   if(sh.hp>0)return false;
@@ -11429,6 +11431,7 @@ function updateShikigami(dt){
   var yaw=camYawNow();
   var count=_shikiList.length;
   var order=shikiOrder();
+  var spiritSpeedMul=heroSpeedMul();
   /* one pass over the ghosts per frame, shared by the
      whole army: who is inside the order's seek radius
      (guard: 12m of her; attack: every living ghost on
@@ -12046,6 +12049,7 @@ function updateShikigami(dt){
     var dist=Math.sqrt(dx*dx+dz*dz);
     var maxSpeed=cfg.speed;
     if(sh.dashT>0)maxSpeed=cfg.dashSpeed||maxSpeed;
+    maxSpeed*=spiritSpeedMul;
     if(!sh.target&&dPlayer>12&&!wandering)
       maxSpeed*=1+Math.min(1.6,(dPlayer-12)/28);
     else if(sh.target&&goalDist>18&&!guarding&&!wandering)
@@ -14050,12 +14054,9 @@ function strikeRetinue(ninja,tech){
   retinue.turn++;
   for(const [g,dmg] of hits){
     if(hunt.pending.length)break;
-    // per-enemy cap is 9999 units' worth (tech.hit x 9999,
-    // the same 9999 ceiling as the clone/turret count
-    // itself), however many clones/turrets converge on
-    // one body; melee splash from neighbouring groups is
-    // what can still push a body past it
-    const capped=Math.min(dmg,tech.hit*9999);
+    // Per-enemy cap equals the full companion army's base damage.
+    // Ferocity is applied once in damageChallengeGhost, after this cap.
+    const capped=Math.min(dmg,tech.hit*HuntRules.ALLY_CAP);
     if(!g.dead)damageChallengeGhost(g,Math.max(1,Math.round(capped)),false,0,player.x,player.z,ninja?'clone':'support');
   }
 }
@@ -20721,7 +20722,7 @@ function resolveArt(a){
  if(key!=='bind')for(let i=_shikiList.length-1;i>=0;i--){
    const sh=_shikiList[i];
    if(!sh.gone&&sh.hp>0&&within(sh)){
-     a.touched.add(sh);damageShikigami(sh,g.atkValue*(a.def.mul||(key==='meteor'?1.55:1)));
+     a.touched.add(sh);damageShikigami(sh,g.atkValue*(a.def.mul||(key==='meteor'?1.55:1)),key);
    }
  }
 }
