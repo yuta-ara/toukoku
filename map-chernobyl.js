@@ -158,35 +158,38 @@ ToukokuMaps.register('chernobyl', d => {
       B(1.1, 2.4, .12, 79.4, 34.2, doorMat, { y: 1.2, ry: -.6 });
 
       // ---- Ferris wheel (50,17): 3D rim, spokes, gondolas; top ~32 ----
+      // The story map is stretched 2x horizontally in map-core, so
+      // x-offsets and x-lengths below are halved to keep the wheel
+      // circular instead of elliptical; leg span doubles instead.
       const hubX = 50, hubZ = 17, hubY = 17.5, R = 14.5;
       B(22, .5, 11, 50, 17, concrete, { y: .25 });            // platform
       B(6, .26, 2.2, 50, 23.4, concrete, { y: .13, collide: false });
       for (const X of [42, 58]) for (const Z of [13.5, 20.5]) {
         B(1.6, .9, 1.6, X, Z, concreteDark);                  // leg feet
         const dir = X < 50 ? -1 : 1;
-        B(.55, 19.4, .55, (X + hubX) / 2, Z, rust,
-          { y: hubY / 2, rz: dir * Math.atan2(8, hubY), collide: false });
+        B(.55, 23.7, .55, (X + hubX) / 2, Z, rust,
+          { y: hubY / 2, rz: dir * Math.atan2(16, hubY), collide: false });
       }
-      CYL(1.15, 1.15, 8.6, hubX, hubZ, rustDark,
+      CYL(.575, .575, 17.2, hubX, hubZ, rustDark,
         { y: hubY, rx: Math.PI / 2, collide: false, seg: 14 });
       // Central disc carries the ferris-wheel reference texture.
-      CYL(5.6, 5.6, .35, hubX, hubZ, ferrisTex,
+      CYL(2.8, 2.8, .7, hubX, hubZ, ferrisTex,
         { y: hubY, rx: Math.PI / 2, collide: false, seg: 28 });
       for (const planeZ of [13.8, 20.2]) {
         for (let i = 0; i < 24; i++) {
           const a = i / 24 * Math.PI * 2;
-          B(3.9, .34, .34, hubX + Math.cos(a) * R, planeZ, rust,
+          B(1.95, .34, .34, hubX + Math.cos(a) * R / 2, planeZ, rust,
             { y: hubY + Math.sin(a) * R, rz: a + Math.PI / 2, collide: false });
         }
         for (let i = 0; i < 8; i++) {
           const a = i / 8 * Math.PI * 2 + .2;
-          B(R, .26, .26, hubX + Math.cos(a) * R / 2, planeZ, rustDark,
+          B(R / 2, .26, .26, hubX + Math.cos(a) * R / 4, planeZ, rustDark,
             { y: hubY + Math.sin(a) * R / 2, rz: a, collide: false });
         }
       }
       for (let i = 0; i < 12; i++) {
         const a = (i + .5) / 12 * Math.PI * 2;
-        const gx = hubX + Math.cos(a) * R, gy = hubY + Math.sin(a) * R;
+        const gx = hubX + Math.cos(a) * R / 2, gy = hubY + Math.sin(a) * R;
         B(.16, 1.3, .16, gx, hubZ, rustDark, { y: gy - .6, collide: false });
         B(1.9, 1.7, 1.7, gx, hubZ, gondola, { y: gy - 2.05, collide: false });
         B(2.1, .22, 1.9, gx, hubZ, rustDark, { y: gy - 1.12, collide: false });

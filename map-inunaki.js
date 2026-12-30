@@ -204,15 +204,17 @@ ToukokuMaps.register('inunaki', d => {
       B(14.6, .3, 2.6, 17, 77, kawara, { y: 5.3, collide: false, occlude: true, ao: false });
       for (const X of [14, 20]) B(1.5, 1.2, .12, X, 71.62, windowGlow, { y: 2.4, collide: false, ao: false });
       // Waterwheel on the south face: rim segments + spokes, vertical plane.
+      // x-offsets/lengths halved: the map is stretched 2x horizontally
+      // in map-core, and the wheel must stay circular, not elliptical.
       const wheel = { X: 14.5, Z: 83.4, Y: 2.5, R: 2.6 };
       for (let i = 0; i < 10; i++) {
         const a = i / 10 * Math.PI * 2;
-        B(1.7, .32, .4, wheel.X + Math.cos(a) * wheel.R, wheel.Z, woodDark,
+        B(.85, .32, .4, wheel.X + Math.cos(a) * wheel.R / 2, wheel.Z, woodDark,
           { y: wheel.Y + Math.sin(a) * wheel.R, rz: a + Math.PI / 2, collide: false, ao: false });
-        B(wheel.R, .18, .3, wheel.X + Math.cos(a) * wheel.R / 2, wheel.Z, wood,
+        B(wheel.R / 2, .18, .3, wheel.X + Math.cos(a) * wheel.R / 4, wheel.Z, wood,
           { y: wheel.Y + Math.sin(a) * wheel.R / 2, rz: a, collide: false, ao: false });
       }
-      CYL(.4, .4, 1.2, wheel.X, wheel.Z, bark, { y: wheel.Y, rx: Math.PI / 2, collide: true, seg: 9 });
+      CYL(.2, .2, 2.4, wheel.X, wheel.Z, bark, { y: wheel.Y, rx: Math.PI / 2, collide: true, seg: 9 });
       PLN(20, 3.4, 16, 86.2, water, .05);                          // mill stream
       strip([[24, 84.6], [30, 84.6]], 2.2, .18, .25, wood, { seg: 3 }); // plank bridge
       // Back alley: fenced dead end, 6m deep west of the mill.

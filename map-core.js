@@ -6,7 +6,11 @@ const ToukokuMaps=(()=>{
     ['jukai','富士の樹海'],['sekigahara','関ヶ原'],['chernobyl','チェルノブイリ'],
     ['tiananmen','天安門'],['railway-memory','アウシュビッツ収容所'],['hill203','二〇三高地'],
     ['yomi','黄泉'],['shurakai','修羅界']
-  ].map(([id,name],i)=>Object.freeze({id,name,chapter:i===10?null:i,size:i===10?250:100}));
+  // Story chapters are authored on a 100m design grid and stretched
+  // horizontally to 200m in create(); heights stay as authored.
+  // The arena is authored and played at 250m.
+  ].map(([id,name],i)=>Object.freeze({id,name,chapter:i===10?null:i,
+    size:i===10?250:200,designSize:i===10?250:100}));
   const catalog=Object.freeze(definitions);
   const builders=new Map();
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -19,13 +23,15 @@ const ToukokuMaps=(()=>{
   function create(id){
     const d=definition(id);
     if(!d||!builders.has(id))return null;
-    const result=builders.get(id)(d);
+    const designSize=d.designSize||d.size,scale=d.size/designSize;
+    const result=builders.get(id)(scale===1?d:
+      Object.freeze({...d,size:designSize}));
     // Optional overlapping floors: layers:[{id,surface,groundTexture}],
     // links:[{a:{layer,x,z},b:{layer,x,z}}]. A plain surface is the
     // 'ground' layer, so older builders keep working unchanged.
     const layers=result&&result.layers?result.layers:
       (result&&result.surface?[{id:'ground',surface:result.surface}]:[]);
-    if(!result||!layers.length||layers.some(l=>!l.id||!(l.surface instanceof Surface)||l.surface.half*2!==d.size)||
+    if(!result||!layers.length||layers.some(l=>!l.id||!(l.surface instanceof Surface)||l.surface.half*2!==designSize)||
       new Set(layers.map(l=>l.id)).size!==layers.length||
       typeof result.dress!=='function'||!Array.isArray(result.enemies)||!result.enemies.length)
       throw new Error('Invalid map definition: '+id);
@@ -34,13 +40,57 @@ const ToukokuMaps=(()=>{
     if(![result.player,result.boss,...result.enemies,...(result.returns||[])].every(p=>p&&
         Number.isFinite(p.x)&&Number.isFinite(p.z)&&layerOf(p).surface.contains(p.x,p.z,1)))
       throw new Error('Invalid map definition: '+id);
-    let network=null;
-    if(layers.length>1||(result.links&&result.links.length)){
-      network=new FloorNetwork(d.size,2);
-      for(const l of layers)network.addLayer(l.id,l.surface,l.blocked);
-      for(const link of result.links||[])network.connect(link.a,link.b);
+    if(scale===1){
+      let network=null;
+      if(layers.length>1||(result.links&&result.links.length)){
+        network=new FloorNetwork(d.size,2);
+        for(const l of layers)network.addLayer(l.id,l.surface,l.blocked);
+        for(const link of result.links||[])network.connect(link.a,link.b);
+      }
+      return {...result,surface,layers,links:result.links||[],network,definition:d};
     }
-    return {...result,surface,layers,links:result.links||[],network,definition:d};
+    // Stretch the authored map horizontally by `scale`: terrain,
+    // footprints, spawn points and fog distances grow, while heights,
+    // actor sizes and every combat distance stay as authored.
+    const S=scale;
+    const scaleSurface=orig=>new Surface(d.size,
+      (x,z)=>orig.heightAt(x/S,z/S),
+      {step:orig.step*S,mask:(x,z,pad)=>orig.mask(x/S,z/S,pad/S)});
+    const scalePoint=p=>({...p,x:p.x*S,z:p.z*S,
+      ...(p.r?{r:p.r*S}:{})});
+    const scaledLayers=layers.map(l=>({...l,surface:scaleSurface(l.surface),
+      ...(l.blocked?{blocked:(x,z,r)=>l.blocked(x/S,z/S,r/S)}:{})}));
+    const scaledSurface=(scaledLayers.find(l=>l.id==='ground')||
+      scaledLayers[0]).surface;
+    const scaledLinks=(result.links||[]).map(link=>
+      ({a:scalePoint(link.a),b:scalePoint(link.b)}));
+    let network=null;
+    if(scaledLayers.length>1||scaledLinks.length){
+      network=new FloorNetwork(d.size,2*S);
+      for(const l of scaledLayers)network.addLayer(l.id,l.surface,l.blocked);
+      for(const link of scaledLinks)network.connect(link.a,link.b);
+    }
+    const env=result.env&&Array.isArray(result.env.fog)?
+      {...result.env,fog:[result.env.fog[0],
+        result.env.fog[1]*S,result.env.fog[2]*S]}:result.env;
+    const authoredDress=result.dress;
+    const dress=api=>authoredDress({
+      box:(w,h,dep,x,z,mat,o)=>api.box(w*S,h,dep*S,x*S,z*S,mat,o),
+      cylinder:(rt,rb,h,x,z,mat,o)=>
+        api.cylinder(rt*S,rb*S,h,x*S,z*S,mat,o),
+      sphere:(r,x,y,z,mat,o={})=>api.sphere(r,x*S,y,z*S,mat,
+        {...o,sx:(o.sx||1)*S,sz:(o.sz||1)*S}),
+      plane:(w,dep,x,z,mat,o)=>api.plane(w*S,dep*S,x*S,z*S,mat,o),
+      material:(name,color,rx=1,ry=1)=>api.material(name,color,rx*S,ry),
+      floor:(x,z)=>api.floor(x*S,z*S),
+      collider:(x,z,w,dep,o)=>api.collider(x*S,z*S,w*S,dep*S,
+        o&&o.circleR?{...o,circleR:o.circleR*S}:o),
+      world:api.world});
+    return {...result,surface:scaledSurface,layers:scaledLayers,
+      links:scaledLinks,network,definition:d,env,dress,
+      player:scalePoint(result.player),boss:scalePoint(result.boss),
+      enemies:result.enemies.map(scalePoint),
+      ...(result.returns?{returns:result.returns.map(scalePoint)}:{})};
   }
 
   // Coordinates used by the design document are measured from the north-west.
