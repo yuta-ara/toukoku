@@ -8060,15 +8060,20 @@ function fireHeroSlot(slot,w){
   const yaw=camYawNow(),fx=-Math.sin(yaw),fz=-Math.cos(yaw),x=player.x,z=player.z;
   const raw=DEBUG_MODE?DEBUG_STAT:Math.min(Number.MAX_VALUE,HuntRules.weaponPower(selectedHero,slot)*hero.level);
   if(slot==='near'){
+    /* a press always swings, enemy in range or not: whiffing
+       at incoming fire is the player's timing to make, and
+       the swing, sound and cooldown run either way */
     const targets=combatCandidates(x,z,w.range,fx,fz,w.angle);
-    if(!targets.length)return false;
-    const g=targets[0],id=++weapon.shots;
+    const id=++weapon.shots;
     if(selectedHero==='samurai')weapon.lastIai=game.elapsed;
     weapon.swingT=weapon.swingDur=Math.min(.38,w.t);weapon.swingDir*=-1;
     weapon.visualSlot='near';weapon.visualUntil=game.elapsed+.38;
-    const extra=selectedHero==='onmyo'?null:targets;
-    damageChallengeGhost(g,raw,false,1,x,z,'melee',w.style,id);
-    combatExtra(g,x,z,w,raw,w.style,id,'melee',extra);
+    if(targets.length){
+      const g=targets[0];
+      const extra=selectedHero==='onmyo'?null:targets;
+      damageChallengeGhost(g,raw,false,1,x,z,'melee',w.style,id);
+      combatExtra(g,x,z,w,raw,w.style,id,'melee',extra);
+    }
     playSfx(selectedHero==='gun'?'gun':selectedHero==='onmyo'?'magic':'swish',.48,0,.9);
     challengeNoise(x,z,selectedHero==='gun'?44:selectedHero==='ninja'?18:17,.3);
     return true;
@@ -18621,10 +18626,10 @@ function updateHUD(dist,time){
   var wound=lifeFrac<0.35?(0.35-lifeFrac)/0.35:0;
   var hurtEdge=game.hurtT>0?Math.min(1,game.hurtT/0.4):0;
   hudStyle("vignette","opacity",
-    (Math.round(Math.min(0.88,hurtEdge*hurtEdge*0.48+wound*0.24+
-      prox*prox*0.07)*50)/50).toFixed(2));
+    (Math.round(Math.min(0.55,hurtEdge*hurtEdge*0.3+wound*0.14+
+      prox*prox*0.035)*50)/50).toFixed(2));
   hudStyle("darken","opacity",
-    (Math.round(Math.min(0.6,prox*prox*0.04+game.shock*0)*50)/50).toFixed(2));
+    (Math.round(Math.min(0.3,prox*prox*0.02+game.shock*0)*50)/50).toFixed(2));
   hudStyle("grain","opacity",
       (Math.round((0.035+prox*prox*0.1+game.shock*0.023)*50)/50).toFixed(2));
 }
@@ -18640,7 +18645,12 @@ function showScreen(id){
 }
 function applyEnv(key){
   var m=MAPS[key];
-  scene.background=new THREE.Color(m.bg);
+  /* boundaries first: the stage keeps its mood, but ground,
+     walls and the map edge must read at a glance, so the
+     background and fog are lifted toward the sky colour
+     instead of sinking to near-black */
+  scene.background=new THREE.Color(m.bg)
+    .lerp(new THREE.Color(m.hemiSky),0.38);
   var fogNear=m.fog[1],fogFar=m.fog[2];
   if(m.weather==="fog"||m.weather==="fograin"||
      m.weather==="snowfog"){fogNear*=0.55;fogFar*=0.72;}
@@ -18648,13 +18658,17 @@ function applyEnv(key){
   else if(m.weather==="moon")fogFar*=1.18;
   else if(m.weather==="sulfur"){fogNear*=0.6;fogFar*=0.78;}
   else if(m.weather==="dark"){fogNear*=0.7;fogFar*=0.8;}
+  fogNear*=1.6;fogFar*=1.3;
   var viewFar=qualityProfile().viewFar||1;
   fogNear*=Math.min(1,viewFar+0.18);fogFar*=viewFar;
-  scene.fog=new THREE.Fog(m.fog[0],fogNear,fogFar);
-  hemi.color.setHex(m.hemiSky);hemi.groundColor.setHex(m.hemiGround);
+  scene.fog=new THREE.Fog(new THREE.Color(m.fog[0])
+    .lerp(new THREE.Color(m.hemiSky),0.45),fogNear,fogFar);
+  hemi.color.setHex(m.hemiSky);
+  hemi.groundColor.setHex(m.hemiGround)
+    .lerp(new THREE.Color(m.hemiSky),0.4);
   moon.color.setHex(m.moon);
-  game.envHemi=m.hemiInt*.94;
-  game.envMoon=m.moonInt*1.1*(m.weather==="moon"?1.3:1);
+  game.envHemi=m.hemiInt*1.25;
+  game.envMoon=m.moonInt*1.4*(m.weather==="moon"?1.3:1);
   hemi.intensity=game.envHemi;moon.intensity=game.envMoon;
   game.weather=m.weather||"clear";
   /* nothing beyond the fog needs drawing: culling by far plane
@@ -20568,17 +20582,17 @@ function frame(ts){
     // lights and sky never move. The cone alone lifts the ground
     // ahead, so switching the torch changes only what it points
     // at, never the whole frame.
-    var lightFactor=game.blackout>0?0.1:1;
+    var lightFactor=game.blackout>0?0.4:1;
     renderer.toneMappingExposure=softwareGL?
-      (inGameExposure(game.mode)?2.05:2.25):
-      (inGameExposure(game.mode)?1.44:2.12);
+      (inGameExposure(game.mode)?2.35:2.45):
+      (inGameExposure(game.mode)?1.8:2.2);
     var menuBoost=game.mode==="title"?1.28:
       (game.mode==="menu"?1.42:1);
     var inGame=(game.mode==="playing"||game.mode==="paused"||
       game.mode==="countdown");
-    var hemiF=inGame?1.14:menuBoost;
-    var moonF=inGame?1.02:menuBoost*0.85;
-    if(W.skyMat){var skyV=inGame?0.8:1;
+    var hemiF=inGame?1.4:menuBoost;
+    var moonF=inGame?1.25:menuBoost*0.85;
+    if(W.skyMat){var skyV=1;
       const band=stageCue?.id==='shurakai'?stageCue.arena:0;
       const rgb=stageSkyBands[band||0];
       W.skyMat.color.setRGB(skyV*rgb[0],skyV*rgb[1],skyV*rgb[2]);}
