@@ -256,8 +256,10 @@ const HuntRules=(()=>{
    // Capped at 1e308 so unbounded loops stay finite numbers
    // instead of Infinity (fmtNum would show infinity, but
    // HP/XP arithmetic must not turn into NaN).
-   const stage=n%10,loop=Math.floor(n/10);
-   return Math.min(1e308,2**stage*5120**loop);
+   const stage=n%10,loop=Math.floor(n/10),e2=stage+9*loop,e10=loop*(loop+1)/2;
+   const log=e2*Math.LOG10E*Math.LN2+e10;
+   if(log>=308)return 1e308;
+   return Math.min(1e308,2**e2*10**e10);
  }
  // One rule for every enemy, story and arena, gods and
  // bosses included: strength is enemy level times the
@@ -268,8 +270,8 @@ const HuntRules=(()=>{
  // up as the HP and attack gap itself.
  function stats(profile,level,boss=false){
    const mul=level*(boss?10:1);
-   return {hp:Math.max(1,Math.round(profile.hp*mul)),
-     atk:Math.max(1,Math.round(profile.atk*mul))};
+   return {hp:Math.max(1,Math.min(Number.MAX_VALUE,Math.round(profile.hp*mul))),
+     atk:Math.max(1,Math.min(Number.MAX_VALUE,Math.round(profile.atk*mul)))};
  }
  // XP is species weight times enemy level squared over
  // four, one rule for story and arena, gods and bosses
@@ -284,34 +286,41 @@ const HuntRules=(()=>{
  function yieldXp(n,rank,arena,boss,weight){
    const level=arena?arenaFactor(rank):enemyLevel(n,rank,false);
    const value=boss?50:weight;
-   return Math.max(1,Math.round(value*level*level/4));
+   if(level<1e150)return Math.max(1,Math.round(value*level*level/4));
+   const e=BigInt(Math.round(level)),w=BigInt(Math.round(value*1000000));
+   return (e*e*w+2000000n)/4000000n;
  }
  // Companion counts grow by +1 per 100 levels, capped at 999.
  // Dimension-slash counts retain the separate 9999 ceiling. Hit damage is
  // coefficient x level with no ceiling; reach is linear
  // with its existing cap; interval is fixed.
  const ALLY_CAP=999;
+ const jobs={
+   samurai:{summon:'武者',far:{name:'破魔弓',power:16,t:.50,range:55,extra:.5,cap:2,style:'arrow'},near:{name:'居合・次元斬',power:88,t:1,range:5,angle:160,extra:1,cap:5,style:'wave'}},
+   gun:{summon:'空挺支援隊',far:{name:'小銃',power:5,t:.10,range:60,extra:0,cap:0,style:'bullet'},near:{name:'散弾銃',power:84,t:1.2,range:6,angle:70,extra:.8,cap:4,style:'bullet'}},
+   ninja:{summon:'影分身',far:{name:'手裏剣',power:8,t:.20,range:36,extra:.3,cap:2,style:'shuriken'},near:{name:'鎖鎌',power:48,t:.60,range:4,angle:360,extra:1,cap:6,style:'kama'}},
+   onmyo:{summon:'式神',far:{name:'追尾御札',power:20,t:.50,range:44,extra:.5,cap:5,style:'ofuda'},near:{name:'呪印掌',power:120,t:1.5,range:2.5,angle:100,extra:.9,cap:6,style:'ofuda'}}
+ };
+ const allyStats={knight:[160,96],dog:[85,86.4],dragon:[100,268.8],fox:[65,115.2],crow:[55,162.4],tiger:[85,67.2],snake:[120,179.2],oni:[140,232]};
+ const samuraiArmy={attack:{name:'騎兵',hp:90,hit:180,interval:1.5,range:3,speed:4.8,stand:1.6,role:'front',extra:1.2,cap:3,dashR:12,dashSpeed:7,dashTime:12/7},guard:{name:'盾兵',hp:150,hit:60,interval:1,range:3,speed:4.8,stand:2,role:'front',tauntR:8},normal:{name:'刀兵',hp:100,hit:96,interval:.8,range:4,speed:4.8,stand:2,role:'front',extra:.8,cap:3},wander:{name:'弓兵',hp:70,hit:105,interval:1,range:40,speed:4.8,stand:32,role:'rear',minStand:20}};
+ const supportTiers=[[1,'榴弾支援',4,3],[10,'支援ドローン',6,6],[50,'装甲車支援',8,10],[100,'攻撃ヘリ支援',10,16],[300,'航空隊支援',13,24],[999,'大規模航空支援',16,32]];
+ function support(n){return supportTiers.slice().reverse().find(t=>n>=t[0])||null}
+ function weaponPower(job,slot){const w=jobs[job][slot];return w.power*(slot==='near'?.8+.2*w.t/.6:1)}
+ function summonCount(lv){return Math.min(ALLY_CAP,1+Math.floor(Math.max(1,lv)/100))}
  function technique(job,lv){
-   lv=Math.max(1,Math.floor(lv)||1);
-   const count=Math.min(ALLY_CAP,1+Math.floor(lv/100));
-   if(job==='samurai')return {name:'次元斬',unit:'段',
-     count:Math.min(9999,2+Math.floor(lv/100)),
-     reach:Math.min(200,6+.48*(lv-1)),interval:.34};
-   if(job==='ninja')return {name:'影分身',unit:'体',count,
-     reach:Math.min(84,13+.11*(lv-1)),interval:.34,hit:9*lv};
-   if(job==='gun')return {name:'浮遊砲台',unit:'基',count,
-     reach:Math.min(145,20+.14*(lv-1)),interval:.32,hit:8*lv};
-   return null;
+   // Legacy reach/interval fields remain for dormant visual helpers.
+   return {name:jobs[job].summon,unit:'体',count:summonCount(lv),reach:jobs[job].near.range,interval:jobs[job].near.t,hit:weaponPower(job,'near')*lv};
  }
  function road(chapter){return [0,1,2,3,4,1,3,4,2,5][chapter]}
  function predict(x,z,vx,vz,time){
    return {x:x+vx*time,z:z+vz*time}
  }
- function damage(raw,chain,ferocity){return raw*1.03**ferocity*(1+.035*Math.min(6,Math.max(0,chain-1)))}
+ function damage(raw,chain,ferocity){return Math.min(Number.MAX_VALUE,raw*1.03**ferocity*(1+.035*Math.min(6,Math.max(0,chain-1))))}
  function duel(g,player,ghosts){
    const close=e=>(e.x-player.x)**2+(e.z-player.z)**2<=100;
    return close(g)&&!ghosts.some(e=>e!==g&&!e.dead&&close(e));
  }
- return {duel,arenaMax,awardXp,xpCost,trainingProfile,cycleRank,profileForFamily,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,road,enemyLevel,yieldXp,stats,predict,levelAt,damage,GOD_SCALE,ALLY_CAP}
+ return {jobs,allyStats,samuraiArmy,support,weaponPower,summonCount,duel,arenaMax,awardXp,xpCost,trainingProfile,cycleRank,profileForFamily,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,road,enemyLevel,yieldXp,stats,predict,levelAt,damage,GOD_SCALE,ALLY_CAP}
 })();
 if(typeof module!=='undefined')module.exports=HuntRules;
+
