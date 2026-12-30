@@ -8,6 +8,9 @@ for(const el of document.getElementById('mediaPaths').content.querySelectorAll('
  else if(['clang','slice','wail'].includes(id))soundPaths[id]=path;
  else BGM_TRACKS[id]=path;
 }
+// Key music by authored map, not the six reused combat area indices.
+const mapScores=ToukokuMaps.catalog.filter(d=>d.chapter!==null);
+for(const {id} of mapScores)BGM_TRACKS[id]='audio/score/'+id+'.mp3';
 const images=new Map(),materialsByName=new Map(),inFlight=new Map();
 const nextPaint=()=>new Promise(ok=>{
  const frame=requestAnimationFrame(()=>{clearTimeout(timer);ok()});
@@ -63,7 +66,7 @@ async function prepare(){
  const jobs=apparitions.inspect?names.filter(n=>n.startsWith('enemy_')||['fusion','silk','shroud'].includes(n)).map(n=>()=>loadSurface(n)):[async()=>{
    _sfxBufs.ritual=await audio('audio/ritual.mp3?v=1');
    if(entryPending){entryPending=false;storyCue('start',.62)}
- },async()=>{firstMusic=await audio(BGM_TRACKS.area0)},...names.map(n=>()=>loadSurface(n)),
+ },async()=>{firstMusic=await audio(BGM_TRACKS.inunaki)},...names.map(n=>()=>loadSurface(n)),
  ...Object.entries(soundPaths).map(([key,path])=>async()=>{_sfxBufs[key]=await audio(path);_sfxReady++})];
  const count=jobs.length;
  await Promise.all(Array.from({length:4},async()=>{
@@ -93,7 +96,7 @@ function firstDeck(){
  const gain=AC.createGain();gain.gain.value=0;gain.connect(AC.destination);
  let node,offset=0,at;
  return {paused:true,get volume(){return gain.gain.value},set volume(v){gain.gain.value=v},
- getAttribute(){return 'area0'},play(){
+ getAttribute(){return 'inunaki'},play(){
    if(!this.paused)return;
    if(!firstMusic)return;node=AC.createBufferSource();node.buffer=firstMusic;node.loop=true;node.connect(gain);
    at=AC.currentTime;node.start(0,offset);this.paused=false;
@@ -16590,13 +16593,13 @@ $('horizon').onchange=()=>{
 $("sense").value=settings.sens*100;
 $("sense").oninput=function(){settings.sens=this.value/100;try{localStorage.toukokuSense=settings.sens}catch{}};
 
-/* ---- BGM: CC0 loops from OpenGameArt (see
+/* Original map scores. Legacy music credits for existing cues (see
    data:text/plain;base64,QkdNIGxpY2Vuc2VzIOKAlCBhbGwgdHJhY2tzIENDMCAocHVibGljIGRvbWFpbiBkZWRpY2F0aW9uKSwKY29tbWVyY2lhbCB1c2UgcGVybWl0dGVkLCBhdHRyaWJ1dGlvbiBub3QgcmVxdWlyZWQuClNvdXJjZTogT3BlbkdhbWVBcnQub3JnLiBSZWJ1aWx0IDIwMjYtMTItMjcgZnJvbSB0aGUgb3JpZ2luYWwgZG93bmxvYWRzIGJlbG93OgpsZWFkaW5nL3RyYWlsaW5nIHNpbGVuY2UgdHJpbW1lZCAoY2hhc2UgaGFkIDYuOHMgb2YgdHJhaWxpbmcKc2lsZW5jZSwgYXJlYTIgMS44cyksIGxvb3AgcG9pbnQgY3Jvc3NmYWRlZCAyLTIuNXMgc28gdGhlCmxvb3AgaGFzIG5vIGdhcCBvciBjbGljaywgYXJlYTEgZXh0ZW5kZWQgMzFzIC0+IDU2cyBieSBhCnNlbGYtY3Jvc3NmYWRlLCBsb3VkbmVzcyBub3JtYWxpemVkIHRvIC0yMC40IExVRlMgKGFsbCBuaW5lCndpdGhpbiAwLjEgTFUpLCBlbmNvZGVkIE1QMyAxNjAga2JwcyBzdGVyZW8uCgphc3NldHMvYmdtL2FyZWExLm1wMyAgIkFiYW5kb25lZCBwYXNzYWdlcyAoaG9ycm9yIGFtYmllbmNlIGxvb3ApIgogIGJ5IGNvbmd1c2Jvbmd1cwogIGh0dHBzOi8vb3BlbmdhbWVhcnQub3JnL2NvbnRlbnQvYWJhbmRvbmVkLXBhc3NhZ2VzLWhvcnJvci1hbWJpZW5jZS1sb29wCmFzc2V0cy9iZ20vYXJlYTIubXAzICAiRGFyayBTaHJpbmUgTG9vcCIKICBieSBxdWJvZHVwIC8geWQKICBodHRwczovL29wZW5nYW1lYXJ0Lm9yZy9jb250ZW50L2Rhcmstc2hyaW5lLWxvb3AKYXNzZXRzL2JnbS9hcmVhMy5tcDMgICJMb3N0IGluIGEgYmFkIHBsYWNlIChob3Jyb3IgYW1iaWVuY2UgbG9vcCkiCiAgYnkgY29uZ3VzYm9uZ3VzCiAgaHR0cHM6Ly9vcGVuZ2FtZWFydC5vcmcvY29udGVudC9sb3N0LWluLWEtYmFkLXBsYWNlLWhvcnJvci1hbWJpZW5jZS1sb29wCmFzc2V0cy9iZ20vYXJlYTQubXAzICAiQW5jaWVudCBjYXZlcm5zIChob3Jyb3IgYW1iaWVudCBsb29wKSIKICBieSBjb25ndXNib25ndXMKICBodHRwczovL29wZW5nYW1lYXJ0Lm9yZy9jb250ZW50L2FuY2llbnQtY2F2ZXJucy1ob3Jyb3ItYW1iaWVudC1sb29wCmFzc2V0cy9iZ20vYXJlYTUubXAzICAiQ2F0aGVkcmFsIGluIHRoZSBmb3Jlc3QgKGFtYmllbnQgbG9vcCkiCiAgYnkgY29uZ3VzYm9uZ3VzCiAgaHR0cHM6Ly9vcGVuZ2FtZWFydC5vcmcvY29udGVudC9jYXRoZWRyYWwtaW4tdGhlLWZvcmVzdC1hbWJpZW50LWxvb3AKYXNzZXRzL2JnbS9hcmVhNi5tcDMgICJBIGx1cmtpbmcgZXZpbCAoaG9ycm9yIGFtYmllbmNlKSIKICBieSBjb25ndXNib25ndXMKICBodHRwczovL29wZW5nYW1lYXJ0Lm9yZy9jb250ZW50L2EtbHVya2luZy1ldmlsLWhvcnJvci1hbWJpZW5jZQphc3NldHMvYmdtL2FyZW5hLm1wMyAgIlRoZSBMdXJrZXIiCiAgYnkgY29uZ3VzYm9uZ3VzCiAgaHR0cHM6Ly9vcGVuZ2FtZWFydC5vcmcvY29udGVudC90aGUtbHVya2VyCmFzc2V0cy9iZ20vY2hhc2UubXAzICAiTmlnaHQgb2YgdGhlIFN0cmVldHMgW0hvcnJvci9TdXNwZW5zZV0iCiAgYnkgVXNlcjgzMjkKICBodHRwczovL29wZW5nYW1lYXJ0Lm9yZy9jb250ZW50L25pZ2h0LW9mLXRoZS1zdHJlZXRzLWhvcnJvcnN1c3BlbnNlCmFzc2V0cy9iZ20vYm9zcy5tcDMgICAiQm9zcyBCYXR0bGUgIzggTWV0YWwiCiAgYnkgbmVuZQogIGh0dHBzOi8vb3BlbmdhbWVhcnQub3JnL2NvbnRlbnQvYm9zcy1iYXR0bGUtOC1tZXRhbAo=), one per area, one
    for the arena, one for being chased, one for the
    boss. Two audio elements crossfade; tracks load
    lazily on first use so the page opens light. */
 var BGM_VOL={chase:.93,boss:.96,drill:.86};
-var bgm={cur:null,want:null,wantSince:0,els:null,active:0,
+var bgm={stage:null,enteredAt:0,cur:null,want:null,wantSince:0,els:null,active:0,
   fadeTimer:null,lastCheck:0};
 function bgmEnsure(){
   if(bgm.els)return;
@@ -16618,7 +16621,7 @@ function bgmSwitch(key){
   bgm.cur=key;
   const slot=1-bgm.active;
   bgm.els[slot].pause();
-  const next=bgm.els[slot]=key==="area0"?firstDeck():new Audio(),prev=bgm.els[bgm.active];
+  const next=bgm.els[slot]=key==="inunaki"&&firstMusic?firstDeck():new Audio(),prev=bgm.els[bgm.active];
   next.loop=true;next.onerror=()=>issue(Error("BGM "+key));
   bgm.active=1-bgm.active;
   if(next.getAttribute("data-key")!==key){
@@ -16643,27 +16646,31 @@ function bgmSwitch(key){
     }
   },50);
 }
+// These soundscapes carry their own battle or memorial ambience throughout.
+const continuousScores=new Set(['stalingrad','iwojima','sekigahara','railway-memory','hill203']);
+function stageScore(){
+  return challenge.areaIndex===ARENA_INDEX?'drill':ToukokuMaps.forChapter(hunt?.chapter??0).id;
+}
 function bgmDesired(){
-  if(typeof challenge==="undefined"||!challenge.active||
-     (typeof game!=="undefined"&&game.mode!=="playing"&&
-      game.mode!=="paused"))
-    return "area"+clamp(
-      (typeof challenge!=="undefined"?
-        challenge.areaIndex||0:0),0,6);
-  if(challenge.areaIndex===6)return 'drill';
-  var bossHunting=false;
-  (challenge.bosses||[]).forEach(function(b){
-    if(b.dead)return;
-    var bd=dist2d(b.x,b.z,player.x,player.z);
-    if((b.state==="chase"||b.bossSeen)&&bd<46)
-      bossHunting=true;
-  });
-  if(bossHunting)return "boss";
-  if((challenge.chaseCount||0)>=2)return "chase";
-  return "area"+clamp(challenge.areaIndex||0,0,6);
+  const key=stageScore();
+  if(key==='drill'||continuousScores.has(key))return key;
+  const b=challenge.boss;
+  if(b&&!b.dead&&(b.state==='chase'||b.bossSeen)&&dist2d(b.x,b.z,player.x,player.z)<46)return 'boss';
+  // Let the location establish itself; reserve chase music for a crowd.
+  if(game.elapsed-bgm.enteredAt>=15&&(challenge.chaseCount||0)>=6)return 'chase';
+  return key;
+}
+function beginStageMusic(){
+  if(!AC)return;
+  const key=stageScore();
+  bgm.stage=bgm.want=key;bgm.enteredAt=game.elapsed;
+  bgm.wantSince=performance.now();
+  if(bgm.cur===key)bgmResume();
+  else bgmSwitch(key);
 }
 function updateBGM(force){
-  if(!AC||game.mode==="paused"||game.mode==="title"||game.mode==="lost")return;
+  if(!AC||game.mode!=="playing"||!challenge.active)return;
+  if(bgm.stage!==stageScore()){beginStageMusic();return;}
   var now=(typeof performance!=="undefined"?
     performance.now():0);
   if(!force&&now-bgm.lastCheck<400)return;
@@ -16672,7 +16679,7 @@ function updateBGM(force){
   if(want!==bgm.want){bgm.want=want;bgm.wantSince=now;}
   /* hysteresis: chase music does not flap on one ghost
      losing sight for a breath */
-  var hold=want==="boss"?250:want==="chase"?600:1100;
+  var hold=want==="boss"?250:want==="chase"?2200:1100;
   if(want!==bgm.cur&&now-bgm.wantSince>=hold)
     bgmSwitch(want);
   else if(bgm.cur&&!bgm.fadeTimer&&bgm.els){
@@ -16695,7 +16702,8 @@ function bgmPause(){
     try{el.pause();}catch(e){}});
 }
 function bgmResume(){
-  if(!bgm.els||!bgm.cur)return;
+  if(!AC)return;
+  if(bgm.stage!==stageScore()||!bgm.cur){beginStageMusic();return}
   var el=bgm.els[bgm.active];
   el.volume=bgmTargetVol(bgm.cur);
   if(el.paused&&el.volume>0){
@@ -17078,8 +17086,7 @@ function deathVoice(g){
  if(!AC||!g.obj?.visible)return;
  const god=g.kind==='god'||kindOf(g).id==='god',id=god?'god':'down';
  if(AC.currentTime-(sampleClock[id]??-10)<(god?1.25:.65)||!enemyInView(g))return;
- const pitch=({swift:1.24,tough:.7,brute:.79,still:.92,screamer:1.11})[g.kind]||1;
- playSfx(id,god?.78:.54,relPan(g.x,g.z)*.65,pitch*rand(.94,1.05));
+ playSfx(id,god?.78:.54,relPan(g.x,g.z)*.65,1);
 }
 
 var FLOOR_SOUND={
@@ -20068,11 +20075,12 @@ const audition=(()=>{
  const box=$('soundTest'),bank=$('soundList'),status=$('soundStatus');
  const deck=new Audio();deck.preload='none';deck.loop=true;
  let track='',voice=null,enabled=false;
- const titles={area0:'犬鳴村',area1:'第2・6面',area2:'第3・9面',area3:'第4・7面',area4:'第5・8面',area5:'黄泉',area6:'旧アリーナ',drill:'修羅界',chase:'追跡',boss:'ボス戦'};
+ const titles=Object.fromEntries(mapScores.map(({id,name,chapter})=>[id,(chapter+1)+'　'+name]));
+ Object.assign(titles,{drill:'修羅界',chase:'追跡',boss:'ボス戦'});
  const pages={
   'BGM':Object.keys(titles).filter(k=>BGM_TRACKS[k]).map(k=>[titles[k],k]),
   '開始・加護':[['ゲーム開始','start',.62],['烈火','bless',.69,.89],['血潮','bless',.69,.79],['金剛','bless',.69,.68],['疾風','bless',.69,1.18],['時縮','bless',.69,1.02],['カウント','knock',.44,.68],['開始の鐘','bell',.35,.72],['アイテム','snap',.28,1.08],['決定','click',.32]],
-  '声・断末魔':[['ボス撃破','boss',.86],['神撃破','god',.69],['白装束','down',.48],['焚児','down',.48,1.24],['肉壁','down',.48,.7],['混漢','down',.48,.79],['忌蟲','down',.48,1.11],['嫻死','down',.48,.92],['主人公被弾','hurt',.73],['怪異の声','wail',.32],['低い唸り','groan',.42],['遠吠え','shade',.36]],
+  '声・断末魔':[['ボス撃破','boss',.86],['神撃破','god',.69],['通常敵撃破','down',.48],['主人公被弾','hurt',.73],['怪異の声','wail',.32],['低い唸り','groan',.42],['遠吠え','shade',.36]],
   '命中':[['刀・鎖鎌','cut'],['弓','pierce'],['銃弾','lead'],['御札','seal'],['手裏剣・硬化','iron'],['榴弾・打撃','crush']],
   '武器':[['刀を振る','swish'],['抜刀','ring'],['小銃','gun'],['爆発','boom'],['鎖鎌','chain'],['御札','paper'],['召喚','chill'],['叩きつけ','slam']],
   '環境':[['足音','step',.24],['木の床','knock',.24],['扉','door',.36],['呼吸','breath',.32],['息切れ','gasp',.36],['鐘','bell',.42,.86],['雷鳴','boom',.5,.55]]
@@ -20489,7 +20497,7 @@ function frame(ts){
       }
       if(game.countTimer<=0){
         $("countdown").classList.remove("on");
-        game.mode="playing";performance.mark("play-ready");
+        game.mode="playing";beginStageMusic();performance.mark("play-ready");
         console.info("Boot stages",JSON.stringify([53,76,88,97,100].map(x=>Math.round(performance.measure("stage"+x,"start-tap","boot"+x).duration))));console.info("Start ms",performance.measure("input-ready","start-tap","play-ready").duration);
         restOfWorld();showAreaBanner(challenge.areaIndex);sndBeep(true);
         if(runSavePhase==="blessing")offerBlessing();
