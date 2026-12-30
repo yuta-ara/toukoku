@@ -20,10 +20,21 @@ function issue(e){
  b.textContent='読み込みエラー　'+(e.message||e)+'　ページを再読み込みしてください';
 }
 window.addEventListener('unhandledrejection',e=>issue(e.reason));
-async function phase(n,label){
- if([29,53,76,88,97,100].includes(n))performance.mark('boot'+n);
+/* Loading shows one line and a bar, never what is being loaded:
+   the player only needs to know it is loading and how far along. */
+function showLoading(){
  const box=document.getElementById('loading');
- box.textContent='読み込み中 '+n+'%　'+label;
+ const fill=document.getElementById('loadFill'),pct=document.getElementById('loadPct');
+ if(fill)fill.style.width='0%';
+ if(pct)pct.textContent='0%';
+ box.classList.add('on');
+}
+async function phase(n){
+ if([29,53,76,88,97,100].includes(n))performance.mark('boot'+n);
+ const fill=document.getElementById('loadFill'),pct=document.getElementById('loadPct');
+ const v=Math.max(0,Math.min(100,Math.round(n)));
+ if(fill)fill.style.width=v+'%';
+ if(pct)pct.textContent=v+'%';
  await nextPaint();
 }
 function loadSurface(name){
@@ -19207,7 +19218,7 @@ function startGame(mapKey,level,opts){
   $("controls").classList.add("on");
   if(typeof updateKillTally==="function")updateKillTally();
   if(typeof drawMinimap==="function")drawMinimap();
-  $("loading").classList.add("on");
+  showLoading();
   showScreen(null);
   (async()=>{
     await phase(Math.max(1,Math.floor(28*finished/31)),"素材");await startup;if(bootError)throw bootError;
@@ -19321,7 +19332,7 @@ function toTitle(){
   setAmbience("world");
   showScreen("titleScreen");bgmPause();if(AC)AC.suspend();
   if(W?.mapRuntime&&!booting){
-    booting=true;$("loading").classList.add("on");
+    booting=true;showLoading();
     loadMap("world").then(()=>{preparedMap=true;ghost.x=W.ghostSpawns[0].x;ghost.z=W.ghostSpawns[0].z;})
       .catch(issue).finally(()=>{booting=false;$("loading").classList.remove("on");});
   }
@@ -21627,7 +21638,7 @@ function prepareRunRoster(){
 async function travel(i){
  if(booting)return;
  booting=true;runSavePhase="entry";saveRun(true,i);
- clearHeldInput();$("loading").classList.add("on");
+ clearHeldInput();showLoading();
  try{
  resetSpecialInput();
 
