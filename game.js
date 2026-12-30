@@ -2240,11 +2240,14 @@ function drawEnemyHealth(c,w,h){
     c.fillStyle='#080608de';c.fillRect(x-1,y-1,width+2,height+2);
     c.fillStyle='#ff8870';
     c.fillRect(x,y,Math.max(1,Math.round(width*clamp(g.hp/g.maxHp,0,1))),height);
-    if(typeof hunt!=='undefined'&&hunt&&hunt.lastHit===g){
-      c.font='700 13px system-ui,sans-serif';c.fillStyle='#fff3e6';
-      c.strokeText(kindOf(g).name+' Lv '+fmtNum(g.monsterLevel||1),x+width/2,y-3);
-      c.fillText(kindOf(g).name+' Lv '+fmtNum(g.monsterLevel||1),x+width/2,y-3);
-    }
+    const last=typeof hunt!=='undefined'&&hunt&&hunt.lastHit===g;
+    const label=kindOf(g).name+(last?' Lv '+fmtNum(g.monsterLevel||1):'');
+    c.font=last?'700 13px system-ui,sans-serif':'700 12px system-ui,sans-serif';
+    c.fillStyle='#fff3e6';
+    const half=c.measureText(label).width/2+2;
+    const tx=clamp(x+width/2,half,w-half);
+    c.strokeText(label,tx,y-3);
+    c.fillText(label,tx,y-3);
   }
   c.restore()
 }
