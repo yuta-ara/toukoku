@@ -22133,7 +22133,7 @@ function syncHunt(){
    signal.classList.toggle('now',danger.atkT<=.31)
  }
  const chain=challenge.killStreak||0;
- let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':chain>=2?chain+'連撃　威力 ＋'+Math.min(6,chain-1)*3.5+'%':t<6?'赤い予兆を見たら横に移動':t<11?'修羅界は力尽きた時／クリア時に選べる':'';
+ let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':t<6?'赤い予兆を見たら横に移動':t<11?'修羅界は力尽きた時／クリア時に選べる':'';
  if(b&&!mid&&stageNo()>1&&hero.level<(b.monsterLevel||1)*.88&&t>=hunt.noticeUntil&&!danger)tip='格上　主 Lv '+fmtNum(b.monsterLevel||1)+'　／　力尽きるか面クリアで修羅界';
  if(b&&!mid&&!b.dead&&b.distNow<27&&t>=hunt.noticeUntil&&!danger){
    tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<(b.monsterLevel||1)*.8?'主が硬い　力尽きるか面クリアで修羅界':'大技をかわして反撃'
