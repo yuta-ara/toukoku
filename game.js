@@ -2602,7 +2602,7 @@ function applyKindToGhost(g,kindId,keepTier){
 function meleeDamage(base,lv){return base;}
 var selectedHero="samurai";
 function resetWeapon(keepRun){
-  weapon.ofudaPitch=0;weapon.nearOn=weapon.farOn=false;weapon.nearLeft=weapon.farLeft=0;weapon.supportLeft=0;weapon.supportPending=null;weapon.lastIai=-Infinity;weapon.rifleShot=0;
+  weapon.ofudaPitch=0;weapon.farOn=false;weapon.nearLeft=weapon.farLeft=0;weapon.supportLeft=0;weapon.supportPending=null;weapon.lastIai=-Infinity;weapon.rifleShot=0;
   $('dot').style.top='';
   weapon.kind=selectedHero==="samurai"?"katana":
     (selectedHero||"katana");
@@ -2635,7 +2635,13 @@ function updateWeaponUI(){
   for(const [slot,id,lab] of [['near','btnAttack','attackLabel'],['far','btnFar','farLabel']]){
     const btn=$(id),label=$(lab),on=!!weapon[slot+'On'];
     if(!btn||!label)continue;
-    const val=(slot==='near'?'近 ':'遠 ')+(on?'ON':'OFF');if(label.textContent!==val)label.textContent=val;
+    if(slot==='near'){
+      if(label.textContent!=='近')label.textContent='近';
+      btn.removeAttribute('aria-pressed');
+      btn.setAttribute('aria-label',job.near.name+' 攻撃');
+      continue;
+    }
+    const val='遠 '+(on?'ON':'OFF');if(label.textContent!==val)label.textContent=val;
     btn.setAttribute('aria-pressed',String(on));btn.setAttribute('aria-label',job[slot].name+' '+(on?'ON':'OFF'));
   }
   const cd=shikiCdLeft();const summonLabel=(shikiAliveCount()>=SHIKI_MAX?'再集結':'召喚')+(cd>0?' '+Math.ceil(cd):'');if(nameEl.textContent!==summonLabel)nameEl.textContent=summonLabel;
@@ -7706,10 +7712,18 @@ function recoverWeaponState(err){
 }
 function toggleCombatSlot(slot){
   if(game.flow!=='challenge'||game.mode!=='playing'||player.hiddenMode)return;
-  weapon[slot+'On']=!weapon[slot+'On'];weapon.autoFire=weapon.nearOn||weapon.farOn;
+  weapon[slot+'On']=!weapon[slot+'On'];weapon.autoFire=!!weapon.farOn;
   updateWeaponUI();
 }
-function toggleNormal(){toggleCombatSlot('near')}
+/* near attack is manual for every hero: one press, one attack,
+   on the same interval the auto clock used. No ON/OFF state. */
+function attackNear(){
+  if(game.flow!=='challenge'||game.mode!=='playing'||player.hiddenMode)return;
+  if(player.castT>0||_shikiCastT>0||hunt.pending.length)return;
+  if(weapon.nearLeft>0)return;
+  const w=HuntRules.jobs[selectedHero].near;
+  if(fireHeroSlot('near',w))weapon.nearLeft=w.t;
+}
 function runAuto(){/* Independent clocks are advanced in updateWeaponTimers. */}
 function beginSpecial(){
   if(game.flow!=='challenge'||game.mode!=='playing'||weapon.subHeld)return;
@@ -8008,9 +8022,11 @@ function swingKatana(){
 }
 function updateWeaponTimers(dt){
   if(game.flow!=='challenge'||game.mode!=='playing')return;
-  if(player.hiddenMode){if(weapon.nearOn||weapon.farOn){weapon.nearOn=weapon.farOn=weapon.autoFire=false;updateWeaponUI();}}
+  if(player.hiddenMode){if(weapon.farOn){weapon.farOn=weapon.autoFire=false;updateWeaponUI();}}
   updateRangerSupport(dt);
-  for(const slot of ['near','far']){
+  if(weapon.nearLeft>0)
+    weapon.nearLeft=Math.max(0,weapon.nearLeft-dt*(temporaryActive('temp_rapid')?2:1));
+  for(const slot of ['far']){
     const k=slot+'Left',w=HuntRules.jobs[selectedHero][slot];
     if(!weapon[slot+'On']||player.castT>0||_shikiCastT>0||hunt.pending.length)continue;
     const elapsed=dt*(temporaryActive('temp_rapid')?2:1);
@@ -19939,9 +19955,9 @@ function resetSpecialInput(){
   }
   normal.addEventListener("pointerdown",e=>{
     if(e.button>0)return;
-    capture(normal,e);toggleNormal();
+    capture(normal,e);attackNear();
   });
-  normal.addEventListener("click",e=>{if(e.detail===0)toggleNormal()});
+  normal.addEventListener("click",e=>{if(e.detail===0)attackNear()});
   const far=$('btnFar');far.addEventListener('pointerdown',e=>{if(e.button>0)return;capture(far,e);toggleCombatSlot('far')});
   far.addEventListener('click',e=>{if(e.detail===0)toggleCombatSlot('far')});
   sub.addEventListener("pointerdown",e=>{
@@ -20143,7 +20159,7 @@ window.addEventListener("keydown",function(e){
   var k=e.key.toLowerCase();keys[k]=true;
   if(game.mode==="playing"&&!e.repeat){
     if(game.flow==="challenge"){
-      if(k===" "||k==="j"||k==="1"){e.preventDefault();toggleNormal()}
+      if(k===" "||k==="j"||k==="1"){e.preventDefault();attackNear()}
       if(k==="q"||k==="2")beginSpecial();
       if(k==="3"||k==="f")toggleCombatSlot("far");
     }
@@ -22196,7 +22212,7 @@ function syncHunt(){
  if(active&&!mid&&b.distNow<27&&b.exposed>t&&t>=hunt.noticeUntil&&!danger)
    tip='反撃の隙 '+(b.exposed-t).toFixed(1)+'秒';
  if(area===0&&!danger&&t<5&&t>=hunt.noticeUntil){
-   tip=!weapon.autoFire?'近・遠をタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'
+   tip=!weapon.autoFire?'近はタップで攻撃　遠はタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'
  }
  if(mid&&!danger&&t>=hunt.noticeUntil){
    const distance=Math.hypot(player.x,player.z);
