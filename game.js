@@ -1667,6 +1667,7 @@ function xpNeed(lv){return HuntRules.levelCost(lv,1)}
    9999, 1.23万, 50万, 2.01億, 200億, 1兆.
    Truncated, never rounded up past the truth. */
 function fmtNum(v){
+  if(typeof v==='bigint'){if(v<10000n)return String(v);const d=v.toString();return d.length<309?fmtNum(Number(v)):d[0]+'.'+d.slice(1,3)+'×10'+String(d.length-1).replace(/\d/g,x=>'⁰¹²³⁴⁵⁶⁷⁸⁹'[x]);}
   if(!Number.isFinite(v))return v===Infinity?'∞':'0';
   const sign=v<0?'-':'',a=Math.abs(v);
   if(a<10000)return sign+Math.floor(a);
@@ -1710,7 +1711,7 @@ function heroParam(key){
   return (hp[key]||0)*hero.level;}
 function heroLifeMaxNormal(){
   var hp=HERO_PARAMS[selectedHero]||HERO_PARAMS.samurai;
-  return hp.life*hero.level;}
+  return Math.min(Number.MAX_VALUE,hp.life*hero.level);}
 function heroLifeMax(){
   return DEBUG_MODE?DEBUG_STAT:heroLifeMaxNormal();}
 function katanaAtk(lv=hero.level){
@@ -1770,12 +1771,12 @@ function kamaAtk(lv){
 function shikiAtk(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return DEBUG_MODE?DEBUG_STAT:20*lv;}
-function shikiLife(lv,form){
+function shikiLife(lv,form,override){
   if(typeof lv==="string"){form=lv;lv=null;}
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   var hpMul=(typeof SHIKI_CFG!=="undefined"&&form&&
     SHIKI_CFG[form])?SHIKI_CFG[form].hpMul:1;
-  return 100*lv*hpMul;}
+  return Math.min(Number.MAX_VALUE,lv*(override??(selectedHero==="samurai"?HuntRules.samuraiArmy[_shikiOrder].hp:selectedHero==="gun"?80:selectedHero==="ninja"?70:HuntRules.allyStats[form]?.[0]||100)));}
 function gunPelletCount(lv){
   lv=Math.max(1,Math.floor(lv==null?hero.level:lv)||1);
   return Math.min(9999,1+Math.floor((lv-1)/10));}
@@ -1841,12 +1842,12 @@ function resetHero(){
 var _levelSndAt=0;
 function xpCostLevels(L,n){return HuntRules.levelCost(L,n)}
 function gainXp(amount){
-  if(!(amount>0)||!isFinite(amount))return;
+  if(!(amount>0)||(typeof amount!=="bigint"&&!Number.isFinite(amount)))return;
   const before=BigInt(hero.exact?.level??hero.level);
-  const total=BigInt(hero.exact?.xp??hero.xp)+BigInt(Math.floor(amount));
+  const total=BigInt(hero.exact?.xp??hero.xp)+(typeof amount==="bigint"?amount:BigInt(Math.floor(amount)));
   const result=HuntRules.awardXp(before,total);
   const leveled=Number(result.level-before);
-  hero.level=Number(result.level);hero.xp=Number(result.xp);
+  hero.level=Math.min(Number.MAX_VALUE,Number(result.level));hero.xp=Math.min(Number.MAX_VALUE,Number(result.xp));
   hero.exact=Number.isSafeInteger(hero.level)&&Number.isSafeInteger(hero.xp)?null:
     {level:String(result.level),xp:String(result.xp)};
   if(leveled){
@@ -2558,10 +2559,12 @@ function applyKindToGhost(g,kindId,keepTier){
   if(k.bossKind)
     g.profile=HuntRules.profileForFamily(g.bossKindId||"normal",challenge.bossCycle);
   const spec=HuntRules.stats(g.profile,g.monsterLevel,k.bossKind);
-  g.maxHp=spec.hp;g.atkValue=spec.atk;
+  g.statScale=g.monsterLevel>=1e300?1e10:1;
+  g.maxHp=g.statScale===1?spec.hp:Math.round(g.profile.hp*(g.monsterLevel/g.statScale)*(k.bossKind?10:1));
+  g.atkValue=spec.atk;
   g.variant=(!g.isBoss&&g.areaIdx!==6&&n>=1&&g.index%(n>=5?4:7)===2)?(n>=2&&Math.floor(g.index/4)%2?'echo':'hunter'):'';
   g.exposed=0;
-  if(g.variant)g.maxHp=Math.round(g.maxHp*1.22);
+  if(g.variant)g.maxHp=Math.min(Number.MAX_VALUE,Math.round(g.maxHp*1.22));
   g.xpValue=HuntRules.yieldXp(n,challenge.arenaRank,g.areaIdx===6,g.isBoss,g.isBoss?50:HuntRules.xpWeight(g.profile,n+1,g.areaIdx===6,g.reinforcement));
   g.hp=g.maxHp;
   g.speedBase=g.isBoss?1:HuntRules.speedScale(g.monsterLevel);
@@ -2608,7 +2611,7 @@ function applyKindToGhost(g,kindId,keepTier){
 function meleeDamage(base,lv){return base;}
 var selectedHero="samurai";
 function resetWeapon(keepRun){
-  weapon.ofudaPitch=0;
+  weapon.ofudaPitch=0;weapon.nearOn=weapon.farOn=false;weapon.nearLeft=weapon.farLeft=0;weapon.supportLeft=0;weapon.supportPending=null;weapon.lastIai=-Infinity;weapon.rifleShot=0;
   $('dot').style.top='';
   weapon.kind=selectedHero==="samurai"?"katana":
     (selectedHero||"katana");
@@ -2628,67 +2631,27 @@ function resetWeapon(keepRun){
   weapon.buffered=false;weapon.swingStage=0;weapon.swingDir=1;
   updateWeaponUI();
 }
+function armyName(){return HuntRules.jobs[selectedHero].summon;}
+function armyOrderName(){return selectedHero==='samurai'?HuntRules.samuraiArmy[_shikiOrder].name:SHIKI_ORDER_LABELS[_shikiOrder]}
 function syncArmyCount(){
-  const el=$('shikiCount');
-  el.hidden=weapon.kind!=='onmyo';
-  if(el.hidden)return;
-  const alive=shikiAliveCount();
-  const label='式神 '+alive.toLocaleString('en-US')+' / '+SHIKI_MAX.toLocaleString('en-US');
+  const el=$('shikiCount');if(!el)return;el.hidden=false;
+  const label=armyName()+' '+shikiAliveCount()+' / '+SHIKI_MAX;
   if(el.textContent!==label)el.textContent=label;
 }
 function updateWeaponUI(){
-  var nameEl=$("weaponName"),atkEl=$("attackLabel"),btn=$("btnAttack");
-  if(!nameEl)return;
-  const lb=({samurai:["弓","刀"],gun:["榴弾","銃"],ninja:["手裏剣","鎖鎌"],onmyo:["式神","お札"]})[selectedHero]||["弓","刀"];
-  const bowOn=weapon.kind==="bow"&&weapon.autoFire;
-  nameEl.textContent=selectedHero==="samurai"?(bowOn?(weapon.rain?"流星雨 ↓":"直射 ↑"):"弓 OFF"):lb[0];
-  if(weapon.kind==="onmyo"&&shikiAliveCount()>=SHIKI_MAX)nameEl.textContent="再集結";
-  syncArmyCount();
-  const on=!!weapon.autoFire&&!bowOn;
-  const label=lb[1]+" "+(on?"ON":"OFF");
-  if(atkEl.textContent!==label){
-    atkEl.textContent=label;
-    btn.setAttribute("aria-pressed",String(on));
-    btn.setAttribute("aria-label",lb[1]+"の自動攻撃");
+  const nameEl=$('weaponName');if(!nameEl)return;
+  const job=HuntRules.jobs[selectedHero],sub=$('btnWeaponSwitch');
+  for(const [slot,id,lab] of [['near','btnAttack','attackLabel'],['far','btnFar','farLabel']]){
+    const btn=$(id),label=$(lab),on=!!weapon[slot+'On'];
+    if(!btn||!label)continue;
+    const val=(slot==='near'?'近 ':'遠 ')+(on?'ON':'OFF');if(label.textContent!==val)label.textContent=val;
+    btn.setAttribute('aria-pressed',String(on));btn.setAttribute('aria-label',job[slot].name+' '+(on?'ON':'OFF'));
   }
-  var sub=$("btnWeaponSwitch");
-  if(sub){
-    if(selectedHero==="samurai")sub.setAttribute("aria-pressed",String(!!bowOn));
-    else sub.removeAttribute("aria-pressed");
-    var hasSub=true;
-    sub.style.display=hasSub?"":"none";
-    var cdLeft=weapon.kind==="gun"?(weapon.bombCd||0):
-      weapon.kind==="onmyo"?shikiCdLeft():weapon.kind==="ninja"?weapon.cd:0;
-    sub.classList.toggle("cooling",cdLeft>0);
-    if(hasSub&&cdLeft>0&&weapon.kind!=="ninja"&&selectedHero!=="samurai")
-      nameEl.textContent+=" "+(Math.ceil(cdLeft*10)/10).toFixed(1);
-  }
-
-  /* the order tag rides on the summon button alone:
-     swipe up attack, down guard, left normal, right
-     wander; tap summons */
-  var modeTag=$("shikiMode");
-  if(modeTag){
-    var isOnmyo=weapon.kind==="onmyo";
-    var ord=(typeof _shikiOrder!=="undefined"&&
-      typeof SHIKI_ORDER_LABELS!=="undefined"&&
-      SHIKI_ORDER_LABELS[_shikiOrder])?_shikiOrder:"normal";
-    modeTag.classList.toggle("on",isOnmyo);
-    modeTag.classList.toggle("attack",isOnmyo&&ord==="attack");
-    modeTag.classList.toggle("wander",isOnmyo&&ord==="wander");
-    modeTag.classList.toggle("normal",isOnmyo&&ord==="normal");
-    modeTag.textContent=(typeof SHIKI_ORDER_LABELS!=="undefined"?SHIKI_ORDER_LABELS[ord]:"通常");
-    if(sub){
-      sub.classList.toggle("shikiGuard",isOnmyo&&ord==="guard");
-      sub.classList.toggle("shikiAttack",isOnmyo&&ord==="attack");
-      sub.classList.toggle("shikiNormal",isOnmyo&&ord==="normal");
-      sub.classList.toggle("shikiWander",isOnmyo&&ord==="wander");
-      sub.setAttribute("aria-label",isOnmyo?
-        "式神を召喚、満員時は再集結（上で照準方向に攻撃、下で守れ、左で通常、右で散策）":
-        lb[0]+(selectedHero==="samurai"?"の自動連射（上向きで流星雨、下向きで直射）":""));
-    }
-  }
-  updateHeroUI();
+  const cd=shikiCdLeft();const summonLabel=(shikiAliveCount()>=SHIKI_MAX?'再集結':'召喚')+(cd>0?' '+Math.ceil(cd):'');if(nameEl.textContent!==summonLabel)nameEl.textContent=summonLabel;
+  sub.classList.toggle('cooling',cd>0);sub.setAttribute('aria-label',armyName()+'を召喚、上下左右で命令');
+  const mode=$('shikiMode');mode.classList.add('on');mode.textContent=armyOrderName();
+  if(selectedHero==='gun'){const t=HuntRules.support(shikiAliveCount());if(t)mode.textContent+=' ／ '+t[1]+(weapon.supportLeft>0?' '+Math.ceil(weapon.supportLeft):'');}
+  syncArmyCount();updateHeroUI();
 }
 /* ---- town navigation: she comes around the building ----
    Challenge ghosts used to steer straight at their target and
@@ -5624,7 +5587,7 @@ function nearestShikigamiTo(g,maxR){
              draws the blow. Bosses are exempt — no forced
              retargeting on a boss, ever. */
           var score=(sh.form==="knight"&&!g.isBoss&&
-            dd<=SHIKI_CFG.knight.tauntR)?dd-6:dd;
+            dd<=(shikiCfg(sh.form).tauntR||0))?dd-6:dd;
           if(score<bs&&dd<maxR){bs=score;bd=dd;best=sh;}
         }
       }
@@ -5833,7 +5796,7 @@ function updateGhostAttack(g,stepDt,d,sees){
     targetSh=nearSh.sh;targetD=nearD;}
   if(playerNear&&d<=trig&&d>=trigMin&&(d<targetD||(g.isBoss&&sees))&&
      !(targetSh&&targetSh.form==="knight"&&!g.isBoss&&
-       nearD<=SHIKI_CFG.knight.tauntR)){
+       nearD<=(shikiCfg(targetSh.form).tauntR||0))){
     targetSh=null;targetD=d;}
   if(targetD>trig)return;
   if(!targetSh&&(def.type==="beam"||
@@ -5946,7 +5909,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
      facingDot<-0.30)
     g.stealthUntil=(challenge.killClock||0)+4;
   var kd0=kindOf(g);
-  if(source==="wave"&&HuntRules.duel(g,player,challenge.ghosts))dmg*=3;
+  
   if(!(dmg>0))return false;
   if(dmg===Infinity)dmg=Number.MAX_VALUE;
   if(g.armorUntil>game.elapsed)dmg*=.1; /* 硬化: 10分の1 */
@@ -5956,13 +5919,13 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
      gap is the HP and attack gap itself. The one boss
      modifier left is the exposed window, a flat reward
      for dodging the big attack, the same at any level. */
-  if(g.isBoss&&g.areaIdx!==6&&source!=="shiki"){
-    if(g.exposed>game.elapsed)dmg*=1.65;
+  if(g.isBoss&&g.areaIdx!==6){
+    if(g.exposed>game.elapsed)dmg=Math.min(Number.MAX_VALUE,dmg*1.65);
     if(source==="melee"&&!hasLOS(player.x,player.z,g.x,g.z))return false;
   }
   if((source!=="shiki"&&source!=="clone"&&source!=="support")||!hunt.lastHit||game.elapsed-(hunt.heroHitAt??-9)>.6){hunt.lastHit=g;hunt.hitAt=game.elapsed;}
   if(source!=="shiki"&&source!=="clone"&&source!=="support")hunt.heroHitAt=game.elapsed;
-  g.hp=Math.max(0,g.hp-dmg);weapon.hits++;
+  g.hp=Math.max(0,g.hp-dmg/(g.statScale||1));weapon.hits++;
   recordCombatHit(g,style,attackId,hitX,hitY??hitAimY(g),hitZ);
   /* the boss at half life turns: a roar, fire gathering
      sooner and oftener, harder hits. The warning itself
@@ -6192,9 +6155,10 @@ function challengeDamagePlayer(g,reason,dmgMul,skill){
      set below) spacing hits from every source. Exception:
      meteor and gravehand ignore both Kongou and the duel
      reduction, so their full attack lands. */
+  dmgTaken=Math.min(Number.MAX_VALUE,dmgTaken);
   dmgTaken=Math.max(1,Math.round(dmgTaken*(reason==="meteor"||reason==="gravehand"?1:Math.pow(.97,hunt.armor))));
-  if(weapon.kind==="katana"&&reason!=="meteor"&&reason!=="gravehand"&&HuntRules.duel(g,player,challenge.ghosts))
-    dmgTaken=Math.max(1,Math.round(dmgTaken*.4));
+  if(selectedHero==="samurai"&&game.elapsed-(weapon.lastIai??-Infinity)<=1&&reason!=="meteor"&&reason!=="gravehand"&&HuntRules.duel(g,player,challenge.ghosts))
+    dmgTaken=Math.max(1,Math.round(dmgTaken*.8));
   hunt.damageReadyAt=game.elapsed+.35;
   if(DEBUG_MODE)dmgTaken=0;
   if(dmgTaken>0)challenge.lastDamageDetail={name:atk.name,lv:g.monsterLevel||1,skill:skill|| (reason==='attack'?'通常攻撃':reason==='orb'?'投射攻撃':reason==='meteor'?'隕石':reason==='gravehand'?'引きずり込み':reason==='breath'?'接触':reason),damage:dmgTaken,hp:challenge.life,pierce:reason==='meteor'||reason==='gravehand'};
@@ -7690,34 +7654,16 @@ function recoverWeaponState(err){
      challenge.life<=0){heroRespawn();return;}
   try{updateWeaponUI();}catch(e){}
 }
-function toggleNormal(){
-  if(game.flow!=="challenge"||game.mode!=="playing")return;
-  if(selectedHero==="samurai"&&weapon.kind==="bow"){
-    weapon.kind="katana";weapon.autoFire=true;weapon.rain=false;
-  }else weapon.autoFire=!weapon.autoFire;
-  weapon.buffered=weapon.kamaBuffered=false;
+function toggleCombatSlot(slot){
+  if(game.flow!=='challenge'||game.mode!=='playing'||player.hiddenMode)return;
+  weapon[slot+'On']=!weapon[slot+'On'];weapon.autoFire=weapon.nearOn||weapon.farOn;
   updateWeaponUI();
-  if(weapon.autoFire)runAuto();
 }
-function runAuto(){
-  if(!weapon.autoFire||game.mode!=="playing")return;
-  if(weapon.kind==="ninja"){
-    if(!(weapon.kamaT>0))try{swingKama()}catch(err){recoverWeaponState(err)}
-  }else if(weapon.cd<=0)weaponAttack();
-}
+function toggleNormal(){toggleCombatSlot('near')}
+function runAuto(){/* Independent clocks are advanced in updateWeaponTimers. */}
 function beginSpecial(){
-  if(game.flow!=="challenge"||game.mode!=="playing"||weapon.subHeld)return;
-  weapon.subHeld=true;
-  try{
-    if(selectedHero==="samurai"){
-      weapon.autoFire=weapon.kind!=="bow"||!weapon.autoFire;
-      weapon.kind="bow";weapon.buffered=false;weapon.comboT=weapon.combo=0;
-      weapon.rain=!settings.levelLook&&player.pitch>.18;
-      updateWeaponUI();runAuto();
-    }else if(weapon.kind==="gun")throwBomb();
-    else if(weapon.kind==="ninja")weaponAttack();
-    else if(weapon.kind==="onmyo")summonShikigami();
-  }catch(err){recoverWeaponState(err)}
+  if(game.flow!=='challenge'||game.mode!=='playing'||weapon.subHeld)return;
+  weapon.subHeld=true;summonShikigami();
 }
 function endSpecial(){weapon.subHeld=false;}
 /* attacking from a hiding place is not a free shot: you
@@ -7761,24 +7707,7 @@ function breakHidingForAttack(){
 function weaponAttack(){
   try{weaponAttackInner();}catch(err){recoverWeaponState(err);}
 }
-function weaponAttackInner(){
-  if(game.flow!=="challenge"||game.mode!=="playing")return;
-  if(player.castT>0&&weapon.kind!=="onmyo")return;
-  if(weapon.cd>0){
-    /* mashing the button chains the combo: a press near the
-       end of a swing is buffered and fires the next stage */
-    if(weapon.kind==="katana"&&weapon.cd<0.2)weapon.buffered=true;
-    return;
-  }
-  if(player.hiddenMode)breakHidingForAttack();
-  campPressure(weapon.kind==="gun"?0.3:
-    weapon.kind==="bow"?0.2:0.15);
-  if(weapon.kind==="bow"){shootArrows();}
-  else if(weapon.kind==="gun")shootGun();
-  else if(weapon.kind==="ninja")throwShuriken();
-  else if(weapon.kind==="onmyo")throwOfuda();
-  else swingKatana();
-}
+function weaponAttackInner(){toggleCombatSlot('far');}
 function comboMaxStages(lv=hero.level){
   return Math.min(8,3+Math.floor((lv-1)/14));}
 var KATANA_WAVE_SPREAD=0.42;
@@ -8028,32 +7957,87 @@ function swingKatana(){
   updateWeaponUI();
 }
 function updateWeaponTimers(dt){
-  if(game.flow!=="challenge")return;
-  if(weapon.bombCd>0){weapon.bombCd-=dt;
-    if(weapon.bombCd<=0){weapon.bombCd=0;updateWeaponUI();}
-    else if((game.frameNo%20)===0)updateWeaponUI();}
-  if(weapon.kamaT>0)weapon.kamaT=Math.max(0,weapon.kamaT-dt);
-  if(weapon.subHeld&&weapon.kind==="ninja"&&weapon.cd<=0)weaponAttack();
-  if(weapon.comboT>0){
-    weapon.comboT-=dt;
-    if(weapon.comboT<=0)weapon.combo=0;
+  if(game.flow!=='challenge'||game.mode!=='playing')return;
+  if(player.hiddenMode){if(weapon.nearOn||weapon.farOn){weapon.nearOn=weapon.farOn=weapon.autoFire=false;updateWeaponUI();}}
+  updateRangerSupport(dt);
+  for(const slot of ['near','far']){
+    const k=slot+'Left',w=HuntRules.jobs[selectedHero][slot];
+    if(!weapon[slot+'On']||player.castT>0||_shikiCastT>0||hunt.pending.length)continue;
+    weapon[k]=Math.max(-dt,(weapon[k]||0)-dt);
+    if(weapon[k]>0)continue;
+    if(fireHeroSlot(slot,w))weapon[k]+=w.t;
+    else weapon[k]=0;
   }
-  if(weapon.cd>0){
-    weapon.cd-=dt;
-    if(weapon.cd<=1e-8){
-      weapon.cd=0;
-      if(weapon.buffered&&weapon.kind==="katana"&&
-         game.mode==="playing"){
-        weapon.buffered=false;
-        if(player.hiddenMode)breakHidingForAttack();
-        try{swingKatana();}catch(err){recoverWeaponState(err);}
-        return;
-      }
-      weapon.buffered=false;
-    }
-    updateWeaponUI();
+}
+function combatClear(x,z,g,range){
+  return !g.dead&&g.areaIdx===challenge.areaIndex&&dist2d(x,z,g.x,g.z)<=range&&
+    Math.abs(groundHeightAt(x,z)-groundHeightAt(g.x,g.z))<=3.2&&hasLOS(x,z,g.x,g.z);
+}
+function combatCandidates(x,z,range,fx,fz,angle){
+  const cos=Math.cos(angle*Math.PI/360),out=[];
+  for(const g of challenge.ghosts){
+    const dx=g.x-x,dz=g.z-z,d=Math.hypot(dx,dz);
+    if(d>range||(d>.2&&(dx*fx+dz*fz)/d<cos)||!combatClear(x,z,g,range))continue;
+    out.push(g);
   }
-  runAuto();
+  return out.sort((a,b)=>dist2d(x,z,a.x,a.z)-dist2d(x,z,b.x,b.z));
+}
+function combatExtra(g,x,z,w,raw,style,id,source,provided){
+  if(!w.extra||!w.cap)return;
+  let other=provided||combatCandidates(g.x,g.z,w.splash||5,0,0,360);
+  other=other.filter(e=>e!==g&&!e.dead&&Math.abs(groundHeightAt(g.x,g.z)-groundHeightAt(e.x,e.z))<=3.2&&hasLOS(g.x,g.z,e.x,e.z)).slice(0,w.cap);
+  if(!other.length)return;
+  for(const e of other)damageChallengeGhost(e,raw*w.extra/(w.fixedShare?w.cap:other.length),false,.5,x,z,source,style,id);
+}
+function fireHeroSlot(slot,w){
+  const yaw=camYawNow(),fx=-Math.sin(yaw),fz=-Math.cos(yaw),x=player.x,z=player.z;
+  const raw=DEBUG_MODE?DEBUG_STAT:Math.min(Number.MAX_VALUE,HuntRules.weaponPower(selectedHero,slot)*hero.level);
+  if(slot==='near'){
+    const targets=combatCandidates(x,z,w.range,fx,fz,w.angle);
+    if(!targets.length)return false;
+    const g=targets[0],id=++weapon.shots;
+    if(selectedHero==='samurai')weapon.lastIai=game.elapsed;
+    weapon.swingT=weapon.swingDur=Math.min(.38,w.t);weapon.swingDir*=-1;
+    weapon.visualSlot='near';weapon.visualUntil=game.elapsed+.38;
+    const extra=selectedHero==='onmyo'?null:targets;
+    damageChallengeGhost(g,raw,false,1,x,z,'melee',w.style,id);
+    combatExtra(g,x,z,w,raw,w.style,id,'melee',extra);
+    playSfx(selectedHero==='gun'?'gun':selectedHero==='onmyo'?'magic':'swish',.48,0,.9);
+    challengeNoise(x,z,selectedHero==='gun'?44:selectedHero==='ninja'?18:17,.3);
+    return true;
+  }
+  if(selectedHero==='onmyo'){const keep=game.elapsed<(weapon.visualUntil||0),swing=weapon.swingT,dur=weapon.swingDur;throwOfuda();weapon.cd=0;if(keep){weapon.swingT=swing;weapon.swingDur=dur;}else weapon.visualSlot='far';return true;}
+  const id=++weapon.shots;
+  const pitch=settings.levelLook?levelAim(yaw,groundHeightAt(x,z)+player.camH):player.pitch;
+  const speed=selectedHero==='samurai'?120:selectedHero==='gun'?95:32;
+  const n=selectedHero==='samurai'?arrowCount():selectedHero==='gun'?gunPelletCount():shurikenCount();
+  const splash=selectedHero==='gun'&&++weapon.rifleShot%5===0;
+  const spec=splash?{...w,extra:3,cap:4,splash:3}:selectedHero==='samurai'?{...w,cap:2,fixedShare:true}:w;
+  challengeGear.projectiles.push({kind:w.style,volley:id,hitSet:{},pierce:1,bundle:n,life:w.range/speed,dmg:raw,straight:true,power:raw,combatSpec:spec,combatRaw:raw,fromX:x,fromZ:z,dirX:fx,dirZ:fz,
+    x:x+fx*.45,y:groundHeightAt(x,z)+player.camH-.06,z:z+fz*.45,vx:fx*Math.cos(pitch)*speed,vy:Math.sin(pitch)*speed,vz:fz*Math.cos(pitch)*speed,t:0});
+  if(game.elapsed>=(weapon.visualUntil||0)){weapon.visualSlot='far';weapon.swingT=weapon.swingDur=.11;}
+  if(selectedHero==='gun'){sndGunshot();weapon.recoilVel=(weapon.recoilVel||0)+2.6;}else sndThrow();
+  challengeNoise(x,z,selectedHero==='gun'?44:selectedHero==='samurai'?32:13,.3);
+  return true;
+}
+function requestRangerSupport(){
+  if(weapon.supportLeft>0)return;
+  const n=shikiAliveCount(),tier=HuntRules.support(n);if(!tier){notifyHunt('隊員なし');return;}
+  const aim=aimShikiOrder(),yaw=camYawNow(),fx=-Math.sin(yaw),fz=-Math.cos(yaw);
+  let x=player.x+fx*40,z=player.z+fz*40;
+  if(aim?.length){x=aim.reduce((a,g)=>a+g.x,0)/aim.length;z=aim.reduce((a,g)=>a+g.z,0)/aim.length;}
+  else{let valid=false;for(let d=40;d>=4;d-=2){x=player.x+fx*d;z=player.z+fz*d;if(!pointBlocked(x,z,.35,true)&&hasLOS(player.x,player.z,x,z)){valid=true;break;}}if(!valid)return;}
+  weapon.supportLeft=10;weapon.supportPending={x,z,r:tier[2],cap:tier[3],raw:Math.min(Number.MAX_VALUE,200*n*hero.level),t:.6};
+  spawnShikiFx('ring',{x,z,radius:tier[2],dur:.6,opacity:.8,color:0xffc060});
+  notifyHunt(tier[1]+' 要請');updateWeaponUI();
+}
+function updateRangerSupport(dt){
+  if(weapon.supportLeft>0){weapon.supportLeft=Math.max(0,weapon.supportLeft-dt);if(game.frameNo%12===0)updateWeaponUI();}
+  const q=weapon.supportPending;if(!q||selectedHero!=='gun')return;
+  q.t-=dt;if(q.t>0)return;weapon.supportPending=null;
+  const hit=combatCandidates(q.x,q.z,q.r,0,0,360),g=hit.shift(),id=++weapon.shots;
+  if(g){combatExtra(g,q.x,q.z,{extra:1,cap:q.cap},q.raw,'bullet',id,'support',hit);damageChallengeGhost(g,q.raw,false,1,q.x,q.z,'support','bullet',id);}
+  spawnHitBurst(q.x,groundHeightAt(q.x,q.z)+1,q.z,24);spawnShikiFx('ring',{x:q.x,z:q.z,radius:q.r,dur:.4,opacity:.8,color:0xff691e});sndImpact(1.5);
 }
 /* ---- challenge gear: thrown bows ----
    
@@ -8656,6 +8640,7 @@ var OFUDA_ASSIGN_CAP=9999;
 function paperScore(x,y,z,fx,fy,fz,g){
   const dx=g.x-x,dz=g.z-z,dy=hitAimY(g)-y;
   const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||.001;
+  if(d>44)return Infinity;
   const dot=(dx*fx+dy*fy+dz*fz)/d;
   if(dot<.92718385||!hasLOS(x,z,g.x,g.z))return Infinity;
   return 150*(1-dot)+Math.log1p(d);
@@ -8690,7 +8675,7 @@ function throwOfuda(){
   weapon.cd=0.55;weapon.shots++;
   weapon.swingT=0.24;weapon.swingDur=0.24;
   weapon.swingDir=(weapon.shots%2)?1:-1;
-  weapon.ofudaVolley=(weapon.ofudaVolley||0)+1;
+  weapon.ofudaVolley=weapon.shots;
   var n=onmyoCount();
   var yaw=camYawNow(),fx=-Math.sin(yaw),fz=-Math.cos(yaw);
   const pitch=settings.levelLook?(weapon.ofudaPitch||0):player.pitch;
@@ -8717,8 +8702,8 @@ function throwOfuda(){
   var vs={id:weapon.ofudaVolley,assignCap:assignCap,
     assign:new Map(),dmg:new Map()};
   weapon.lastOfudaCount=n;
-  var dmg=Math.max(1,Math.round(heroParam("ofuda")));
-  var cap=ofudaVolleyCap();
+  var cap=DEBUG_MODE?DEBUG_STAT:Math.min(Number.MAX_VALUE,20*hero.level);
+  var dmg=cap/n;vs.total=cap;vs.left=cap;vs.sideDone=false;
   /* centre of the fan is dealt first: the aim ghost
      takes up to 9999, then the next ghost in aim order */
   var dealOrder=[];
@@ -8764,7 +8749,7 @@ function throwOfuda(){
     challengeGear.projectiles.push({kind:"ofuda",
       volley:weapon.ofudaVolley,volleyCap:cap,
       volleyState:vs,
-      pierce:1,hitSet:{},bundle:sheaf,life:12,dmg:dmg,
+      pierce:1,hitSet:{},bundle:sheaf,life:12,dmg:dmg,combatReach:44,
       targetRef:target,
       /* surplus talismans stagger their first search
          over frames instead of scanning all at once */
@@ -8859,7 +8844,7 @@ var SHIKI_ORDERS={
 var SHIKI_ORDER_LABELS={guard:"守れ",normal:"通常",
   wander:"散策",attack:"攻撃"};
 var _shikiOrder="normal";
-function shikiOrder(){return SHIKI_ORDERS[_shikiOrder]||
+function shikiOrder(){if(selectedHero==="samurai"&&_shikiOrder==="wander")return SHIKI_ORDERS.normal;return SHIKI_ORDERS[_shikiOrder]||
   SHIKI_ORDERS.normal;}
 /* never more than 999 alive at once, and
    no lifespan: the ceiling and death are the only
@@ -8911,7 +8896,12 @@ var SHIKI_CFG={
     areaR:8,areaCount:8,areaMul:0.5}
 };
 function shikiCfg(form){
+  if(selectedHero==='samurai')return HuntRules.samuraiArmy[_shikiOrder];
+  if(selectedHero==='gun')return GUN_ALLY_CFG;
+  if(selectedHero==='ninja')return NINJA_ALLY_CFG;
   return SHIKI_CFG[form]||SHIKI_CFG.knight;}
+const GUN_ALLY_CFG={role:'rear',range:42,stand:32,minStand:20,speed:4.2,interval:.2,windup:.12,hitDelay:.05};
+const NINJA_ALLY_CFG={role:'flank',range:36,stand:3,minStand:2,speed:4.25,interval:.2,windup:.12,hitDelay:.05};
 var SHIKI_STAND={},SHIKI_SPEED={};
 SHIKI_FORMS.forEach(function(f){
   SHIKI_STAND[f]=SHIKI_CFG[f].stand;
@@ -9069,11 +9059,41 @@ function acquireShikiBody(form){
   }
   return null;
 }
+function decorateHumanAlly(body){
+  const P=body.parts;
+  if(body.humanRig){body.humanRig.visible=false;P.root.visible=true;}
+  if(selectedHero==='onmyo')return;
+  // Keep the original articulated rig, reusing its joints for the visible ten.
+  const key=selectedHero==='samurai'?_shikiOrder:selectedHero;
+  if(body.humanRig&&body.humanKey!==key){
+    body.grp.remove(body.humanRig);
+    body.humanRig.traverse(o=>{if(o.isMesh){o.geometry.dispose();o.material.dispose();}});
+    body.humanRig=null;
+  }
+  if(!body.humanRig){
+    const rig=new THREE.Group(),color=key==='gun'?0x59634b:key==='ninja'?0x262c38:0x6c3330;
+    const part=(geo,c,x,y,z,rz=0)=>{const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:c,roughness:.82}));m.position.set(x,y,z);m.rotation.z=rz;rig.add(m);return m;};
+    part(new THREE.CylinderGeometry(.21,.25,.68,8),color,0,1.25,0);
+    part(new THREE.SphereGeometry(.15,10,8),0xa88c72,0,1.82,0);
+    part(new THREE.SphereGeometry(.18,10,6,0,Math.PI*2,0,Math.PI*.65),color,0,1.86,0);
+    const legs=[part(new THREE.BoxGeometry(.14,.75,.15),color,-.12,.43,0),part(new THREE.BoxGeometry(.14,.75,.15),color,.12,.43,0)];
+    part(new THREE.BoxGeometry(.13,.48,.13),color,-.35,1.32,.08,-.25);
+    part(new THREE.BoxGeometry(.13,.48,.13),color,.35,1.32,.08,.25);
+    if(key==='guard')part(new THREE.BoxGeometry(.58,.82,.08),0x8b6044,-.3,1.15,.28);
+    else if(key==='wander'){const bow=part(new THREE.TorusGeometry(.4,.025,5,14,Math.PI),0xc69262,.36,1.38,.18);bow.rotation.y=Math.PI/2;}
+    else if(key==='gun'){const rifle=part(new THREE.BoxGeometry(.095,.13,.88),0x232a28,.25,1.40,.34);part(new THREE.BoxGeometry(.09,.24,.16),0x202525,.25,1.25,.31);}
+    else {part(new THREE.BoxGeometry(.045,.85,.035),0xb9c2c6,.45,1.33,.23,-.45);}
+    if(key==='attack'){part(new THREE.CylinderGeometry(.35,.35,1.5,8),0x624338,0,.86,0).rotation.x=Math.PI/2;part(new THREE.BoxGeometry(.25,.6,.25),0x624338,0,1.1,.65);for(const x of [-.24,.24])for(const z of [-.45,.45])part(new THREE.BoxGeometry(.13,.63,.13),0x624338,x,.36,z);rig.children.slice(0,7).forEach(o=>o.position.y+=.65);}
+    body.humanRig=rig;body.humanLegs=legs;body.humanKey=key;body.grp.add(rig);
+  }
+  P.root.visible=false;body.humanRig.visible=true;
+}
 function assignShikiBody(sh){
   if(sh.body)return true;
   var body=acquireShikiBody(sh.form);
   if(!body)return false;
   body.owner=sh;sh.body=body;
+  if(sh.form==='knight')decorateHumanAlly(body);
   sh.grp=body.grp;sh.parts=body.parts;
   sh.glow=body.glow;sh.shadow=body.shadow;
   sh.meshes=body.meshes;
@@ -9220,7 +9240,7 @@ function resetShikigamiArmy(){
    normal drop any chase already past their leash;
    wander hands out fresh destinations. Paused,
    this refuses outright. */
-var shikiFocus=null;
+var shikiFocus=null,shikiFocusYaw=0;
 function aimShikiOrder(){
   const yaw=camYawNow(),pitch=settings.levelLook?(weapon.ofudaPitch||0):player.pitch;
   const fx=-Math.sin(yaw),fz=-Math.cos(yaw),eye=groundHeightAt(player.x,player.z)+player.camH;
@@ -9248,11 +9268,19 @@ function aimShikiOrder(){
   return group;
 }
 function setShikiOrder(mode){
-  if(game.mode!=="playing"||weapon.kind!=="onmyo")
+  if(game.mode!=="playing")
     return false;
   if(!SHIKI_ORDERS[mode])return false;
+  if(selectedHero==='gun'&&mode==='wander'){requestRangerSupport();return true;}
+  if(selectedHero==='samurai'&&mode!==_shikiOrder){
+    const old=HuntRules.samuraiArmy[_shikiOrder],next=HuntRules.samuraiArmy[mode];
+    for(const sh of _shikiList.concat(_shikiPendingQueue.flatMap(b=>b.returning?b.returning.slice(b.total-b.left):[]))){
+      sh.hp=sh.hp*next.hp/old.hp;sh.maxHp=shikiLife(hero.level,sh.form,next.hp);sh.pending=null;sh.atkT=0;sh.stationary=0;releaseShikiBody(sh);
+    }
+    _shikiLodT=0;
+  }
   if(_shikiOrder===mode&&mode!=="attack")return false;
-  shikiFocus=mode==="attack"?aimShikiOrder():null;
+  shikiFocusYaw=camYawNow();shikiFocus=mode==="attack"?aimShikiOrder():null;
   if(mode==="attack")notifyHunt(!shikiFocus?"攻撃　全域を索敵":
     shikiFocus.length===1?"集中攻撃　"+kindOf(shikiFocus[0]).name:
     "集団攻撃　"+shikiFocus.length+"体",1.7);
@@ -9326,13 +9354,15 @@ function damageShikigami(sh,dmg,reason){
   if(!sh||sh.hp<=0)return false;
   // Keep the existing armour-piercing exception shared with the player.
   const armorMul=reason==='meteor'||reason==='gravehand'?1:Math.pow(.97,hunt?.armor||0);
-  sh.hp-=Math.max(1,Math.round(dmg*armorMul));
+  if(sh.gone||game.elapsed<(sh.damageAt||0))return false;
+  sh.damageAt=game.elapsed+.35;
+  sh.hp-=Math.max(1,Math.round(Math.min(Number.MAX_VALUE,dmg)*armorMul));
   sh.hurtFlash=1;
-  spawnHitBurst(sh.x,1.2,sh.z,8);
+  if(sh.body)spawnHitBurst(sh.x,1.2,sh.z,4);
   if(sh.hp>0)return false;
   var idx=_shikiList.indexOf(sh);
+  if(sh.body)spawnHitBurst(sh.x,1.2,sh.z,8);
   if(idx>=0)removeShikigamiAt(idx);
-  spawnHitBurst(sh.x,1.2,sh.z,24);
   var time=game.elapsed||0;
   if(time-_shikiDeathToastAt>2){
     _shikiDeathToastAt=time;
@@ -10651,7 +10681,7 @@ function cloneShikiParts(form){
 }
 function spawnShikigami(announce,opts){
   opts=opts||{};
-  var form=SHIKI_FORMS.indexOf(opts.form)>=0?opts.form:
+  var form=selectedHero!=="onmyo"?"knight":SHIKI_FORMS.indexOf(opts.form)>=0?opts.form:
     SHIKI_FORMS[(Math.random()*SHIKI_FORMS.length)|0];
   /* a body with no given place arrives at her back,
      not in her face: the rear arc is centred on the
@@ -10686,7 +10716,7 @@ function spawnShikigami(announce,opts){
        never flash across her face for a frame */
     viewFade:0,fadeMats:null,fadeApplied:1,
     _dPlayer:0,_lodApplied:false};
-  placeShikiNearHero(sh,camYawNow());
+  sh.layer=player.layer;sh.joinedAt=game.elapsed;placeShikiNearHero(sh,camYawNow());
   _shikiList.push(sh);
   var lodBud=shikiLodBudgets();
   if(_shikiList.length<=lodBud.sil&&assignShikiBody(sh)){
@@ -10699,8 +10729,7 @@ function spawnShikigami(announce,opts){
      is no lifespan, so this and death are the only
      ways a body leaves, however long she summons. */
   trimShikigamiToCap();
-  spawnHitBurst(sh.x,1.3,sh.z,
-    opts.burst!=null?opts.burst:(opts.quiet?14:30));
+  if(sh.body&&opts.burst!==0)spawnHitBurst(sh.x,1.3,sh.z,opts.burst!=null?opts.burst:(opts.quiet?4:14));
   /* a batch speaks once, through its first body; a
      thousand howls and roars stacked is noise, not
      a summoning */
@@ -10765,7 +10794,7 @@ function returnShiki(batch,i){
   }
   sh.x=slot.x;sh.z=slot.z;
   resetShikiRoute(sh);sh.gone=false;sh.pickT=0;sh.layer=player.layer;
-  sh.faceYaw=batch.base+Math.PI;sh._dPlayer=dist2d(sh.x,sh.z,player.x,player.z);
+  sh.lastStepAt=game.elapsed;sh.joinedAt=game.elapsed;sh.stationary=0;sh.faceYaw=batch.base+Math.PI;sh._dPlayer=dist2d(sh.x,sh.z,player.x,player.z);
   _shikiList.push(sh);
   if(i<8&&i%2===0)spawnHitBurst(sh.x,groundHeightAt(sh.x,sh.z)+1.2,sh.z,4);
 }
@@ -10775,6 +10804,7 @@ function summonShikigami(){
      ten-thousand ceiling bounds how many stand at
      once, not the batch, and there is no lifespan */
   if(_shikiCastT>0||_shikiSummonCd>0||_shikiPendingQueue[0]?.returning)return;
+  if(!_shikiInit){_shikiInit=true;spawnShikigami(true);}
   _recallOnCast=_shikiList.length>=SHIKI_MAX;
   if(player.hiddenMode)breakHidingForAttack();
   /* one second of chanting, defenceless: feet planted
@@ -11386,7 +11416,7 @@ function canShikiHit(sh,g,range){
      level is not a target, however close in plan */
   if(W.mapRuntime&&Math.abs(groundHeightAt(sh.x,sh.z)-
      groundHeightAt(g.x,g.z))>3.2)return false;
-  return dist2d(g.x,g.z,sh.x,sh.z)<=(range||3)+0.6&&
+  return dist2d(g.x,g.z,sh.x,sh.z)<=(range||3)&&
     hasLOS(sh.x,sh.z,g.x,g.z);
 }
 /* ---- role effects: one bounded pool for every form ----
@@ -11560,7 +11590,7 @@ function queueShikiDamage(g,amount,sh){
   var sq=_shikiStrikeQueue.get(g);
   if(!sq){sq={g:g,dmg:0,x:sh?sh.x:g.x,z:sh?sh.z:g.z};
     _shikiStrikeQueue.set(g,sq);}
-  sq.dmg+=Math.max(1,Math.round(amount));
+  sq.dmg=Math.min(Number.MAX_VALUE,sq.dmg+amount);
 }
 /* ghosts near a point, read from the shared 20m hash;
    the scan is capped so a dense map stays bounded */
@@ -11681,8 +11711,31 @@ function shikiCanMove(x,z,nx,nz){
  }
  return true;
 }
+function updateHumanAllyAttack(sh,cfg,dt,time,hash){
+  const g=sh.target;if(!g||g.dead||(sh.rootUntil||0)>time)return;
+  sh.stationary=sh.speedNow>.15?0:(sh.stationary||0)+dt;
+  const level=hero.level;
+  if(selectedHero==='ninja'){
+    sh.nearCd=Math.max(-dt,(sh.nearCd||0)-dt);
+    if(sh.nearCd<=0&&canShikiHit(sh,g,4)){
+      sh.nearCd+=.6;queueShikiDamage(g,48*level,sh);sh.atkT=sh.atkDur=.2;
+      const more=shikiGhostsNear(sh.x,sh.z,4,hash,16).filter(e=>e!==g&&canShikiHit(sh,e,4)).slice(0,6);
+      for(const e of more)queueShikiDamage(e,48*level/more.length,sh);
+    }
+  }
+  if(sh.cd>0||!canShikiHit(sh,g,cfg.range))return;
+  sh.cd=Math.max(-dt,sh.cd)+cfg.interval;sh.atkDur=sh.atkT=Math.min(.22,cfg.interval);
+  const raw=(selectedHero==='gun'?(sh.stationary>=.8&&time-(sh.joinedAt||0)>=2?20:8):selectedHero==='ninja'?8:cfg.hit)*level;
+  queueShikiDamage(g,raw,sh);
+  const extra=selectedHero==='ninja'?.3:cfg.extra,cap=selectedHero==='ninja'?2:cfg.cap;
+  if(extra&&cap){
+    const more=shikiGhostsNear(sh.x,sh.z,selectedHero==='ninja'?36:cfg.range,hash,24).filter(e=>e!==g&&canShikiHit(sh,e,cfg.range)).slice(0,cap);
+    for(const e of more)queueShikiDamage(e,raw*extra/(selectedHero==='samurai'&&_shikiOrder==='attack'?cap:more.length),sh);
+  }
+  if(sh.body&&_shikiSfxN<5){_shikiSfxN++;if(selectedHero==='gun'||cfg.role==='rear')spawnShikiFx('beam',{x1:sh.x,y1:1.4,z1:sh.z,x2:g.x,y2:1.2,z2:g.z,dur:.1,radius:.05,opacity:.7,color:0xffd19a});}
+}
 function updateShikigami(dt){
-  var on=weapon.kind==="onmyo"&&challenge.active&&
+  var on=challenge.active&&
     game.mode==="playing";
   if(!on){
     _shikiList.forEach(function(sh){
@@ -11711,10 +11764,10 @@ function updateShikigami(dt){
       if(_recallOnCast){
         _recallOnCast=false;recallShiki();justRecalled=true;
       }else{
-      var batchTotal=shikigamiCount();
+      var batchTotal=Math.min(shikigamiCount(),Math.max(0,SHIKI_MAX-_shikiList.length-_shikiPending));
       /* the batch arrives around her back and sides,
          centred on the camera yaw, not across her face */
-      _shikiPendingQueue.push({left:batchTotal,
+      if(batchTotal>0)_shikiPendingQueue.push({left:batchTotal,
         total:batchTotal,
         base:camYawNow()+rand(-0.3,0.3)});
       _shikiPending+=batchTotal;
@@ -11805,7 +11858,7 @@ function updateShikigami(dt){
   }
   var guarding=_shikiOrder==="guard";
   const guard=guarding?guardSlots(yaw,time):null;
-  var wandering=_shikiOrder==="wander";
+  var wandering=_shikiOrder==="wander"&&selectedHero!=="samurai";
   var candG=[],candD=[];
   var ghostHash=new Map();
   for(var gi=0;gi<challenge.ghosts.length;gi++){
@@ -11905,8 +11958,9 @@ function updateShikigami(dt){
         (count>4000?8:(count>1500?4:(count>400?2:2))):
         (count>4000?4:2);
       if(((game.frameNo+sh.id)%stride))continue;
-      sdt=dt*stride;
+      sdt=sh.lastStepAt==null?dt*stride:Math.min(.25,Math.max(dt,time-sh.lastStepAt));
     }
+    sh.lastStepAt=time;
     /* no lifespan: a body stays until it falls or the
        ceiling returns it. Its life tracks her level
        as she grows. */
@@ -11978,7 +12032,8 @@ function updateShikigami(dt){
         }else if(attacking){
           var pool;
           if(shikiFocus){
-            pool=shikiFocus;
+            pool=shikiFocus.filter(g=>!(g===sh.navBanG&&time<(sh.navBanUntil||0))&&Math.abs(groundHeightAt(sh.x,sh.z)-groundHeightAt(g.x,g.z))<=3.2);
+            if(!pool.length)pool=shikiGhostsNear(sh.x,sh.z,50,ghostHash,64);
           }else if(candG.length<=96){
             pool=candG;
           }else{
@@ -12025,7 +12080,7 @@ function updateShikigami(dt){
             if(sh.target===pg2)claimed--;
             var pd2=dist2d(sh.x,sh.z,pg2.x,pg2.z);
             var score=shikiRoleScore(sh,pg2,
-              pd2+14*Math.max(0,claimed));
+              pd2+14*Math.max(0,claimed)+(!shikiFocus?Math.max(0,(pg2.x-player.x)*Math.sin(shikiFocusYaw)+(pg2.z-player.z)*Math.cos(shikiFocusYaw))*.5:0));
             if(score<bs){bs=score;best=pg2;
               bestClaim=claimed;bestDist=pd2;}
           }
@@ -12110,7 +12165,8 @@ function updateShikigami(dt){
       var slotA=sh.orbitA+idx*2.399;
       var tdx=sh.x-sh.target.x,tdz=sh.z-sh.target.z;
       var tDist=Math.sqrt(tdx*tdx+tdz*tdz)||0.001;
-      if(sh.form==="knight"){
+      if(selectedHero==='gun'&&canShikiHit(sh,sh.target,cfg.range)){tx=sh.x;tz=sh.z;}
+      else if(sh.form==="knight"&&cfg.role==="front"){
         /* between the enemy and the player, shoulder to
            shoulder with the other knights on this enemy */
         var kdx=player.x-sh.target.x,kdz=player.z-sh.target.z;
@@ -12257,7 +12313,7 @@ function updateShikigami(dt){
       sh.x=player.x+rand(-1.5,1.5);
       sh.z=player.z+rand(-1.5,1.5);
       placeShikiNearHero(sh,yaw);sh.trail.length=0;resetShikiRoute(sh);
-      spawnHitBurst(sh.x,1.3,sh.z,18);
+      if(sh.body)spawnHitBurst(sh.x,1.3,sh.z,6);
       dPlayer=dist2d(sh.x,sh.z,player.x,player.z);
     }
     /* the pounce: dog and tiger cross the last metres
@@ -12439,6 +12495,7 @@ function updateShikigami(dt){
     var dist=Math.sqrt(dx*dx+dz*dz);
     var maxSpeed=cfg.speed;
     if(sh.dashT>0)maxSpeed=cfg.dashSpeed||maxSpeed;
+    else if(selectedHero==="ninja"&&sh.target&&!guarding&&!wandering)maxSpeed=6.25;
     maxSpeed*=spiritSpeedMul;
     if(!sh.target&&dPlayer>12&&!wandering)
       maxSpeed*=1+Math.min(1.6,(dPlayer-12)/28);
@@ -12557,7 +12614,8 @@ function updateShikigami(dt){
           dur:0.3,radius:0.8,opacity:0.75,color:0x9fe8a8});
       }else sh.healCd=0.35;
     }
-    if(sh.target&&sh.cd<=0&&sh.atkT<=0&&!sh.pending){
+    if(selectedHero!=='onmyo')updateHumanAllyAttack(sh,cfg,sdt,time,ghostHash);
+    if(selectedHero==='onmyo'&&sh.target&&sh.cd<=0&&sh.atkT<=0&&!sh.pending){
       var atkD=dist2d(sh.x,sh.z,sh.target.x,sh.target.z);
       var mainG=sh.target,canFire=false;
       if(sh.form==="oni"){
@@ -12649,7 +12707,7 @@ function updateShikigami(dt){
           }
         }else{
           var pg=pend.g;
-          var baseAtk=shikiAtk();
+          var baseAtk=DEBUG_MODE?DEBUG_STAT:(HuntRules.allyStats[sh.form]?.[1]||96)*hero.level;
           if(pg&&!pg.dead&&
              canShikiHit(sh,pg,sh.form==="oni"?
                cfg.areaR:cfg.range)){
@@ -12720,12 +12778,12 @@ function updateShikigami(dt){
                 color:0xeafff8});
               for(var rhi=0;rhi<rayHits.length;rhi++){
                 queueShikiDamage(rayHits[rhi].g,
-                  baseAtk*cfg.dmgMul*
+                  baseAtk*
                   (rhi===0?1:cfg.pierceMul),sh);
 
               }
               if(!rayHits.length)
-                queueShikiDamage(pg,baseAtk*cfg.dmgMul,sh);
+                queueShikiDamage(pg,baseAtk,sh);
             }else if(sh.form==="oni"){
               var areaCands=shikiGhostsNear(sh.x,sh.z,
                 cfg.areaR,ghostHash,256);
@@ -12750,12 +12808,12 @@ function updateShikigami(dt){
 
               for(var ahi=0;ahi<areaHits.length;ahi++){
                 queueShikiDamage(areaHits[ahi],
-                  baseAtk*cfg.dmgMul*
+                  baseAtk*
                   (ahi===0?1:cfg.areaMul),sh);
 
               }
             }else if(sh.form==="snake"){
-              queueShikiDamage(pg,baseAtk*cfg.dmgMul,sh);
+              queueShikiDamage(pg,baseAtk,sh);
               pg._shikiSlowUntil=time+cfg.slowTime;
               pg._shikiSlowMul=pg.isBoss?
                 cfg.bossSlowMul:cfg.slowMul;
@@ -12771,7 +12829,7 @@ function updateShikigami(dt){
               var bdx=sh.x-pg.x,bdz=sh.z-pg.z;
               var bd2=Math.sqrt(bdx*bdx+bdz*bdz)||1;
               var back=(bdx*bfx+bdz*bfz)/bd2<-0.35;
-              queueShikiDamage(pg,baseAtk*cfg.dmgMul*
+              queueShikiDamage(pg,baseAtk*
                 (back?cfg.backMul:1),sh);
               for(var cli=-1;cli<=1;cli++)
                 spawnShikiFx("claw",{
@@ -12781,7 +12839,7 @@ function updateShikigami(dt){
                   spin:Math.atan2(bdx,bdz)});
 
             }else{
-              queueShikiDamage(pg,baseAtk*cfg.dmgMul,sh);
+              queueShikiDamage(pg,baseAtk,sh);
 
             }
           }
@@ -12816,7 +12874,7 @@ function updateShikigami(dt){
           (sh.form==="dog"?0.55:sh.form==="fox"?0.45:0.35);
     }
     if(sh.grp){
-      sh.grp.position.set(sh.x+fx2*lunge,baseY,
+      sh.grp.position.set(sh.x+fx2*lunge,groundHeightAt(sh.x,sh.z)+baseY,
         sh.z+fz2*lunge);
       sh.grp.rotation.y=shikiIsSerpent(sh.form)?0:sh.faceYaw;
       sh.shadow.position.set(-fx2*lunge,-baseY+0.03,
@@ -12851,7 +12909,15 @@ function updateShikigami(dt){
       placeDragonBody(sh,baseY,time);
       sh.x=saveX;sh.z=saveZ;
     }
-    if(animNow)animateShiki(sh,dt*animStride,time);
+    if(animNow){
+      if(sh.body.humanRig?.visible){const r=sh.body.humanRig,phase=time*8+sh.id;
+        for(let k=0;k<sh.body.humanLegs.length;k++)sh.body.humanLegs[k].rotation.x=Math.sin(phase+k*Math.PI)*Math.min(.7,sh.speedNow*.15);
+        r.visible=sh.viewFade>.14;
+      }else animateShiki(sh,dt*animStride,time);
+    }
+    if(sh.body.humanRig&&selectedHero!=='onmyo'){
+      sh.body.parts.root.visible=false;sh.body.humanRig.visible=sh.viewFade>.14;
+    }
     /* the view fade, measured from her head to the
        body's centre: gone inside 4m, gone inside 8m
        dead ahead (shikiViewFadeTarget). Thinning is
@@ -12914,7 +12980,8 @@ function updateShikigami(dt){
            but an army sent across the map on attack
            is a deliberate encounter, and its strikes
            count as meeting her */
-        if(sq.g.isBoss&&attacking)sq.g.bossSeen=true;
+        if(sq.g.isBoss&&(attacking||selectedHero==="samurai"&&_shikiOrder==="wander"&&dist2d(sq.g.x,sq.g.z,player.x,player.z)<45))sq.g.bossSeen=true;
+        if(sq.g.isBoss&&!sq.g.bossSeen)return;
         damageChallengeGhost(sq.g,sq.dmg,false,0.8,
           sq.x,sq.z,"shiki");
       }
@@ -13533,7 +13600,7 @@ function updateChallengeGear(dt){
         }
       }
       steerPaper(p,dt);
-      p.flight+=dt*Math.hypot(p.vx,p.vy,p.vz);
+      p.flight+=dt*Math.hypot(p.vx,p.vy,p.vz);if(p.combatReach&&p.flight>p.combatReach){challengeGear.projectiles.splice(pi,1);continue;}
     }
     /* arrow speed grows linearly with level, so the
        substeps grow with it: at most 0.9m a substep,
@@ -13559,6 +13626,12 @@ function updateChallengeGear(dt){
         var g=nearGhosts[gi];if(g.dead)continue;
         p.x=px+dx*g._projectileT;p.y=py+dy*g._projectileT;p.z=pz+dz*g._projectileT;
         p.hitSet[g.index]=1;
+        if(p.combatSpec){
+          let extras;
+          if(p.kind==='arrow')extras=combatCandidates(p.fromX,p.fromZ,55,p.dirX,p.dirZ,10).filter(e=>dist2d(p.fromX,p.fromZ,e.x,e.z)>dist2d(p.fromX,p.fromZ,g.x,g.z)&&Math.abs((e.x-p.fromX)*p.dirZ-(e.z-p.fromZ)*p.dirX)<(e.hitR||.6));
+          combatExtra(g,p.fromX,p.fromZ,p.combatSpec,p.combatRaw,p.kind,p.volley,'projectile',extras);
+          damageChallengeGhost(g,p.combatRaw,false,.7,p.fromX,p.fromZ,'projectile',p.kind,p.volley,p.x,p.y,p.z);dead=true;break;
+        }
         if(p.kind==="bullet"||p.kind==="shuriken"||
        p.kind==="ofuda"){
           var hitDmg=(p.dmg||1)*(p.bundle||1);
@@ -13595,6 +13668,10 @@ function updateChallengeGear(dt){
               p.retargetT=Math.min(p.retargetT||0,0.05);
               continue;
             }
+          }
+          if(p.kind==='ofuda'&&p.volleyState?.total){
+            const v=p.volleyState;hitDmg=Math.min(hitDmg,v.left);v.left=Math.max(0,v.left-hitDmg);
+            if(hitDmg>0&&!v.sideDone){v.sideDone=true;combatExtra(g,player.x,player.z,HuntRules.jobs.onmyo.far,v.total,'ofuda',p.volley,'ofuda');}
           }
           if(hitDmg>0){
             damageChallengeGhost(g,hitDmg,false,0.7,
@@ -13680,7 +13757,7 @@ function clearOrbs(){
 }
 function clearChallengeGear(){
   resetCombatFeedback();weapon.hitT=0;weapon.contactT=0;weapon._contactAttack=null;
-  clearRain();if(bladeEchoes)bladeEchoes.length=0;
+  weapon.supportPending=null;clearRain();if(bladeEchoes)bladeEchoes.length=0;
   clearRetinue();
   for(const w of bladeWaves||[]){w.live=w.root.visible=false;w.hit.clear()}
   eraseArt();
@@ -14463,7 +14540,7 @@ function updateWeaponVisual(dt,time){
   weaponGroup.visible=show;
   if(game.mode==="playing"){
     advanceEchoes(dt);
-    updateRetinue(dt);
+    /* Former automatic retinue is replaced by independent summoned units. */
     for(const w of bladeWaves)if(w.live)advanceBlade(w,dt);
     updateWeaponTimers(dt);
   }
@@ -14541,7 +14618,7 @@ function updateWeaponVisual(dt,time){
   if(weaponGroup.userData.katanaLv2)
     weaponGroup.userData.katanaLv2.visible=meleeLv>=2;
   var meleeGroup=titlePose?katanaGroup:
-    weapon.kind==="bow"?bowGroup:
+    selectedHero==="samurai"&&weapon.visualSlot==="far"?bowGroup:
     weapon.kind==="gun"?gunGroup:
     weapon.kind==="ninja"?kamaGroup:
     weapon.kind==="onmyo"?onmyoGroup:katanaGroup;
@@ -14549,7 +14626,7 @@ function updateWeaponVisual(dt,time){
   bowGroup.visible=meleeGroup===bowGroup;
   gunGroup.visible=meleeGroup===gunGroup;
   kamaGroup.visible=meleeGroup===kamaGroup;
-  onmyoGroup.visible=meleeGroup===onmyoGroup&&titlePose;
+  onmyoGroup.visible=meleeGroup===onmyoGroup&&(titlePose||weapon.visualSlot==="near");
   {
     var p=weapon.swingT>0?
       1-weapon.swingT/(weapon.swingDur||0.3):0;
@@ -19415,7 +19492,7 @@ function restoreRun(r){
   hunt.chapter=r.chapter;for(const k of RunSave.boons)hunt[k]=r.boons[k];
   challenge.bossCycle=r.cycle;challenge.arenaRank=r.rank;challenge.rankBest=r.rankBest;challenge.rankHold=r.rankHold;
   for(let i=0;i<r.chapter;i++)bossesDown[i]=true;
-  hero.level=Number(r.level);hero.xp=Number(r.xp);
+  hero.level=Math.min(Number.MAX_VALUE,Number(r.level));hero.xp=Math.min(Number.MAX_VALUE,Number(r.xp));
   hero.exact=Number.isSafeInteger(hero.level)&&Number.isSafeInteger(hero.xp)?null:{level:r.level,xp:r.xp};
   challenge.revivesLeft=r.revives;challenge.deaths=r.deaths;weapon.kills=r.kills;
   challenge.kindKills=Object.assign({},r.kindKills);
@@ -19808,10 +19885,12 @@ function resetSpecialInput(){
     capture(normal,e);toggleNormal();
   });
   normal.addEventListener("click",e=>{if(e.detail===0)toggleNormal()});
+  const far=$('btnFar');far.addEventListener('pointerdown',e=>{if(e.button>0)return;capture(far,e);toggleCombatSlot('far')});
+  far.addEventListener('click',e=>{if(e.detail===0)toggleCombatSlot('far')});
   sub.addEventListener("pointerdown",e=>{
     if(e.button>0||specialPointer||game.mode!=="playing")return;
     capture(sub,e);
-    specialPointer={id:e.pointerId,...toLogical(e),summon:weapon.kind==="onmyo",distance:0};
+    specialPointer={id:e.pointerId,...toLogical(e),summon:true,distance:0};
     if(!specialPointer.summon)beginSpecial();
   });
   function track(e){
@@ -19828,7 +19907,7 @@ function resetSpecialInput(){
         (dx<0?"normal":"wander"));
     }
   }
-  sub.addEventListener("pointermove",track);
+  sub.addEventListener("pointermove",e=>{const r=specialPointer;if(r?.id===e.pointerId){const p=toLogical(e);r.distance=Math.max(r.distance,Math.hypot(p.x-r.x,p.y-r.y));}});
   sub.addEventListener("pointerup",e=>{
     const r=specialPointer;
     if(!r||r.id!==e.pointerId)return;
@@ -20009,6 +20088,7 @@ window.addEventListener("keydown",function(e){
     if(game.flow==="challenge"){
       if(k===" "||k==="j"||k==="1"){e.preventDefault();toggleNormal()}
       if(k==="q"||k==="2")beginSpecial();
+      if(k==="3"||k==="f")toggleCombatSlot("far");
     }
         if(k==="p"||k==="escape")pauseGame();
   }else if(game.mode==="paused"&&(k==="p"||k==="escape")){
@@ -21444,7 +21524,7 @@ function artTargetFor(g,spec){
  const near=nearestShikigamiTo(g,godArt?24:g.isBoss?31:20);
  if(!near)return player;
  const taunt=near.sh.form==='knight'&&!g.isBoss&&
-   near.d<=SHIKI_CFG.knight.tauntR;
+   near.d<=(shikiCfg(near.sh.form).tauntR||0);
  if(player.hiddenEffective||taunt||near.d<g.distNow)return near.sh;
  return player;
 }
@@ -21885,7 +21965,7 @@ async function travel(i){
  for(const g of challenge.ghosts){
   hideTelegraph(g);releaseChallengeRender(g);g.atkPhase=0;g.atkTargetSh=null;g.state='wander';g.awareness=0;g.seesNow=false;g.lureUntil=0;
  }
- clearChallengeGear();clearHealDrops();
+ clearChallengeGear();clearHealDrops();shikiFocus=null;
  prepareRunRoster();
  await loadDestination(i);
  hunt.lastHit=null;challenge.invulnT=Math.max(2,challenge.invulnT||0);challenge.killStreak=0;
@@ -21932,35 +22012,21 @@ function switchHero(next){
  if(game.mode!=='paused'||!challenge.active||challenge.life<=0||hunt.pending.length||!Object.hasOwn(jobNames,next))return;
  if(next===selectedHero){showRoster(false);return}
  const fraction=challenge.life/challenge.lifeMax;
- const times=hunt.jobTimers??={};
- times[selectedHero]={at:game.elapsed,cd:weapon.cd,bomb:weapon.bombCd,summon:_shikiSummonCd};
- if(selectedHero==='onmyo'){
-   hunt.reserve={list:_shikiList,order:_shikiOrder,init:_shikiInit,queue:_shikiPendingQueue,pending:_shikiPending,stage:stageNo(),area:challenge.areaIndex};
-   _shikiList=[];
-   for(const sh of hunt.reserve.list){
-     sh.gone=true;setShikiTarget(sh,null);releaseShikiBody(sh);
-   }
-   _shikiStrikeQueue.clear();rebuildShikiNearGrid();
- }
- // Clear only the outgoing hero's effects. Enemy attacks keep their timers.
+ const reserves=hunt.armies??={};
+ reserves[selectedHero]={list:_shikiList,order:_shikiOrder,init:_shikiInit,queue:_shikiPendingQueue,pending:_shikiPending,stage:stageNo(),area:challenge.areaIndex,focus:shikiFocus,yaw:shikiFocusYaw,cd:_shikiSummonCd,cast:_shikiCastT,recall:_recallOnCast,near:weapon.nearLeft,far:weapon.farLeft,support:weapon.supportLeft,rifle:weapon.rifleShot};
+ for(const sh of _shikiList){sh.gone=true;setShikiTarget(sh,null);sh.pending=null;sh.healTarget=null;releaseShikiBody(sh);}
+ _shikiList=[];_shikiStrikeQueue.clear();rebuildShikiNearGrid();
  clearRain();clearRetinue();bladeEchoes.length=0;
  for(const w of bladeWaves){w.live=w.root.visible=false;w.hit.clear()}
  challengeGear.projectiles.length=0;hidePaper();
  if(_arrowShaftInst){_arrowShaftInst.count=_arrowTipInst.count=0;if(_arrowTrailInst)_arrowTrailInst.count=0}
- player.castT=0;
- selectedHero=next;
- resetWeapon(true);
- const saved=times[next],left=key=>saved?Math.max(0,(saved[key]||0)-(game.elapsed-saved.at)):0;
- weapon.cd=left('cd');weapon.bombCd=left('bomb');
- if(next==='onmyo'&&hunt.reserve){
-   const r=hunt.reserve;
-   _shikiList=r.list;_shikiOrder=SHIKI_ORDERS[r.order]?r.order:"normal";_shikiInit=r.init;
-   _shikiPendingQueue=r.queue;_shikiPending=r.pending;_shikiSummonCd=left('summon');
-   for(const sh of _shikiList){
-     sh.gone=false;
-     if(r.stage!==stageNo()||r.area!==challenge.areaIndex){sh.x=player.x;sh.z=player.z;resetShikiRoute(sh);sh.vx=sh.vz=0;}
-   }
-   hunt.reserve=null;_shikiLodT=0;rebuildShikiNearGrid();
+ player.castT=0;selectedHero=next;resetWeapon(true);
+ const r=reserves[next];
+ if(r){
+   _shikiList=r.list;_shikiOrder=r.order;_shikiInit=r.init;_shikiPendingQueue=r.queue;_shikiPending=r.pending;_shikiSummonCd=r.cd;_shikiCastT=r.cast;player.castT=r.cast;_recallOnCast=r.recall;
+   shikiFocusYaw=r.yaw||0;shikiFocus=r.stage===stageNo()&&r.area===challenge.areaIndex?r.focus:null;weapon.nearLeft=r.near;weapon.farLeft=r.far;weapon.supportLeft=r.support;weapon.rifleShot=r.rifle;
+   for(const sh of _shikiList){sh.gone=false;sh.lastStepAt=game.elapsed;resetShikiRoute(sh);if(r.stage!==stageNo()||r.area!==challenge.areaIndex){sh.x=player.x;sh.z=player.z;sh.layer=player.layer;placeShikiNearHero(sh,camYawNow());}}
+   delete reserves[next];_shikiLodT=0;rebuildShikiNearGrid();
  }
  challenge.lifeMax=heroLifeMax();
  challenge.life=Math.min(challenge.lifeMax,Math.max(1,challenge.lifeMax*fraction));
@@ -21990,9 +22056,9 @@ function routeMenu(){
  $('road').textContent=mid?'本編へは中央の帰還地点を踏む':
    '修羅界は力尽きた時／クリア時に選べる';
  $('road').disabled=true;$('road').onclick=null;
- const tech=HuntRules.technique(selectedHero,hero.level);
- $('techInfo').textContent=tech?tech.name+'　'+fmtNum(tech.count)+tech.unit+'　／　'+Math.floor(tech.reach)+'m'+(selectedHero==='samurai'?'　刀は10m以内で一対一なら攻撃3倍・被ダメージ60%減（隕石を除く）。弓は上で流星雨、下で直射。':selectedHero==='gun'?'　榴弾は着弾時に半径8mの爆発。':''):'';
- $('techInfo').hidden=!tech;
+ const job=HuntRules.jobs[selectedHero];
+ $('techInfo').textContent=job.far.name+' ／ '+job.near.name+' ／ '+job.summon+' '+shikigamiCount()+'体ずつ（上限999）　遠・近は独立ON/OFF、召喚はタップ／上下左右で指揮';
+ $('techInfo').hidden=false;
  $('runInfo').textContent='第'+(hunt.chapter+1)+'面　'+routeName();
 }
 function crossroads(){
@@ -22073,7 +22139,7 @@ function syncHunt(){
    tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<(b.monsterLevel||1)*.8?'主が硬い　力尽きるか面クリアで修羅界':'大技をかわして反撃'
  }
  if(area===0&&!danger&&t<5&&t>=hunt.noticeUntil){
-   tip=!weapon.autoFire?'右下をタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'
+   tip=!weapon.autoFire?'近・遠をタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'
  }
  if(mid&&!danger&&Math.hypot(player.x,player.z)<40)
    tip='中央の輪に立つと本編へ戻る　／　あと '+
