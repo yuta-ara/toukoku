@@ -60,7 +60,7 @@ async function prepare(){
    const res=await fetch(path);if(!res.ok)throw Error('HTTP '+res.status);
    return decoder.decodeAudioData(await res.arrayBuffer())
  })(),path);
- const jobs=[async()=>{
+ const jobs=apparitions.inspect?names.filter(n=>n.startsWith('enemy_')||['fusion','silk','shroud'].includes(n)).map(n=>()=>loadSurface(n)):[async()=>{
    _sfxBufs.ritual=await audio('audio/ritual.mp3?v=1');
    if(entryPending){entryPending=false;storyCue('start',.62)}
  },async()=>{firstMusic=await audio(BGM_TRACKS.area0)},...names.map(n=>()=>loadSurface(n)),
@@ -529,7 +529,7 @@ function layout(){
   if(hudEl&&hudEl.classList.contains("on")&&
      typeof drawMinimap==="function"){
     try{drawMinimap();}catch(err){}
-    if(typeof updateKillTally==="function")updateKillTally();
+
     if(typeof updateHeroUI==="function"&&
        typeof hero!=="undefined")updateHeroUI();
   }
@@ -2259,17 +2259,6 @@ function recordKill(g){
  const counts=challenge.kindKills;
  return counts[key]=(counts[key]||0)+1;
 }
-function updateKillTally(){
- if(!game||game.mode!=='paused')return;
- const counts=challenge.kindKills||{},boss=counts.boss||0;
- let total=boss;
- $('killTally').innerHTML=HuntRules.enemies.map(e=>{
-   const n=counts[e.name]||0;total+=n;
-   return '<div class="'+(n?'scored':'empty')+'"><span>'+e.name+'</span><b>'+n+'</b></div>'
- }).join('');
- $('killTotal').textContent='合計 '+total+' 体';$('bossCount').textContent=boss;
-}
-/* Keep the full tally in pause. Only boss rewards interrupt combat. */
 function showKillBanner(kd){
   var el=$("killBanner");if(!el)return;
   $("killBannerName").textContent=kd.name;
@@ -2292,7 +2281,7 @@ function showBossBanner(sub){
   void el.offsetWidth;
   el.classList.add("show");
 }
-updateKillTally();
+
 /* the six areas in one fixed layout — 1 2 3 / 4 5 6, the
    tunnel top-left — on the HUD and on the select screen:
    number, name and area-colour frame in every cell, the
@@ -2620,7 +2609,7 @@ function resetWeapon(keepRun){
     resetShikigamiArmy();
   weapon.recoil=0;weapon.switchT=0;
   if(!keepRun){weapon.kills=0;challenge.kindKills={};
-    updateKillTally();}
+    }
   weapon.shots=0;
   weapon.hits=0;weapon.slashes=0;weapon.flashT=0;
   weapon.level=weaponLevel();
@@ -4589,7 +4578,7 @@ async function initChallenge(densityId,opts){
   challenge.active=true;
   document.body.classList.add("challenge");
   resetWeapon(!!opts.keepRun||!!snap);
-  updateKillTally();
+
   if(challenge.areaMode&&!snap)
     challenge.areaSnapshot={level:hero.level,xp:hero.xp,exact:hero.exact,
       life:Math.min(challenge.life,heroLifeMaxNormal()),
@@ -4817,13 +4806,13 @@ async function initChallenge(densityId,opts){
   if(challenge.areaMode&&!challenge.worldMode){
     buildAreaBoundaryMarkers();
     showAreaBanner(challenge.areaIndex||0);
-    ensureHudVisible();updateKillTally();drawMinimap();
+    ensureHudVisible();drawMinimap();
     updateAreaOverview();
     /* name the boss once, just after the area banner,
        so nobody can finish an area unsure she exists */
     var entryArea=challenge.areaIndex||0;
     setTimeout(function(){
-      
+
       if(challenge.active&&challenge.areaMode&&
          (challenge.areaIndex||0)===entryArea&&
          challenge.boss&&!challenge.boss.dead&&
@@ -4833,10 +4822,10 @@ async function initChallenge(densityId,opts){
   }
   if(challenge.worldMode){
     showAreaBanner(0);
-    ensureHudVisible();updateKillTally();drawMinimap();
+    ensureHudVisible();drawMinimap();
     updateAreaOverview();
     setTimeout(function(){
-      
+
       if(challenge.active&&challenge.worldMode&&
          game.mode==="playing")
         showBossBanner("地図の赤い点の先にいる");
@@ -5967,7 +5956,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
      facingDot<-0.30)
     g.stealthUntil=(challenge.killClock||0)+4;
   var kd0=kindOf(g);
-  
+
   if(!(dmg>0))return false;
   if(dmg===Infinity)dmg=Number.MAX_VALUE;
   if(g.armorUntil>game.elapsed)dmg*=.1; /* 硬化: 10分の1 */
@@ -6140,7 +6129,7 @@ function resetAfterFall(){
 
  challenge.deaths=(challenge.deaths||0)+1;
   challenge.killStreak=0;challenge.lastKillClock=-99;
-  
+
   /* the centre halves as one: shared rank minus one,
      living ghosts re-spec'd, the dead returning at
      the lowered rank when their wait ends */
@@ -6182,7 +6171,7 @@ function resetAfterFall(){
     releaseChallengeRender(g);});
   challenge.mainKind=null;
   assignChallengeRender();
-  updateLifeUI();updateHeroUI();updateKillTally();
+  updateLifeUI();updateHeroUI();
   ensureHudVisible();drawMinimap();
   $("deathBanner").classList.remove("show");
   sndBell();
@@ -8123,9 +8112,9 @@ function updateRangerSupport(dt){
   spawnHitBurst(q.x,groundHeightAt(q.x,q.z)+1,q.z,24);spawnShikiFx('ring',{x:q.x,z:q.z,radius:q.r,dur:.4,opacity:.8,color:0xff691e});if(g&&enemyInView(g))sndImpact(1.5);
 }
 /* ---- challenge gear: thrown bows ----
-   
-   
-   
+
+
+
     */
 var challengeGear={
   projectiles:[],orbs:[],
@@ -15834,7 +15823,7 @@ function updateGhostVisual(dt,time,dist){
   var vx=dt>0?(ghost.x-A.prevX)/dt:0, vz=dt>0?(ghost.z-A.prevZ)/dt:0;
   A.prevX=ghost.x;A.prevZ=ghost.z;
   var rawSpeed=Math.min(9,Math.sqrt(vx*vx+vz*vz));
-  
+
   A.speed=lerp(A.speed,rawSpeed,1-Math.exp(-5*dt));
   var speedF=clamp(A.speed/5.5,0,1);
   var yawDelta=ghost.ry-A.prevYaw;
@@ -15883,7 +15872,7 @@ function updateGhostVisual(dt,time,dist){
 
   /* freeze-and-stare: body stops swaying, head turns to you */
   A.freezeCd-=dt;
-  
+
   /* being looked at is what stops her: catch her in the middle
      of the frame and the walk dies mid-step, head already turning */
   var lookDot=0;
@@ -17976,7 +17965,7 @@ function updateEvents(dt,dist){
     game.nextFall=rand(30,58);
     var a=rand(0,Math.PI*2);
     sndFall(Math.sin(a));
-    
+
   }
   // near miss
   game.nearMissCd-=dt;
@@ -17984,7 +17973,7 @@ function updateEvents(dt,dist){
     game.nearMissCd=9;
     sndNearMiss();
     game.fovPulse=1;
-    
+
   }
   if(game.fovPulse>0)game.fovPulse=Math.max(0,game.fovPulse-dt*1.6);
 }
@@ -18251,7 +18240,7 @@ function applyAutoQuality(stage){
 }
 function maybeAutoQuality(nowMs){
   if(softwareGL||game.mode!=="playing"||game.elapsed<0.5)return;
-  
+
   if(nowMs-perfStats.lastDecisionAt<700)return;
   var snap=perfSnapshot();
   var step=autoQualityDecision(snap,perfStats.autoStage);
@@ -18359,7 +18348,7 @@ function ensureHudVisible(){
   if(typeof updateAreaOverview==="function")
     updateAreaOverview();
   if(hudWasOff){
-    if(typeof updateKillTally==="function")updateKillTally();
+
     if(typeof updateHeroUI==="function")updateHeroUI();
     if(typeof drawMinimap==="function")drawMinimap();
   }
@@ -19626,13 +19615,13 @@ function startGame(mapKey,level,opts){
   $("gl").style.transform="";
   $("hud").classList.add("on");
   $("controls").classList.add("on");
-  if(typeof updateKillTally==="function")updateKillTally();
+
   if(typeof drawMinimap==="function")drawMinimap();
   showLoading();
   showScreen(null);
   (async()=>{
     await phase(Math.max(1,Math.floor(28*finished/31)),"素材");await startup;if(bootError)throw bootError;
-    
+
     if(challenge.active)endChallenge();
     if(!preparedMap||W?.mapRuntime)await loadMap("world");preparedMap=false;
     game.safeStepped=[];
@@ -19684,7 +19673,7 @@ function startGame(mapKey,level,opts){
         $("slit").style.display="none";
     $("flash").style.opacity=0;$("vignette").style.opacity=0;$("darken").style.opacity=0;
     $("hud").classList.add("on");
-    updateKillTally();updateHeroUI();
+    updateHeroUI();
     if(typeof drawMinimap==="function")drawMinimap();
     $("controls").classList.add("on");
     document.body.classList.add("playing");
@@ -19779,7 +19768,7 @@ function pauseGame(){
   resetCombatFeedback();
   if(game.mode!=="playing")return;
   clearHeldInput();
-  game.mode="paused";routeMenu();updateKillTally();
+  game.mode="paused";routeMenu();
   document.body.classList.add("paused");
   showScreen("pauseScreen");
   saveRun();
@@ -19799,7 +19788,7 @@ function resumeGame(){
   showScreen(null);
   sndClick();
   bgmResume();
-  ensureHudVisible();updateKillTally();updateHeroUI();
+  ensureHudVisible();updateHeroUI();
   drawMinimap();
 }
 document.addEventListener("visibilitychange",function(){
@@ -20248,7 +20237,7 @@ function applyQuality(q){
      life, level and experience are repainted at once,
      whether the switch came from settings or pause */
   if(typeof ensureHudVisible==="function")ensureHudVisible();
-  if(typeof updateKillTally==="function")updateKillTally();
+
   if(typeof updateHeroUI==="function")updateHeroUI();
   if(typeof drawMinimap==="function")drawMinimap();
   document.querySelectorAll(
@@ -20506,7 +20495,7 @@ function frame(ts){
         if(runSavePhase==="blessing")offerBlessing();
         else if(runSavePhase==="crossroads"){pauseGame();$("pauseScreen").classList.remove("on");crossroads();}
         else if(runSavePhase==="fallen")heroRespawn();
-        
+
       }
     }else if(game.mode==="playing"){
       if(challenge.areaIndex!==6)game.liveSeconds+=clockState.liveStep;
@@ -22162,7 +22151,7 @@ async function travel(i){
  await loadDestination(i);
  hunt.lastHit=null;challenge.invulnT=Math.max(2,challenge.invulnT||0);challenge.killStreak=0;
  challenge.bossKilledNow=false;challenge.mainGhost=null;
- assignChallengeRender(true);updateKillTally();runSavePhase="entry";resumeGame();showAreaBanner(i);saveRun(true);
+ assignChallengeRender(true);runSavePhase="entry";resumeGame();showAreaBanner(i);saveRun(true);
  notifyHunt(i===6?'修行中　本編へは中央の帰還地点を踏む':progress>0?'修行の成果　Lv ＋'+fmtNum(progress):'',3)
  }catch(err){runSaveReady=false;issue(err);game.mode='paused';showScreen('pauseScreen');}
  finally{booting=false;$('loading').classList.remove('on');}
@@ -22192,11 +22181,11 @@ function setTrainingRank(delta){
 const jobNames={samurai:'侍',gun:'レンジャー',ninja:'忍者',onmyo:'陰陽師'};
 function showRoster(open){
  const trigger=$('swapHero');
- trigger.textContent=open?'討伐記録に戻る':jobNames[selectedHero]+'　変更';
- trigger.setAttribute('aria-label',open?'討伐記録に戻る':'主人公変更　'+jobNames[selectedHero]);
+ trigger.textContent=open?'設定に戻る':jobNames[selectedHero]+'　変更';
+ trigger.setAttribute('aria-label',open?'設定に戻る':'主人公変更　'+jobNames[selectedHero]);
  trigger.setAttribute('aria-expanded',String(open));
  $('heroRoster').hidden=!open;
- $('pauseLedger').hidden=open;
+ $('pauseOptions').hidden=open;
  for(const btn of $('heroRoster').querySelectorAll('button'))
    btn.setAttribute('aria-pressed',String(btn.dataset.job===selectedHero));
 }
@@ -22246,10 +22235,10 @@ function routeMenu(){
     offered only on a fall or a stage clear, and the
     way back is the marked ring at its centre */
  $('road').textContent=mid?'本編へは中央の帰還地点を踏む':
-   '修羅界は力尽きた時／クリア時に選べる';
- $('road').disabled=true;$('road').onclick=null;
+   '修羅界へは死亡時・制圧時に移動';
+
  const job=HuntRules.jobs[selectedHero];
- $('techInfo').textContent=job.far.name+' ／ '+job.near.name+' ／ '+job.summon+'　'+armyOrderName()+'　'+shikiAliveCount()+' / '+SHIKI_MAX;
+ $('techInfo').textContent=job.summon+'　'+armyOrderName()+'　'+shikiAliveCount()+' / '+SHIKI_MAX;
  $('techInfo').hidden=false;
  $('runInfo').textContent=mid?'修羅界':'第'+(hunt.chapter+1)+'面　'+routeName();
 }
@@ -22293,7 +22282,7 @@ function offerBlessing(){
    const reward=hunt.pending.shift();
    hunt.chapter=(reward+1)%10;
    if(!hunt.chapter){challenge.bossCycle++;bossesDown={}}
-   updateKillTally();
+
    challenge.life=challenge.lifeMax;updateLifeUI();crossroads()
  }
 }
@@ -22925,47 +22914,40 @@ const apparitions=(()=>{
    key.position.set(4,6,3);rim.position.set(-2,3,-4);room.add(fill,key,rim);
    const ground=part(room,new T.PlaneGeometry(150,150),new T.MeshPhongMaterial({color:0x25292e}));
    ground.rotation.x=-PI/2;
-   const panel=document.createElement('div');
-   panel.id='study';panel.style.cssText='position:absolute;inset:0;z-index:9999;pointer-events:auto;color:white;font:13px sans-serif';
-   const select=(id,names)=>'<select id="'+id+'" style="padding:6px;color:white;background:#151b22;border:1px solid #55616c;border-radius:5px">'+names.map(n=>'<option>'+n+'</option>').join('')+'</select>';
-   panel.innerHTML='<div style="position:absolute;top:6px;left:8px;right:6px;display:flex;gap:4px;flex-wrap:wrap">'+
-    select('species',['白装束','焚児','混漢','肉壁','忌蟲','嫻死','神'])+select('rankView',[1,2,3,4,5].map(n=>'ランク '+n))+
-    select('distance',['全身','1m','3m','5m','10m','20m'])+select('action',['接近','静止','予兆','注視'])+
-    select('lightView',['明所','夜間'])+'<button id="faceZoom">顔</button><button id="freezeRig">停止</button>'+'<a href="./" style="color:white;padding:6px">戻る</a></div>'+
-    '<div style="position:absolute;bottom:7px;left:10px">向き <input id="turnView" type="range" min="-180" max="180" value="0"> <span id="meter"></span></div>';
-   $('app').appendChild(panel);
-   for(const el of $('app').children)if(el!==panel&&el!==$('gl')&&!el.contains($('gl')))el.style.display='none';
+   for(const el of $('app').children)if(el!==$('gl')&&!el.contains($('gl')))el.style.display='none';
    $('gl').style.cssText='display:block;visibility:visible;position:absolute;inset:0;opacity:1;z-index:500';
-   let zoom=false,paused=false;
-   $('faceZoom').onclick=()=>{$('faceZoom').textContent=(zoom=!zoom)?'全体':'顔'};
-   $('freezeRig').onclick=()=>{$('freezeRig').textContent=(paused=!paused)?'再開':'停止'};
-   const models={};let last=0,clock=0,count=0,since=0;
+   let entry=null,angle=0,range=.5;
+   function discovered(name){
+     try{return Number(JSON.parse(localStorage.getItem('toukoku.record.v1'))?.kills?.[name])>0}catch{return false}
+   }
+   window.codexView=(name,turn,distance)=>{
+     if(name!==entry?.name){
+       entry=HuntRules.enemies.find(e=>e.name===name&&discovered(name))||null;
+       $('gl').style.visibility=entry?'visible':'hidden';
+     }
+     angle=turn;range=clamp(distance,0,1);
+   };
+   if(parent!==window)parent.postMessage('codex-ready',location.origin);
+   else location.replace('codex.html');
+   const models={};let last=0,clock=0;
    function show(ms){
-     const k=keys[$('species').selectedIndex],kind=CHALLENGE_KINDS[k];
-     const rank=$('rankView').selectedIndex+1,mode=$('action').selectedIndex;
+     if(!entry||document.hidden){requestAnimationFrame(show);return}
+     const k=entry.family,kind=CHALLENGE_KINDS[k],rank=entry.rank;
      const x=k==='god'?1.485:kind.scaleX,y=k==='god'?3.3:kind.scaleY;
      const custom=window.ToukokuEnemyVisuals?.supports(k);
      const height=(custom?window.ToukokuEnemyVisuals.height(k,rank):(k==='swift'?1.9:k==='screamer'?2.3:3.05))*y;
-     const dist=[max(2.9,height*(k==='swift'?1.95:1.60)),1,3,5,10,20][$('distance').selectedIndex];
+     const dist=max(2.9,height*(k==='swift'?1.95:1.60))*Math.pow(2.8,range-.5);
      const modelKey=k!=='god'?k+':'+rank:k;
      if(!models[modelKey]){models[modelKey]=rig(k,false,rank,2);room.add(models[modelKey].root)}
      for(const id in models)models[id].root.visible=id===modelKey;
      const idle=Object.keys(models).filter(id=>id!==modelKey);if(idle.length>1){const old=idle[0];releaseVisualRig(models[old]);delete models[old];}
-     const a=models[modelKey],angle=Number($('turnView').value)*PI/180;
-     const dt=min(.1,(ms-last)/1000);last=ms;
-     if(!paused&&mode!==1&&!(mode===3&&k==='still'))clock+=dt;
+     const a=models[modelKey];
+     clock+=min(.1,(ms-last)/1000);last=ms;
      a.root.scale.set(x,y,x);a.root.rotation.y=angle;
-     a.animate(clock,mode===2?1:0,k==='swift'?clamp(-angle,-2.75,2.75):0,clock*(k==='swift'?11:4),mode===0?1:0,rank,false,{hard:k==='tough'&&rank===1&&mode===2});
-     const night=$('lightView').selectedIndex;
-     fill.intensity=night?.24:.6;key.intensity=night?.29:1.45;rim.intensity=night?.68:1.8;
+     a.animate(clock,0,0,clock*(k==='swift'?11:4),1,rank,false,{hard:false});
      cam.aspect=view.w/view.h;cam.updateProjectionMatrix();
-     cam.position.set(0,$('distance').selectedIndex?1.62:height*.46,dist);
-     if(zoom){
-       a.head.getWorldPosition(cam.position);
-       cam.position.z+=k==='tough'?1.88:k==='screamer'?2.39:k==='god'?1.94:1.18
-     }
-     renderer.info.reset();renderer.render(room,cam);count++;
-     if(ms-since>800){$('meter').textContent=Math.round(count*1000/(ms-since))+' fps ／ '+renderer.info.render.triangles+' 三角形 ／ '+renderer.info.render.calls+' draws';since=ms;count=0}
+     cam.position.set(0,height*(.48+max(0,.5-range)*.48),dist);
+     renderer.info.reset();renderer.render(room,cam);
      requestAnimationFrame(show)
    }
    requestAnimationFrame(show)
