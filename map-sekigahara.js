@@ -203,8 +203,9 @@ ToukokuMaps.register('sekigahara', d => {
       // ---- Nobori flags: direction markers, poles clear of the routes ----
       const flag = (X, Z, mat) => {
         CYL(.09, .11, 6.5, X, Z, bark, { collide: true, seg: 7 });
-        B(1.05, 3.7, .08, X + .62, Z, mat,
+        const cloth=B(1.05, 3.7, .08, X + .62, Z, mat,
           { y: FL(X, Z) + 4.35, collide: false });
+        (api.world.cueFlagData||(api.world.cueFlagData=[])).push(cloth);
       };
       const flagMats = [bannerR, bannerW, bannerB, bannerK];
       [[42, 84], [58, 84], [42, 68], [58, 68], [38, 16], [66, 16],

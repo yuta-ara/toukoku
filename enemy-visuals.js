@@ -89,7 +89,7 @@ function larva(q,rank){
  }
  const wave=(v,phase)=>sin(TAU*(v*1.12)-phase);
  const deform=(p,v,phase)=>[p[0]*(1+.12*wave(v,phase)),.075+(p[1]-.075)*(1+.095*wave(v,phase)),p[2]+.065*wave(v,phase)];
- const geo=once('larva'+q+rank,()=>grid([12,22,36][q],[25,48,82][q],sample,[
+ const geo=once('larva'+q,()=>grid([12,22,36][q],[25,48,82][q],sample,[
   (u,v,p)=>deform(p,v,0),(u,v,p)=>deform(p,v,Math.PI/2),
   (u,v,p)=>deform(p,v,Math.PI),(u,v,p)=>deform(p,v,Math.PI*1.5)]));
  let worm;
@@ -107,13 +107,30 @@ function larva(q,rank){
  // Neck joins the head to the first body fold; no limb sockets.
  const neck=tube(body,'larva-neck',skin(),q,[[0,.34,.73,.30,.23],[0,.52,.94,.23,.22],[0,.68,1.03,.15,.15],[0,.82,1.04,.13,.13]],.12);
  for(const s of [-1,1])tube(body,'collar'+s,skin(),q,[[s*.02,.55,1.06,.035,.038],[s*.19,.53,1.03,.044,.036],[s*.29,.44,.94,.055,.026]]);
- let num=[15,48,120][q],pap=batch(body,ball(0),skin(),num),tips=batch(body,ball(0),dark(),num);
- const spots=Array.from({length:num},(_,i)=>{
-  let j=i%6,index=Math.floor(i/6),v=.13+j*.127+(sin(i*17.1)*.03),a=(index*2.399+j*.66)%TAU;
-  if(cos(a)<-.25)a*=.41;
-  if(rank===4&&v>.35&&v<.68)v=v<.5?.30:.73;
-  return [a/TAU,v,.026+.023*(.5+.5*sin(i*9.7))];
+ const num=[12,36,120][q];
+ // One shared morphable mesh replaces two instanced spheres per protrusion.
+ const papGeo=once('papilla:'+q+':'+(rank===4),()=>{
+  const pos=[],colors=[],idx=[],alt=[[],[],[],[]];
+  for(let i=0;i<num;i++){
+   const j=i%6,index=Math.floor(i/6);let v=.13+j*.127+sin(i*17.1)*.03,a=(index*2.399+j*.66)%TAU;
+   if(cos(a)<-.25)a*=.41;if(rank===4&&v>.35&&v<.68)v=v<.5?.30:.73;
+   const r=.026+.023*(.5+.5*sin(i*9.7)),p=sample(a/TAU,v),start=pos.length/3;
+   for(let ring=0;ring<3;ring++)for(let k=0;k<5;k++){
+    const t=k*TAU/5,rr=r*[.73,1,.32][ring],h=r*[0, .75,1.45][ring];
+    const off=[sin(a)*h+cos(a)*cos(t)*rr,cos(a)*h-sin(a)*cos(t)*rr,sin(t)*rr];
+    pos.push(p[0]+off[0],p[1]+off[1],p[2]+off[2]);
+    const shade=[.92,.70,.26][ring];colors.push(shade,shade*.89,shade*.81);
+    for(let m=0;m<4;m++){const d=rank===4?p:deform(p,v,m*Math.PI/2);alt[m].push(d[0]+off[0],d[1]+off[1],d[2]+off[2]);}
+    if(ring<2){let n=start+ring*5+k,next=start+ring*5+(k+1)%5;idx.push(n,next,n+5,next,next+5,n+5);}
+   }
+   const off=[sin(a)*r*1.9,cos(a)*r*1.9,0];pos.push(p[0]+off[0],p[1]+off[1],p[2]);colors.push(.12,.085,.06);
+   for(let m=0;m<4;m++){const d=rank===4?p:deform(p,v,m*Math.PI/2);alt[m].push(d[0]+off[0],d[1]+off[1],d[2]);}
+   for(let k=0;k<5;k++)idx.push(start+10+k,start+10+(k+1)%5,start+15);
+  }
+  const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(pos,3));geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));geo.setIndex(idx);geo.computeVertexNormals();
+  geo.morphAttributes.position=alt.map(a=>new T.Float32BufferAttribute(a,3));geo.computeBoundingSphere();return geo;
  });
+ const pap=mesh(body,papGeo,material('papilla',0xc6ab87,{vertexColors:true,shininess:32}));
  const extras=[];
  if(rank===2)for(let i=0;i<3;i++){
   const o=rootGroup(body,i%2?-.39:.39,.43,.58-i*.53);o.rotation.y=i%2?-Math.PI/2:Math.PI/2;
@@ -139,10 +156,9 @@ function larva(q,rank){
   head.position.set(.028*sin(phase),.81+.035*sin(phase)-.018*w,1.055+.035*sin(phase-.7));
   head.rotation.set(-.1-.18*w,yaw*.22,.06*sin(phase*.5));f.open(w*.88+.12*sin(t*3)**2);
   neck.scale.x=1+.09*w;neck.scale.z=1+.035*sin(phase);
-  for(let i=0;i<num;i++){const [u,v,r]=spots[i],a=TAU*u,p=sample(u,v),d=deform(p,v,phase);let x=mix(p[0],d[0],amp),y=mix(p[1],d[1],amp),z=mix(p[2],d[2],amp),h=r*(1+.32*sin(phase+v*4));
-   pap.set(i,x+sin(a)*h*.5,y+cos(a)*h*.5,z,r,h*1.5,r,0,0,-a);
-   tips.set(i,x+sin(a)*h*1.65,y+cos(a)*h*1.65,z,r*.29,r*.38,r*.29,0,0,-a);
-  }pap.done();tips.done();extras.forEach(fn=>fn(t,w));
+  if(worm)for(let i=0;i<4;i++)pap.morphTargetInfluences[i]=worm.morphTargetInfluences[i];
+  for(const fn of motions)fn(t,w);
+  for(const fn of extras)fn(t,w);
  }};
 }
 function wall(q,rank){
@@ -303,8 +319,8 @@ function still(q,rank){
  const trace=mesh(root,once('trace-geo',()=>grid(7,10,(u,v)=>[.022*sin(TAU*u),v*.56,.022*cos(TAU*u),u,v,1-v])),traceMat,0,2.08,-.04);
  trace.material.vertexColors=true;
  const motes=rank===4?batch(head,ball(0),material('void-mote',0x8c8188,{emissive:0x73636e,emissiveIntensity:.4}),6):null;
- if(rank===2){ // Whole silhouette inverted; head and hair still obey the downward direction.
-  body.position.y=-1.99;body.rotation.z=Math.PI;body.position.y=.34;body.position.x=.08;
+ if(rank===2){ // Invert around the lower torso, with hair counter-rotation.
+  body.rotation.z=Math.PI;body.position.y=.34;body.position.x=.08;
   trace.position.y=2.12;
  }
  shadow(root,1.85,1.1);

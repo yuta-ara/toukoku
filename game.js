@@ -1358,6 +1358,7 @@ function stainDecal(x,z,w,d,op,ry){
 /* ================= world building ================= */
 var W=null;
 function newWorld(){
+  if(W)resetStageCues();
   if(W){
     scene.remove(W.group);
     var seenGeo=new Set(),seenMat=new Set(),seenTex=new Set();
@@ -2205,8 +2206,8 @@ function drawEnemyHealth(c,w,h){
   c.textAlign='center';c.textBaseline='bottom';c.lineJoin='round';c.lineWidth=3;c.strokeStyle='#07070bef';
   for(const g of challenge.ghosts){
     if(g.dead||!g.obj?.visible||!(g.maxHp>0)||(softwareGL&&g.distNow>=41))continue;
-    const face=g.obj.faceRig?.face;
-    if(face?.visible){
+    const face=apparitions.focus.get(g)||g.obj.faceRig?.face;
+    if(face){
       v.setFromMatrixPosition(face.matrixWorld);
       v.y+=.14+.47*(g.scaleY||1)*Math.max(1,face.scale.y);
     }else v.set(g.x,groundHeightAt(g.x,g.z)+2.7*(g.scaleY||1),g.z);
@@ -5835,7 +5836,46 @@ function challengeScream(g){
   challenge.lastScreamCalled=cands.length;
   return true;
 }
-function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"){
+const combatHits=Array.from({length:64},()=>({g:null,style:'',id:0,n:0,dead:false,hard:false,x:0,y:0,z:0}));
+let combatFeedbackWorld=null, combatVoiceAt=-1,combatVoices=0;
+function resetCombatFeedback(){for(const h of combatHits)h.g=null;combatFeedbackWorld=W;combatVoiceAt=-1;combatVoices=0;}
+function recordCombatHit(g,style,id,x,y,z){
+ if(combatFeedbackWorld!==W)resetCombatFeedback();
+ const ally=style==='shiki'||style==='clone'||style==='support';
+ if(ally&&Math.hypot(g.x-player.x,g.z-player.z)>23)return;
+ const base=((g.index||0)*13+(id||0)*7)&63;
+ let slot=null;for(let j=0;j<4;j++){const h=combatHits[(base+j)&63];if(h.g===g&&h.style===style&&h.id===id){slot=h;break;}if(!h.g&&!slot)slot=h;}
+ if(!slot)return;
+ if(!slot.g){slot.g=g;slot.style=style;slot.id=id;slot.n=0;}
+ slot.n++;slot.dead=g.hp<=0;slot.hard=g.armorUntil>game.elapsed;slot.x=x;slot.y=y;slot.z=z;
+ g.visualHitAt=game.elapsed;g.visualHitDir=Math.atan2(player.x-g.x,player.z-g.z)-g.ry;
+}
+function flushCombatFeedback(){
+ if(combatFeedbackWorld!==W){resetCombatFeedback();return;}
+ if(game.mode!=='playing'){resetCombatFeedback();return;}
+ const q=softwareGL?3:(perfStats.autoStage||0),limit=[6,4,2,1][q];
+ if(game.elapsed-combatVoiceAt>=.1||game.elapsed<combatVoiceAt){combatVoiceAt=game.elapsed;combatVoices=0;}
+ let count=0,allyVoice=false;
+ for(let priority=0;priority<3;priority++)for(const h of combatHits){
+  if(!h.g)continue;
+  const ally=h.style==='shiki'||h.style==='clone'||h.style==='support';
+  if((h.dead&&!ally?0:ally?2:1)!==priority)continue;
+  const dist=Math.hypot(h.x-player.x,h.z-player.z);
+  if(count++<limit&&dist<38){
+    if(!ally){impact(h.g);h.g._lastHeroHit=game.elapsed;}
+    if(q<3&&dist<20)spawnHitBurst(h.x,h.y,h.z,q===0?3:1);
+    if(combatVoices<[3,2,2,1][q]&&(!ally||!allyVoice)&&game.elapsed-(h.g._feedbackSoundAt??-9)>.09){
+      h.g._feedbackSoundAt=game.elapsed;combatVoices++;if(ally)allyVoice=true;
+      const pan=relPan(h.x,h.z)*.7,k=projectileKind(h.g);
+      const hz=h.hard?175:k==='tough'?110:k==='screamer'?240:k==='still'?680:h.style==='bullet'?510:h.style==='shuriken'?960:h.style==='ofuda'?420:h.style==='wave'?145:h.style==='arrow'?270:h.style==='shell'?90:320;
+      tone(hz,hz*.58,h.hard?.055:.045,h.style==='shuriken'?'triangle':'sine',ally?.025:.07,0,pan);
+      if(h.dead)sndGhostDown(h.g);
+    }
+  }
+  h.g=null;
+ }
+}
+function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee",style=source,attackId=weapon.shots||0,hitX=g.x,hitY=null,hitZ=g.z){
   if(g.dead||hunt.pending.length||g.areaIdx!==challenge.areaIndex)return false;
   if(W.mapRuntime&&source==="melee"&&Math.abs(groundHeightAt(player.x,player.z)-groundHeightAt(g.x,g.z))>2.5)return false;
   campPressure(0.06);
@@ -5864,8 +5904,10 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     if(g.exposed>game.elapsed)dmg*=1.65;
     if(source==="melee"&&!hasLOS(player.x,player.z,g.x,g.z))return false;
   }
-  hunt.lastHit=g;hunt.hitAt=game.elapsed;
-  g.hp=Math.max(0,g.hp-dmg);weapon.hits++;if(dmg>0)impact(g);
+  if((source!=="shiki"&&source!=="clone"&&source!=="support")||!hunt.lastHit||game.elapsed-(hunt.heroHitAt??-9)>.6){hunt.lastHit=g;hunt.hitAt=game.elapsed;}
+  if(source!=="shiki"&&source!=="clone"&&source!=="support")hunt.heroHitAt=game.elapsed;
+  g.hp=Math.max(0,g.hp-dmg);weapon.hits++;
+  recordCombatHit(g,style,attackId,hitX,hitY??hitAimY(g),hitZ);
   /* the boss at half life turns: a roar, fire gathering
      sooner and oftener, harder hits. The warning itself
      never goes away — it only shortens. */
@@ -5873,15 +5915,13 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     g.enraged=true;
     g.shotCd=Math.min(g.shotCd==null?1.2:g.shotCd,1.2);
     spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+2.2,g.z,60);
-    if(dist2d(g.x,g.z,player.x,player.z)<38)
+    if(source!=="shiki"&&source!=="clone"&&source!=="support"&&dist2d(g.x,g.z,player.x,player.z)<38)
       game.shock=Math.max(game.shock,0.55);
     if(typeof sndScreamCall==="function")
       sndScreamCall(g,dist2d(g.x,g.z,player.x,player.z));
   }
   showHpGauge(g);
-  spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+1.3,g.z,dmg>=3?46:32);
-  game.shock=Math.max(game.shock,byKatana?0.3:0.2);
-  game.fovPulse=Math.max(game.fovPulse||0,byKatana?0.45:0.3);
+  // Feedback is aggregated once after physics; no remote camera impulses.
   if(g.hp<=0){
     hideTelegraph(g);g.atkPhase=0;g.dead=true;g.deadT=0.8;
     // Only the training boss starts a clock. All other dead enemies wait.
@@ -5890,7 +5930,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     g.awareness=0;
     /* she does not vanish on the hit: she folds, sinks and
        comes apart over most of a second, then is gone */
-    spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+1.1,g.z,30);
+    // Death debris is emitted by the aggregate feedback slot.
     if(!g.isBoss&&Math.random()<enemyDropChance(g))
       spawnEnemyDrop(g.x,g.z,kindOf(g).id==="god");
     assignChallengeRender();
@@ -5913,7 +5953,6 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     challenge.lastKillClock=kClock;
     challenge.lastXpGain=paid;
     challenge.lastStealthMul=challenge.lastStreakMul=1;
-    sndGhostDown(g);
     if(g.isBoss&&challenge.areaMode){
       challenge.bossDown=true;challenge.bossKilledNow=true;
       spawnEnemyDrop(g.x,g.z);
@@ -5954,7 +5993,6 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   g.awareness=1;g.clueAgo=0;
   g.lastX=player.x;g.lastZ=player.z;g.lastAgo=0;g.repathT=0;
   if(g.state!=="chase"){g.state="chase";stats.detections++;}
-  sndGhostHurt(g);
   /* a survivor of a stationary attacker does not walk back
      into the same arc: she comes around the side */
   if(!g.isBoss&&!g.atkPhase&&!(g.flankT>0)&&((challenge.campHeat||0)>0.45||(player.speedNow||0)<0.7))
@@ -5976,6 +6014,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
    But revives
    are three per run: the fourth death is game over and
    the result is the seconds, nothing else. */
+function lastDamageSummary(){const d=challenge.lastDamageDetail;return d?d.name+' Lv '+fmtNum(d.lv)+'　'+d.skill+' ／ 被弾前HP '+fmtNum(d.hp)+'　威力 '+fmtNum(d.damage)+(d.pierce?'（金剛無効）':''):'';}
 function heroRespawn(){
  resetSpecialInput();
  if(game.mode!=='playing'||hunt.pending.length)return false;
@@ -5985,7 +6024,7 @@ function heroRespawn(){
  const box=$('fall');box.hidden=false;
  $('fallScene').textContent='第'+(hunt.chapter+1)+'面　'+routeName()+'　／　Lv '+fmtNum(hero.level);
  $('fallTitle').textContent=drill?'修行中に力尽きた':'力尽きた';
- $('fallHelp').textContent='復活は残り'+challenge.revivesLeft+'回。本編・修行のどちらを選んでも1回消費します。';
+ $('fallHelp').textContent=lastDamageSummary()+'　復活は残り'+challenge.revivesLeft+'回。本編・修行のどちらを選んでも1回消費します。';
  $('again').textContent=drill?'本編に戻る':'復活する';
  $('train').textContent=drill?'修行を続ける':'修行する';
  box.onclick=e=>{
@@ -6002,9 +6041,11 @@ function heroRespawn(){
  return false
 }
 function finishFall(){
- challenge.life=0;challenge.score=game.score=challengeScoreNow();updateLifeUI();endGame(false);return false
+ const detail=lastDamageSummary();challenge.life=0;challenge.score=game.score=challengeScoreNow();updateLifeUI();endGame(false);if($('deathDetail'))$('deathDetail').textContent=detail;return false
 }
 function resetAfterFall(){
+ resetStageCues();
+ challenge.lastDamageDetail=null;resetCombatFeedback();
  if(challenge.areaIndex===0&&hunt.chapter===0){
    const b=challenge.boss,p=entryPoint(0);
    if(b&&!b.dead&&Math.hypot(b.x-p.x,b.z-p.z)<16){
@@ -6066,7 +6107,7 @@ function resetAfterFall(){
    she staggers, and for a short breath nothing can touch
    you again. At zero the hero respawns while revives
    remain; the fourth death ends the run. */
-function challengeDamagePlayer(g,reason,dmgMul){
+function challengeDamagePlayer(g,reason,dmgMul,skill){
   if(!challenge.active||game.mode!=="playing"||hunt.pending.length)return false;
   if(game.grace>0||challenge.invulnT>0||playerProtected())
     return false;
@@ -6099,6 +6140,7 @@ function challengeDamagePlayer(g,reason,dmgMul){
     dmgTaken=Math.max(1,Math.round(dmgTaken*.4));
   hunt.damageReadyAt=game.elapsed+.35;
   if(DEBUG_MODE)dmgTaken=0;
+  if(dmgTaken>0)challenge.lastDamageDetail={name:atk.name,lv:g.monsterLevel||1,skill:skill|| (reason==='attack'?'通常攻撃':reason==='orb'?'投射攻撃':reason==='meteor'?'隕石':reason==='gravehand'?'引きずり込み':reason==='breath'?'接触':reason),damage:dmgTaken,hp:challenge.life,pierce:reason==='meteor'||reason==='gravehand'};
   challenge.life=Math.max(0,challenge.life-dmgTaken);
   challenge.hitsTaken++;
   challenge.lastHitKind=atk.id;challenge.lastHitDmg=dmgTaken;
@@ -8158,6 +8200,7 @@ function shootGun(){
     Math.min(8,1.2*Math.sqrt(n-1))*Math.PI/180;
   var speed=95;
   var baseY=groundHeightAt(player.x,player.z)+player.camH-0.06;
+  if(settings.levelLook)basePitch=levelAim(baseYaw,baseY);
   for(var i=0;i<entities;i++){
     var u=entities===1?0:-1+2*i/(entities-1);
     var yaw=baseYaw+u*spread/2+(entities===1?0:rand(-0.012,0.012));
@@ -8172,7 +8215,7 @@ function shootGun(){
       dmg:dmg,
       x:player.x+fx*0.5,y:baseY,z:player.z+fz*0.5,
       vx:fx*Math.cos(pitch)*speed,
-      vy:settings.levelLook?0:Math.sin(pitch)*speed,
+      vy:Math.sin(settings.levelLook?basePitch:pitch)*speed,
       vz:fz*Math.cos(pitch)*speed,t:0});
   }
   challengeNoise(player.x,player.z,44,0.8);
@@ -8242,18 +8285,86 @@ function detonateShell(p){
       damageChallengeGhost(g,Math.round(p.dmg*(1-.45*d/BOMB_R)),false,1.7,p.x,p.z,"shell");
   }
 }
-function advanceShell(p,dt){
-  const steps=Math.ceil(dt*54/.25),h=dt/steps;
-  for(let i=0;i<steps;i++){
-    const x=p.x+p.vx*h,z=p.z+p.vz*h;
-    p.vy-=10*h;p.y+=p.vy*h;
-    const floor=groundHeightAt(x,z);
-    if(outsideMap(x,z)||projectileBlocked(x,p.y,z,.12))return true;
-    p.x=x;p.z=z;
-    if(p.y<=floor+.1)return true;
-    for(const g of challenge.ghosts){
-      if(!g.dead&&(g.x-x)**2+(g.z-z)**2<=(g.hitR||1.05)**2&&p.y<=groundHeightAt(g.x,g.z)+3.1*(g.scaleY||1))return true;
+const projectileCells=new Map(), projectileCellPool=[], projectileUsed=[], projectileHits=[];
+let projectileWorld=null, projectileQuery=0;
+function projectileKind(g){return g.isBoss?g.bossKindId:g.kind;}
+function prepareProjectileGrid(){
+  if(projectileWorld!==W){projectileWorld=W;projectileCells.clear();projectileUsed.length=0;projectileCellPool.length=0;}
+  for(const key of projectileUsed){const cell=projectileCells.get(key);cell.length=0;projectileCellPool.push(cell);projectileCells.delete(key);}
+  projectileUsed.length=0;
+  for(const g of challenge.ghosts){
+    if(g.dead)continue;
+    const k=projectileKind(g),sx=g.scaleX||1,sy=g.scaleY||1;
+    g._hitShape=window.ToukokuCombat?.shapes[k];g._hitFloor=groundHeightAt(g.x,g.z,g.layer);
+    g._hitCos=Math.cos(g.ry||0);g._hitSin=Math.sin(g.ry||0);g._hitIX=1/sx;g._hitIY=1/sy;
+    g._hitInvert=k==='still'&&g.profile?.rank===2;
+    const r=g._hitShape?1.65*sx+.12:Math.max(g.hitR||1.05,1.65*sx);
+    g._hitRBound=r;g._hitTop=g._hitFloor+3.15*sy;
+    for(let x=Math.floor((g.x-r)/4);x<=Math.floor((g.x+r)/4);x++)for(let z=Math.floor((g.z-r)/4);z<=Math.floor((g.z+r)/4);z++){
+      const key=(x+512)*2048+z+512;let a=projectileCells.get(key);
+      if(!a){a=projectileCellPool.pop()||[];projectileCells.set(key,a);projectileUsed.push(key);}
+      a.push(g);
     }
+  }
+}
+function hitAimY(g){const k=projectileKind(g),v=window.ToukokuCombat?.aim[k]??1.3;
+ return groundHeightAt(g.x,g.z,g.layer)+(k==='still'&&g.profile?.rank===2?2.33-v:v)*(g.scaleY||1);}
+function levelAim(yaw,y){
+ if(!settings.levelLook)return player.pitch;
+ const fx=-Math.sin(yaw),fz=-Math.cos(yaw);let closest=Infinity,pitch=0;
+ for(const g of challenge.ghosts){
+  if(g.dead||Math.abs(groundHeightAt(g.x,g.z,g.layer)-groundHeightAt(player.x,player.z))>1)continue;
+  const k=projectileKind(g);if(k!=='screamer'&&k!=='swift'&&k!=='still')continue;
+  const dx=g.x-player.x,dz=g.z-player.z,d=dx*fx+dz*fz;
+  if(d<=.45||d>=closest||Math.abs(dx*fz-dz*fx)>(g.scaleX||1)*.45||!hasLOS(player.x,player.z,g.x,g.z))continue;
+  const target=hitAimY(g);if(y<=target+(g.scaleY||1)*.35)continue;
+  closest=d;pitch=Math.atan2(target-y,Math.max(.4,d-.45));
+ }
+ return pitch;
+}
+function projectileWallT(x,y,z,dx,dy,dz){
+  if(!W.mapRuntime)return projectileBlocked(x+dx,y+dy,z+dz,.12)?1:Infinity;
+  let t=Infinity;
+  if(outsideMap(x+dx,z+dz,.12)||y+dy<=groundHeightAt(x+dx,z+dz)+.05)t=1;
+  const core=window.ToukokuCombat;
+  if(!core)return projectileBlocked(x+dx,y+dy,z+dz,.12)?1:t;
+  const list=colCandidatesSegment(x,z,x+dx,z+dz);
+  for(const c of list){
+    if(c.x1>Math.max(x,x+dx)+.12||c.x2<Math.min(x,x+dx)-.12||c.z1>Math.max(z,z+dz)+.12||c.z2<Math.min(z,z+dz)-.12)continue;
+    const bottom=Number.isFinite(c.bottomY)?c.bottomY:-10000,top=Number.isFinite(c.topY)?c.topY:10000;
+    const cx=c.cx,cz=c.cz,cy=(bottom+top)/2,hy=(top-bottom)/2+.12;
+    const qx=x-cx,qz=z-cz,co=c._shotCo??(c._shotCo=Math.cos(c.rot||0)),sn=c._shotSn??(c._shotSn=Math.sin(c.rot||0));
+    const v=c.circleR?core.cylinder(qx,y,qz,dx,dy,dz,0,cy,0,c.circleR+.12,hy):
+      core.box(qx*co-qz*sn,y,qx*sn+qz*co,dx*co-dz*sn,dy,dx*sn+dz*co,0,cy,0,c.hw+.12,hy,c.hd+.12);
+    if(v<t)t=v;
+  }
+  return t;
+}
+function collectProjectileHits(x,y,z,dx,dy,dz,wall,hitSet){
+ projectileHits.length=0;const stamp=++projectileQuery,core=window.ToukokuCombat;
+ for(let cx=Math.floor(Math.min(x,x+dx)/4);cx<=Math.floor(Math.max(x,x+dx)/4);cx++)
+ for(let cz=Math.floor(Math.min(z,z+dz)/4);cz<=Math.floor(Math.max(z,z+dz)/4);cz++){
+   const a=projectileCells.get((cx+512)*2048+cz+512);if(!a)continue;
+   for(const g of a){if(g.dead||g._projectileStamp===stamp||hitSet?.[g.index])continue;g._projectileStamp=stamp;
+     if(g.x-g._hitRBound>Math.max(x,x+dx)||g.x+g._hitRBound<Math.min(x,x+dx)||g.z-g._hitRBound>Math.max(z,z+dz)||g.z+g._hitRBound<Math.min(z,z+dz)||g._hitTop<Math.min(y,y+dy)||g._hitFloor-.4>Math.max(y,y+dy))continue;
+     const t=g._hitShape&&core?core.intersect(g,x,y,z,dx,dy,dz):
+       core?core.cylinder(x,y,z,dx,dy,dz,g.x,(g._hitTop+g._hitFloor-.4)/2,g.z,g.hitR||1.05,(g._hitTop-g._hitFloor+.4)/2):
+       (Math.hypot(g.x-x-dx,g.z-z-dz)<(g.hitR||1.05)&&y+dy<=g._hitFloor+3.1*(g.scaleY||1)?1:Infinity);
+     if(t<wall&&t<=1){g._projectileT=t;projectileHits.push(g);}
+   }
+ }
+ if(projectileHits.length>1)projectileHits.sort((a,b)=>a._projectileT-b._projectileT);
+ return projectileHits;
+}
+function advanceShell(p,dt){
+  const steps=Math.max(1,Math.ceil(dt*54/.25)),h=dt/steps;
+  for(let i=0;i<steps;i++){
+    const dx=p.vx*h,dz=p.vz*h;p.vy-=10*h;const dy=p.vy*h;
+    const wall=projectileWallT(p.x,p.y,p.z,dx,dy,dz);
+    const hits=collectProjectileHits(p.x,p.y,p.z,dx,dy,dz,wall);
+    const t=Math.min(1,wall,hits.length?hits[0]._projectileT:Infinity);
+    p.x+=dx*t;p.y+=dy*t;p.z+=dz*t;
+    if(wall<=1||hits.length||p.y<=groundHeightAt(p.x,p.z)+.1)return true;
   }
   return false;
 }
@@ -8293,6 +8404,7 @@ function throwShuriken(){
     Math.min(Math.PI/2,(Math.PI/2)*(1-1/n));
   var speed=52;
   var baseY=groundHeightAt(player.x,player.z)+player.camH-0.08;
+  if(settings.levelLook)basePitch=levelAim(baseYaw,baseY);
   for(var i=0;i<entities;i++){
     var u=entities===1?0:-1+2*i/(entities-1);
     var yaw=baseYaw+u*spread/2+(entities===1?0:rand(-0.02,0.02));
@@ -8305,7 +8417,7 @@ function throwShuriken(){
       dmg:dmg,
       x:player.x+fx*0.45,y:baseY,z:player.z+fz*0.45,
       vx:fx*Math.cos(pitch)*speed,
-      vy:settings.levelLook?0:Math.sin(pitch)*speed,
+      vy:Math.sin(settings.levelLook?basePitch:pitch)*speed,
       vz:fz*Math.cos(pitch)*speed,t:0});
   }
   if(!playSfx("swish",0.4,0,1.7))
@@ -8437,11 +8549,11 @@ function swingKama(){
       hitCount++;
       damageChallengeGhost(g,
         Math.max(1,Math.round(kamaAtk())),
-        true,1.8);
+        true,1.8,undefined,"kama");
     });
   });
   weapon.lastKamaHits=hitCount;
-  if(hitCount>0)sndSlash(2,hitCount);
+  // Actual contact sound is emitted by the end-of-frame hit aggregator.
   updateWeaponUI();
 }
 /* ---- onmyoji: homing talismans ----
@@ -8486,7 +8598,7 @@ var OFUDA_ENTITY_MAX=600;
 var OFUDA_ASSIGN_CAP=9999;
 // A 22-degree half-angle in 3D, weighted toward aim over range.
 function paperScore(x,y,z,fx,fy,fz,g){
-  const dx=g.x-x,dz=g.z-z,dy=groundHeightAt(g.x,g.z)+1.3-y;
+  const dx=g.x-x,dz=g.z-z,dy=hitAimY(g)-y;
   const d=Math.sqrt(dx*dx+dy*dy+dz*dz)||.001;
   const dot=(dx*fx+dy*fy+dz*fz)/d;
   if(dot<.92718385||!hasLOS(x,z,g.x,g.z))return Infinity;
@@ -8502,7 +8614,7 @@ function steerPaper(p,dt){
   let next=speed;
   if(target){
     const dx=target.x-p.x,dz=target.z-p.z;
-    const dy=groundHeightAt(target.x,target.z)+1.3-p.y;
+    const dy=hitAimY(target)-p.y;
     const delta=Math.atan2(dx,dz)-yaw,limit=6*free;
     yaw+=clamp(Math.atan2(Math.sin(delta),Math.cos(delta)),-limit,limit);
     pitch+=clamp(Math.atan2(dy,Math.hypot(dx,dz))-pitch,-limit,limit);
@@ -11338,6 +11450,35 @@ function shikiRoleScore(sh,g,score){
   }
   return score;
 }
+let shikiSafeWorld=null,shikiSafeCount=-1,shikiSafeCells=new Map();
+function shikiSafeCell(x,z){
+ if(!W.mapRuntime||W.mapRuntime.layers?.length>1)return false;
+ if(shikiSafeWorld!==W||shikiSafeCount!==W.colliders.length){shikiSafeWorld=W;shikiSafeCount=W.colliders.length;shikiSafeCells.clear();}
+ const X=Math.floor(x/2),Z=Math.floor(z/2),key=(X+512)*2048+Z+512;
+ if(shikiSafeCells.has(key))return shikiSafeCells.get(key);
+ const f=W.mapRuntime.surface,a=X*2-.8,b=Z*2-.8,c=a+3.6,d=b+3.6;
+ let ok=true,base=f.heightAt(a,b);
+ for(const ob of colCandidates(a,b,c,d))if(ob.ghostBlock&&!ob.occlude&&ob.x1<=c&&ob.x2>=a&&ob.z1<=d&&ob.z2>=b){ok=false;break;}
+ if(ok){const ix=Math.max(0,Math.floor((a+f.half)/f.step)),iz=Math.max(0,Math.floor((b+f.half)/f.step)),ex=Math.min(f.n,Math.ceil((c+f.half)/f.step)),ez=Math.min(f.n,Math.ceil((d+f.half)/f.step));for(let zz=iz;zz<=ez&&ok;zz++)for(let xx=ix;xx<=ex;xx++)if(Math.abs(f.heights[zz*(f.n+1)+xx]-base)>.001){ok=false;break;}}
+ if(ok)for(let zz=b;zz<=d+.01&&ok;zz+=.6)for(let xx=a;xx<=c+.01;xx+=.6){
+   if(!f.contains(xx,zz,.8)||Math.abs(f.heightAt(xx,zz)-base)>.001){ok=false;break;}
+ }
+ shikiSafeCells.set(key,ok);return ok;
+}
+function shikiCanMove(x,z,nx,nz){
+ if(nx===x&&nz===z)return true;
+ if(Math.floor(x/2)===Math.floor(nx/2)&&Math.floor(z/2)===Math.floor(nz/2)&&shikiSafeCell(x,z))return true;
+ const distance=Math.hypot(nx-x,nz-z);
+ if(distance<2.8&&Math.abs(Math.floor(x/2)-Math.floor(nx/2))<=1&&Math.abs(Math.floor(z/2)-Math.floor(nz/2))<=1&&shikiSafeCell(x,z)&&shikiSafeCell(nx,nz)&&shikiSafeCell(x,nz)&&shikiSafeCell(nx,z))return true;
+ const steps=Math.max(1,Math.ceil(distance/.32));
+ let px=x,pz=z;
+ for(let i=1;i<=steps;i++){
+  const qx=x+(nx-x)*i/steps,qz=z+(nz-z)*i/steps;
+  if(pointBlocked(qx,qz,.38,true)||!terrainStep(px,pz,qx,qz,.38))return false;
+  px=qx;pz=qz;
+ }
+ return true;
+}
 function updateShikigami(dt){
   var on=weapon.kind==="onmyo"&&challenge.active&&
     game.mode==="playing";
@@ -11417,7 +11558,7 @@ function updateShikigami(dt){
         quiet:batchI>0,
         batchTotal:batch.total,deferUI:true,
         burst:batch.total>60?
-          (batchI%8===0?10:0):null});
+          (batchI===0?6:0):null});
       if(sliceStart&&spawned<slice&&
          performance.now()-sliceStart>4)break;
     }
@@ -12114,14 +12255,11 @@ function updateShikigami(dt){
     /* never inside a wall or across a floor edge:
        slide along one axis, else stay. Far spirit
        lights in a huge army skip the test. */
-    if(sh.detail<3||count<=600){
-      if(pointBlocked(sh.x,sh.z,0.38,true)||
-         !terrainStep(prevX,prevZ,sh.x,sh.z,0.38)){
-        if(!pointBlocked(prevX,sh.z,0.38,true)&&
-           terrainStep(prevX,prevZ,prevX,sh.z,0.38)){
+    {
+      if(!shikiCanMove(prevX,prevZ,sh.x,sh.z)){
+        if(shikiCanMove(prevX,prevZ,prevX,sh.z)){
           sh.x=prevX;sh.vx=0;
-        }else if(!pointBlocked(sh.x,prevZ,0.38,true)&&
-           terrainStep(prevX,prevZ,sh.x,prevZ,0.38)){
+        }else if(shikiCanMove(prevX,prevZ,sh.x,prevZ)){
           sh.z=prevZ;sh.vz=0;
         }else{sh.x=prevX;sh.z=prevZ;sh.vx=0;sh.vz=0;}
       }
@@ -12329,8 +12467,7 @@ function updateShikigami(dt){
                 queueShikiDamage(rayHits[rhi].g,
                   baseAtk*cfg.dmgMul*
                   (rhi===0?1:cfg.pierceMul),sh);
-                spawnHitBurst(rayHits[rhi].g.x,1.3,
-                  rayHits[rhi].g.z,9);
+
               }
               if(!rayHits.length)
                 queueShikiDamage(pg,baseAtk*cfg.dmgMul,sh);
@@ -12355,16 +12492,12 @@ function updateShikigami(dt){
               spawnShikiFx("crack",{x:sh.x,z:sh.z,dur:1.1,
                 radius:cfg.areaR*0.72,opacity:0.4,
                 color:0x1c1210,spin:sh.id*1.7});
-              spawnHitBurst(sh.x,0.4,sh.z,14);
-              if(dPlayer<16)
-                game.shock=Math.max(game.shock||0,
-                  dPlayer<8?0.32:0.16);
+
               for(var ahi=0;ahi<areaHits.length;ahi++){
                 queueShikiDamage(areaHits[ahi],
                   baseAtk*cfg.dmgMul*
                   (ahi===0?1:cfg.areaMul),sh);
-                spawnHitBurst(areaHits[ahi].x,1.1,
-                  areaHits[ahi].z,8);
+
               }
             }else if(sh.form==="snake"){
               queueShikiDamage(pg,baseAtk*cfg.dmgMul,sh);
@@ -12377,7 +12510,7 @@ function updateShikigami(dt){
               spawnShikiFx("bind",{x:pg.x,z:pg.z,
                 target:pg,dur:0.85,radius:1,opacity:0.9,
                 color:0x51d88a,spin:sh.id});
-              spawnHitBurst(pg.x,1.1,pg.z,9);
+
             }else if(sh.form==="tiger"){
               var bfx=Math.sin(pg.ry||0),bfz=Math.cos(pg.ry||0);
               var bdx=sh.x-pg.x,bdz=sh.z-pg.z;
@@ -12391,10 +12524,10 @@ function updateShikigami(dt){
                   z:pg.z-bfx*cli*0.34,dur:0.34,
                   opacity:0.95,color:0xffc9a0,
                   spin:Math.atan2(bdx,bdz)});
-              spawnHitBurst(pg.x,1.25,pg.z,11);
+
             }else{
               queueShikiDamage(pg,baseAtk*cfg.dmgMul,sh);
-              spawnHitBurst(pg.x,1.3,pg.z,12);
+
             }
           }
         }
@@ -12404,6 +12537,7 @@ function updateShikigami(dt){
        high, the snake slithers low with its head
        reared up inside the body, the crow hovers, and
        the quadrupeds leap into the bite */
+    if(sh.detail>=3||!sh.body)continue;
     var baseY=0,lunge=shikiLunge(sh);
     sh._fxY=sh.form==="dragon"?2.45:
       sh.form==="crow"?2.0:1.1;
@@ -12613,7 +12747,7 @@ function advanceRain(dt){
   }
 }
 function shootArrows(){
-  const yaw=camYawNow(),pitch=settings.levelLook?0:player.pitch;
+  const yaw=camYawNow(),pitch=levelAim(yaw,groundHeightAt(player.x,player.z)+player.camH-.08);
   const power=64*hero.level;
   weapon.cd=weapon.rain ? .52 : bowCd();
   weapon.throwT=.14;weapon.shots++;weapon.swingT=weapon.swingDur=.12;
@@ -13100,17 +13234,7 @@ function updateChallengeGear(dt){
      at any level. Numeric keys and a reused scratch
      list, because at that count string keys and a
      fresh array per substep are the cost. */
-  var ghostCells=new Map();
-  if(challengeGear.projectiles.length){
-    challenge.ghosts.forEach(function(g){
-      if(g.dead)return;
-      var key=(Math.floor(g.x/4)+512)*2048+
-        (Math.floor(g.z/4)+512);
-      var cell=ghostCells.get(key);
-      if(!cell){cell=[];ghostCells.set(key,cell);}
-      cell.push(g);
-    });
-  }
+  if(challengeGear.projectiles.length)prepareProjectileGrid();
   /* full ghost scans for talisman retargeting are
      budgeted a frame however large the swarm: the
      rest fly on and search a frame later */
@@ -13163,43 +13287,23 @@ function updateChallengeGear(dt){
        Lv10000 arrow cannot tunnel through her; the
        48-substep ceiling bounds the frame cost */
     var steps=clamp(Math.ceil(
-      Math.sqrt(p.vx*p.vx+p.vz*p.vz)*dt/0.9),3,48),
+      Math.sqrt(p.vx*p.vx+p.vz*p.vz)*dt/0.9),1,48),
       dead=false;
     for(var st=0;st<steps&&!dead;st++){
-      p.x+=p.vx*dt/steps;p.y+=p.vy*dt/steps;
-      p.z+=p.vz*dt/steps;
-      if(projectileBlocked(p.x,p.y,p.z,.12)){
-        dead=true;break;
+      const px=p.x,py=p.y,pz=p.z,dx=p.vx*dt/steps,dy=p.vy*dt/steps,dz=p.vz*dt/steps;
+      let wall=projectileWallT(px,py,pz,dx,dy,dz),orbIndex=-1;
+      const core=window.ToukokuCombat;
+      for(let oi=challengeGear.orbs.length-1;oi>=0;oi--){
+        const ob=challengeGear.orbs[oi],radius=ob.flame?1.5:.95,high=ob.flame?1.7:1.1;
+        const t=core?core.cylinder(px,py,pz,dx,dy,dz,ob.x,ob.y,ob.z,radius,high):Infinity;
+        if(t<wall){wall=t;orbIndex=oi;}
       }
-      for(var oi=challengeGear.orbs.length-1;oi>=0&&!dead;oi--){
-        var ob=challengeGear.orbs[oi];
-        if(dist2d(ob.x,ob.z,p.x,p.z)<(ob.flame?1.5:0.95)&&
-           Math.abs(ob.y-p.y)<(ob.flame?1.7:1.1)){
-          killOrb(oi,true);dead=true;break;
-        }
-      }
-      if(dead)break;
-      var cellX=Math.floor(p.x/4),cellZ=Math.floor(p.z/4);
-      var nearGhosts=_nearGhostsScratch;
-      nearGhosts.length=0;
-      for(var cdx=-1;cdx<=1;cdx++)
-        for(var cdz=-1;cdz<=1;cdz++){
-          var cell=ghostCells.get(
-            (cellX+cdx+512)*2048+(cellZ+cdz+512));
-          if(cell)for(var ci3=0;ci3<cell.length;ci3++)
-            nearGhosts.push(cell[ci3]);
-        }
+      const end=Math.min(1,wall);
+      p.x=px+dx*end;p.y=py+dy*end;p.z=pz+dz*end;
+      const nearGhosts=collectProjectileHits(px,py,pz,dx,dy,dz,wall,p.hitSet);
       for(var gi=0;gi<nearGhosts.length;gi++){
-        var g=nearGhosts[gi];
-        if(g.dead)continue;
-        var hitR=g.hitR||(g.isBoss?3.0:1.05);
-        if(Math.abs(g.x-p.x)>hitR||Math.abs(g.z-p.z)>hitR)
-          continue;
-        if(dist2d(g.x,g.z,p.x,p.z)>hitR)continue;
-        const top=3.1*(g.scaleY||1);
-        if(p.y-groundHeightAt(g.x,g.z)>(settings.levelLook?Math.max(top,2.1):top))continue;
-        if(p.y-groundHeightAt(g.x,g.z)<-0.4)continue;
-        if(p.hitSet[g.index])continue;
+        var g=nearGhosts[gi];if(g.dead)continue;
+        p.x=px+dx*g._projectileT;p.y=py+dy*g._projectileT;p.z=pz+dz*g._projectileT;
         p.hitSet[g.index]=1;
         if(p.kind==="bullet"||p.kind==="shuriken"||
        p.kind==="ofuda"){
@@ -13241,9 +13345,7 @@ function updateChallengeGear(dt){
           if(hitDmg>0){
             damageChallengeGhost(g,hitDmg,false,0.7,
               p.x-p.vx*0.05,p.z-p.vz*0.05,
-              p.kind==="ofuda"?"ofuda":"projectile");
-            if(typeof sndBowHit==="function")
-              sndBowHit(relPan(g.x,g.z)*0.7);
+              p.kind==="ofuda"?"ofuda":"projectile",p.kind,p.volley,p.x,p.y,p.z);
           }
           p.pierce--;
           if(p.pierce<=0){dead=true;break;}
@@ -13280,14 +13382,12 @@ function updateChallengeGear(dt){
           g.arrowHits+=1;
           g.arrowVolleyDmg+=arrowDmg;
           damageChallengeGhost(g,arrowDmg,false,1.1*hitMul,
-            p.x-p.vx*0.05,p.z-p.vz*0.05,"projectile");
-          if(typeof sndBowHit==="function")
-            sndBowHit(relPan(g.x,g.z)*0.7);
+            p.x-p.vx*0.05,p.z-p.vz*0.05,"projectile","arrow",p.volley,p.x,p.y,p.z);
         }
         p.pierce--;
         if(p.pierce<=0){dead=true;break;}
       }
-
+      if(!dead){p.x=px+dx*end;p.y=py+dy*end;p.z=pz+dz*end;if(wall<=1){if(orbIndex>=0)killOrb(orbIndex,true);dead=true;}}
     }
     if(dead||outsideMap(p.x,p.z,-3)||p.y<=groundHeightAt(p.x,p.z)+0.1||
        p.t>(p.life||2.8))
@@ -16229,11 +16329,12 @@ function initAudio(){
     noiseBuf=AC.createBuffer(1,len,AC.sampleRate);
     var d=noiseBuf.getChannelData(0),last=0;
     for(var i=0;i<len;i++){var w=Math.random()*2-1;last=(last+0.04*w)/1.04;d[i]=w*0.55+last*1.6;}
+    stageEnvGain=AC.createGain();stageEnvGain.gain.value=1;stageEnvGain.connect(masterGain);
     function ambience(type,freq,vol){
       var src=AC.createBufferSource();src.buffer=noiseBuf;src.loop=true;
       var f=AC.createBiquadFilter();f.type=type;f.frequency.value=freq;
       var g=AC.createGain();g.gain.value=vol;
-      src.connect(f);f.connect(g);g.connect(masterGain);src.start();
+      src.connect(f);f.connect(g);g.connect(stageEnvGain);src.start();
       return g;
     }
     ambGains.wind=ambience("lowpass",280,ambBase.wind);
@@ -16243,7 +16344,7 @@ function initAudio(){
     var humGain=AC.createGain();humGain.gain.value=ambBase.hum;
     var humGain2=AC.createGain();humGain2.gain.value=0.35;
     humOsc.connect(humGain);humOsc2.connect(humGain2);humGain2.connect(humGain);
-    humGain.connect(masterGain);humOsc.start();humOsc2.start();
+    humGain.connect(stageEnvGain);humOsc.start();humOsc2.start();
     ambGains.hum=humGain;
     /* low drone: two detuned tones a fifth apart, barely there */
     var droneGain=AC.createGain();droneGain.gain.value=ambBase.drone;
@@ -16253,7 +16354,7 @@ function initAudio(){
       var o=AC.createOscillator();o.type=i===1?"triangle":"sine";o.frequency.value=fr;
       var og=AC.createGain();og.gain.value=i===2?0.32:0.7;
       o.connect(og);og.connect(droneFilter);o.start();});
-    droneFilter.connect(droneGain);droneGain.connect(masterGain);
+    droneFilter.connect(droneGain);droneGain.connect(stageEnvGain);
     ambGains.drone=droneGain;
     var lfo=AC.createOscillator();lfo.frequency.value=0.06;
     var lfoG=AC.createGain();lfoG.gain.value=0.009;
@@ -16544,6 +16645,10 @@ function sndHeartbeat(intensity){
   tone(172,118,0.09,"triangle",0.15*intensity,0.195);
 }
 function sndFootstep(run,crouch,floor){
+  if(stageCue?.id==='inunaki'&&stageCue.inside&&!crouch&&!stageCueDanger()){
+    stageCue.steps++;stageCue.lastStep=game.elapsed;stageCue.echoAt=Infinity;
+    tone(100,48,.075,'sine',run?.026:.018,.115,0);
+  }
   var fs=FLOOR_SOUND[floor]||FLOOR_SOUND.concrete;
   var base=(crouch?0.04:(run?0.17:0.1))*fs.vol;
   noiseHit(run?0.13:0.1,fs.freq,base,
@@ -17956,6 +18061,10 @@ function drawMinimapInner(cv){
   ctx.fillStyle="#0a1018";
   ctx.fillRect(0,0,S,S);
   ctx.drawImage(minimapCache.canvas,0,0);
+  if(stageCue?.id==='jukai'){
+    const angle=minimapZoom?0:stageCue.north;
+    ctx.save();ctx.translate(S/2,12);ctx.rotate(angle);ctx.strokeStyle='#c5d3c7';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(0,5);ctx.lineTo(0,-5);ctx.stroke();ctx.restore();
+  }
   /* supplies */
   if(typeof challenge!=="undefined"&&challenge.active&&challenge.drops){
     challenge.drops.forEach(function(dr){
@@ -18161,6 +18270,79 @@ function ensurePrecip(){
   scene.add(precipPoints);
   return precipPoints;
 }
+var stageCue=null,stageEnvGain=null,stageCueWorld=null;
+const stageSkyBands=[[1,1,1],[.87,.95,1],[.97,.85,1],[1,.85,.72]];
+function resetStageCues(){
+ if(stageEnvGain&&AC){const a=stageEnvGain.gain;a.cancelScheduledValues(AC.currentTime);a.setValueAtTime(1,AC.currentTime);}
+ if(stageCueWorld===W&&stageCue){
+  if(scene.fog&&stageCue.fog===scene.fog)scene.fog.far=stageCue.fogFar;
+  if(W?.cueFlags){W.cueFlags.mesh.geometry.attributes.position.array.set(W.cueFlags.base);W.cueFlags.mesh.geometry.attributes.position.needsUpdate=true;}
+  if(W?.cueYomi){W.cueYomi.visible=false;W.cueYomi.userData.group=-1;}
+ }
+ stageCue=null;stageCueWorld=null;
+}
+function stageCueDanger(){
+ const g=challenge.mainGhost;
+ if(g&&!g.dead&&g.atkPhase===1&&g.distNow<27)return true;
+ for(const a of hunt.arts||[])if(!a.g.dead&&inArt(a,player))return true;
+ return false;
+}
+function updateStageCues(dt){
+ const rt=W?.mapRuntime,api=window.ToukokuStageCues;
+ if(!rt||!api||game.mode!=='playing'){if(stageCue)resetStageCues();return;}
+ if(stageCueWorld!==W||!stageCue){resetStageCues();stageCueWorld=W;stageCue=api.create(rt.definition.id);stageCue.seen=W.cueYomiSeen||0;}
+ const c=stageCue,t=game.elapsed,q=softwareGL?3:(perfStats.autoStage||0);
+ const S=rt.definition.size/rt.definition.designSize,X=player.x/S+rt.definition.designSize/2,Z=player.z/S+rt.definition.designSize/2;
+ const danger=stageCueDanger();
+ if(c.fog!==scene.fog){c.fog=scene.fog;c.fogFar=scene.fog?.far||100;}
+ if(t-c.lastEval>=1/[5,5,4,2][q]||t<c.lastEval){
+  let nearest=Infinity,enemy=null;
+  if(c.id==='chernobyl'||c.id==='sekigahara')for(const g of challenge.ghosts){
+   if(g.dead||g.state!=='chase'||Math.abs(groundHeightAt(g.x,g.z,g.layer)-groundHeightAt(player.x,player.z,player.layer))>3.2)continue;
+   const d=g.distNow??Math.hypot(g.x-player.x,g.z-player.z);
+   if(d<nearest&&(c.id!=='sekigahara'||g.seesNow)){nearest=d;enemy=g;}
+  }
+  const last=c.start;
+  api.tick(c,{x:X,z:Z,h:groundHeightAt(player.x,player.z,player.layer),t,danger,q,hidden:player.hiddenMode,yaw:camYawNow(),nearest,rank:challenge.arenaRank||0});
+  if(c.id==='yomi')W.cueYomiSeen=c.seen;
+  if(c.id==='sekigahara'&&last!==c.start&&enemy)c.flagYaw=Math.atan2(enemy.x-player.x,enemy.z-player.z);
+  if(c.sound==='click')tone(1320,810,.021,'triangle',.055,0,0);
+  if(c.sound==='creak'){tone(72,48,.72,'sine',.07,0,0);if(q<2)tone(350,120,.16,'triangle',.03,.26,0);}
+  c.sound=null;
+  if(c.id==='railway-memory'&&c.roof&&!W.cueRoofDone&&q<3){
+   const roofs=W.cueRoofs||[],visible=roofs.some(o=>{const dx=o.position.x-player.x,dz=o.position.z-player.z,yaw=camYawNow(),d=Math.hypot(dx,dz);return (-dx*Math.sin(yaw)-dz*Math.cos(yaw))/Math.max(1,d)>.35;});
+   if(!visible){W.cueRoofDone=true;for(let i=0;i<roofs.length;i++)roofs[i].position.y+=i<2?-.8:.5;}
+  }
+ }
+ if(danger){c.snow=0;c.north=0;c.amb=1;c.wind=1;c.echoAt=Infinity;}
+ if(scene.fog&&c.id==='stalingrad')scene.fog.far=Math.max(scene.fog.near+10,c.fogFar*(1-(q<2?.14:0)*c.snow));
+ const gain=c.id==='hill203'?c.wind:c.amb;
+ if(stageEnvGain&&AC&&Math.abs(gain-(c.lastGain??1))>.025){c.lastGain=gain;const a=stageEnvGain.gain;a.cancelScheduledValues(AC.currentTime);a.setTargetAtTime(gain,AC.currentTime,.07);}
+ if(c.id==='inunaki'&&c.inside&&!danger){
+   if(c.steps>=3&&player.speedNow<.15&&t-c.lastStep>.32&&t>c.next){c.echoAt=t+.1;c.next=t+18;c.steps=0;}
+   if(t>=c.echoAt){c.echoAt=Infinity;if(player.speedNow<.15&&!player.crouch)tone(100,48,.08,'sine',.029,0,0);}
+ }
+ if(W.cueFlags){
+  const a=W.cueFlags,blend=q===3?0:c.flag;
+  if(Math.abs((c.lastFlag??-1)-blend)>.04){
+   c.lastFlag=blend;const attr=a.mesh.geometry.attributes.position;
+   for(let i=0;i<a.base.length;i+=12){let bx=a.base[i],bz=a.base[i+2],l=a.base[i+3]-bx;
+    attr.array[i+3]=bx+l*(1-blend)+l*Math.sin(c.flagYaw||0)*blend;
+    attr.array[i+5]=bz+l*Math.cos(c.flagYaw||0)*blend;
+    attr.array[i+6]=attr.array[i+3];attr.array[i+8]=attr.array[i+5];
+   }attr.needsUpdate=true;
+  }
+ }
+ if(W.cueYomi){
+  const m=W.cueYomi,age=t-c.start;
+  m.visible=c.yomi>=0&&q<3&&!danger&&age<1.8;
+  if(m.visible){
+   if(m.userData.group!==c.yomi){m.userData.group=c.yomi;m.geometry.setDrawRange(c.yomi*18,18);
+    const yaw=camYawNow();m.position.set(player.x-Math.sin(yaw)*22,groundHeightAt(player.x,player.z)+3,player.z-Math.cos(yaw)*22);m.rotation.y=yaw;}
+   m.material.opacity=.34*Math.max(0,Math.min(1,age/.45,(1.8-age)/.55));
+  }
+ }
+}
 function updatePrecip(dt,time){
   var w=game.weather;
   var on=w==="rain"||w==="fograin"||w==="snowfog";
@@ -18171,11 +18353,11 @@ function updatePrecip(dt,time){
     pts.geometry.attributes.position.count);
   pts.geometry.setDrawRange(0,drawN);
   var snow=w==="snowfog";
-  pts.material.size=snow?0.22:0.13;
+  pts.material.size=snow?0.22+.04*(stageCue?.snow||0):0.13;
   pts.material.opacity=snow?0.8:0.5;
   pts.material.color.setHex(snow?0xe8eef4:0xbdd2e4);
   var pos=pts.geometry.attributes.position;
-  var fall=(snow?3.2:17)*dt,drift=(snow?1.6:2.6)*dt;
+  var fall=(snow?3.2:17)*dt,drift=(snow?1.6+3.4*(stageCue?.snow||0):2.6)*dt;
   for(var i=0;i<drawN;i++){
     var y=pos.getY(i)-fall;
     var x=pos.getX(i)+drift+
@@ -18817,6 +18999,29 @@ async function buildIndependentMap(runtime,areaIndex){
   };
   runtime.dress({box:B,cylinder:CYL,sphere:SPH,plane:PLANE,material,world:W,
     floor:groundHeightAt,collider:addCollider});
+  if(runtime.definition.id==='yomi'){
+    const shapes=[[[0,0],[0,3],[2,4],[4,3],[4,0]],[[0,0],[0,3],[1,4],[3,2],[3,0]],[[0,0],[0,4],[1,4],[1,0],[.5,0]],
+      [[0,0],[0,5],[.7,5],[1,3],[1,0]],[[0,0],[0,4],[2,4],[2,2],[.5,2]],[[0,0],[1.5,4],[3,0],[1.5,1],[1.5,0]],
+      [[0,0],[0,4],[1,4],[1,0],[.5,0]],[[0,0],[0,2],[2,3],[4,2],[4,0]],[[0,0],[1,2],[2,4],[4,2],[5,0]]];
+    const pos=[];
+    for(let i=0;i<9;i++){const poly=shapes[i],x=(i%3-1)*5;for(let j=1;j<=2;j++)for(const v of [poly[0],poly[j],poly[j+1]])pos.push(v[0]+x,v[1],0);}
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.computeBoundingSphere();
+    const mat=new THREE.MeshBasicMaterial({color:0xb7a8c8,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide});
+    const m=new THREE.Mesh(geo,mat);m.visible=false;m.userData.noMerge=true;W.group.add(m);W.cueYomi=m;
+  }
+  if(W.cueFlagData){
+    const pos=[],color=[],uv=[],idx=[];
+    for(const f of W.cueFlagData){
+      const x=f.position.x-1.05,y=f.position.y-1.85,z=f.position.z,i=pos.length/3,col=f.material.color;
+      pos.push(x,y,z,x+2.1,y,z,x+2.1,y+3.7,z,x,y+3.7,z);
+      for(let j=0;j<4;j++)color.push(col.r,col.g,col.b);
+      uv.push(0,0,1,0,1,1,0,1);idx.push(i,i+1,i+2,i,i+2,i+3);
+      W.group.remove(f);f.geometry.dispose();
+    }
+    const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('color',new THREE.Float32BufferAttribute(color,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeBoundingSphere();geo.boundingSphere.radius+=3;
+    const m=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({map:W.cueFlagData[0].material.map,vertexColors:true,side:THREE.DoubleSide}));m.userData.noMerge=true;W.group.add(m);
+    W.cueFlags={mesh:m,base:new Float32Array(pos)};W.cueFlagData=null;
+  }
   W.playerSpawns=[{...runtime.player}];
   W.ghostSpawns=runtime.enemies.map(p=>({...p}));
   W.arenaReturns=(runtime.returns||[]).map(p=>({...p}));
@@ -18908,6 +19113,7 @@ function startWorld(){if(booting)return;booting=true;performance.mark("start-tap
      ghostType:ghostTypeById("chaser")});
 }
 function startGame(mapKey,level,opts){
+  challenge.lastDamageDetail=null;if($("deathDetail"))$("deathDetail").textContent="";
   initAudio();sndClick();
   opts=opts||{};
   game.mapKey=mapKey;game.level=level;
@@ -18991,6 +19197,7 @@ function startGame(mapKey,level,opts){
   })().catch(issue);
 }
 function endGame(won){
+  resetStageCues();resetCombatFeedback();
   game.mode="lost";bgmPause();
   challenge.areaTransitioning=false;
   document.body.classList.remove("playing");
@@ -19007,6 +19214,7 @@ function endGame(won){
   $("heroFigure").classList.remove("on");
 }
 function toTitle(){
+  resetStageCues();resetCombatFeedback();
   clearRoadScene();
   $("front").hidden=false;bgmPause();
   /* leaving a pause for the title thaws the audio the
@@ -19065,6 +19273,7 @@ function clearHeldInput(){
    BGM decks pause, and the audio context suspends so
    ambience and scheduled effects hold where they are */
 function pauseGame(){
+  resetCombatFeedback();
   if(game.mode!=="playing")return;
   clearHeldInput();
   game.mode="paused";routeMenu();updateKillTally();
@@ -19807,7 +20016,9 @@ function frame(ts){
       updateGhostVisual(frame._gvDt,time,visualDist);frame._gvDt=0;
     }
     updateBreathMist(dt,dist);
+    updateStageCues(dt);
     updatePrecip(dt,time);
+    flushCombatFeedback();
     updateWeaponVisual(dt,time);
     if(W.fogPatches&&(game.frameNo%2===0))W.fogPatches.forEach(function(fp){
       fp.mesh.position.x=fp.baseX+Math.sin(time*0.05+fp.seed)*2.6;
@@ -19858,7 +20069,9 @@ function frame(ts){
     var hemiF=inGame?1.14:menuBoost;
     var moonF=inGame?1.02:menuBoost*0.85;
     if(W.skyMat){var skyV=inGame?0.8:1;
-      W.skyMat.color.setRGB(skyV,skyV,skyV);}
+      const band=stageCue?.id==='shurakai'?stageCue.arena:0;
+      const rgb=stageSkyBands[band||0];
+      W.skyMat.color.setRGB(skyV*rgb[0],skyV*rgb[1],skyV*rgb[2]);}
     /* visible, not just intensity 0: an invisible light leaves the
        shader entirely, so play does not pay for the menu fill */
     menuFill.visible=(game.mode==="title"||game.mode==="menu"||
@@ -20717,7 +20930,7 @@ function resolveArt(a){
        hunt.rootUntil=game.elapsed+.7;hunt.bindReady=game.elapsed+12;
        sndAtkBeam(g,g.distNow);
      }
-   }else challengeDamagePlayer(g,key,a.def.mul||(key==='meteor'?1.55:1));
+   }else challengeDamagePlayer(g,key,a.def.mul||(key==='meteor'?1.55:1),a.spec.skill);
  }
  if(key!=='bind')for(let i=_shikiList.length-1;i>=0;i--){
    const sh=_shikiList[i];
@@ -21030,7 +21243,7 @@ function nightFx(){
    g.addColorStop(0,'rgba('+col+','+a+')');g.addColorStop(.24,'rgba('+col+','+a*.35+')');g.addColorStop(1,'rgba('+col+',0)');
    c.fillStyle=g;c.fillRect(X-R,Y-R,R*2,R*2);
  }
- if(challenge.areaIndex===0&&player.z<-72&&Math.abs(player.x)<10){
+ if(!W.mapRuntime&&challenge.areaIndex===0&&player.z<-72&&Math.abs(player.x)<10){
   if(player.z<-144.58){
     for(let x of [3.01,4.55]){
       aura(x,.73,-144.62,.97,'255,42,12',.73);
@@ -21065,7 +21278,7 @@ function nightFx(){
    }
   }
  }
- if(hunt.layer&&challenge.boss){
+ if(!W.mapRuntime&&hunt.layer&&challenge.boss){
   const a=challenge.areaIndex*Math.PI/3,b=challenge.boss;
   if(hunt.chapter===6)for(let j=0;j<12;j++)for(const u of [-3.65,3.65]){
     let v=j*3.1-23.42;
@@ -21075,7 +21288,7 @@ function nightFx(){
  for(let g of challenge.ghosts){
   if(g.dead||g.distNow>35||(!g.isBoss&&g.atkPhase!==1))continue;
   if(!hasLOS(player.x,player.z,g.x,g.z))continue;
-  if(g.isBoss)aura(g.x,2,g.z,4.2,'255,27,10',.46);
+  if(g.isBoss&&!softwareGL&&(perfStats.autoStage||0)<2)aura(g.x,2,g.z,4.2,'255,27,10',.46);
   if(g.atkPhase===1)aura(g.x,1.4*g.scaleY,g.z,.74,'255,85,20',.93);
  }
 
@@ -21504,7 +21717,9 @@ function syncHunt(){
    tip='中央の輪に立つと本編へ戻る　／　あと '+
      Math.max(0,Math.round(Math.hypot(player.x,player.z)))+' m';
  if(danger?.atkDef?.area)tip=danger.atkDef.hint;
- if(hunt.arts?.length)tip=kindOf(hunt.arts[0].g).name+"・"+hunt.arts[0].spec.skill+'　'+hunt.arts[0].def.label.split('　')[1]+(hunt.artQueue?.length?'　（待機'+hunt.artQueue.length+'）':'');
+ let threatArt=null,soon=Infinity;
+ for(const a of hunt.arts||[]){const left=a.start+a.def.delay-t;if(left>=0&&left<soon&&inArt(a,player)){soon=left;threatArt=a;}}
+ if(threatArt)tip=kindOf(threatArt.g).name+"・"+threatArt.spec.skill+'　'+(threatArt.line?'横へ':'円の外へ');
  if(hunt.rootUntil>t)tip='金縛り　攻撃可能　'+(hunt.rootUntil-t).toFixed(1)+'秒';
  $('huntTip').textContent=tip;
 }
@@ -21968,7 +22183,21 @@ const apparitions=(()=>{
    const shade=part(root,once('footprint',()=>new T.PlaneGeometry(1,1)),
      once('shadow',()=>new T.MeshBasicMaterial({color:0x020105,map:softDotTexture(),transparent:true,opacity:.78,depthWrite:false})),0,.026,0);
    shade.rotation.x=-PI/2;shade.scale.set(k==='tough'?4:2.05,k==='swift'?3.4:1.56,1);
-   return {root,head,animate(t,w,yaw,step,walk,rank,boss){
+   // Rank-specific single batch silhouette on the original three rigs.
+   if(!gold&&rank>1&&['normal','swift','brute'].includes(k)){
+     const n=rank===2?2:rank===3?5:rank===4?3:2;
+     const geo=once('rankShape:'+k+rank,()=>rank===5?new T.TorusGeometry(.39,.045,5,16,Math.PI*1.5):rank===3?new T.ConeGeometry(.085,.55,5):new T.BoxGeometry(.15,.52,.11));
+     const ornament=new T.InstancedMesh(geo,rank===5?blood:ink,n),obj=new T.Object3D();
+     body.add(ornament);ornament.frustumCulled=false;
+     for(let i=0;i<n;i++){
+       const side=i%2?1:-1;
+       obj.position.set(k==='swift'?side*.32:side*(.33+(i%3)*.13),k==='swift'?1.55+(i%3)*.07:k==='brute'?1.7+i*.12:1.45+i*.13,k==='swift'?(i-(n-1)/2)*.22:rank===5?-.28:.19);
+       obj.rotation.set(k==='swift'?.35:0,side*.2,side*(rank===2?.65:.24));
+       obj.scale.setScalar(rank===5?1.55:1);obj.updateMatrix();ornament.setMatrixAt(i,obj.matrix);
+     }ornament.instanceMatrix.needsUpdate=true;
+     motions.push((t,b,w)=>{ ornament.rotation.z=.08*b+.2*w; });
+   }
+   return {root,head,ownedMaterials:[accent],animate(t,w,yaw,step,walk,rank,boss){
      const b=sin(t*2.37+.51*sin(t*.87))*.63+.37*sin(t*4.12);
      const tint=gold?0xffdc85:boss?0xb24c42:RANK_COLORS[rank-1];
      for(const m of tints){m.color.setHex(tint).multiplyScalar(gold?1:.53);m.emissive.copy(m.color)}
@@ -21977,9 +22206,13 @@ const apparitions=(()=>{
  }
  const enabled=!!renderer.getContext&&query.get('classic')!=='1';
  const layer=new T.Group();layer.name='apparitions';layer.visible=false;scene.add(layer);
+ function releaseVisualRig(a){
+   a.root.removeFromParent?.();if(a.root.parent)a.root.parent.remove(a.root);
+   a.root.traverse(o=>{if(o.isInstancedMesh)o.dispose?.();});for(const m of a.ownedMaterials||[])m.dispose();
+ }
  function acquire(k,low,rank=1,detail=2){
    const custom=window.ToukokuEnemyVisuals?.supports(k);
-   const id=custom?k+':'+rank+':'+detail:k+low;
+   const id=k!=='god'?k+':'+rank+':'+detail:k+low;
    if(!pools.has(id))pools.set(id,{items:[],cursor:0});
    const pool=pools.get(id),i=pool.cursor++;
    if(!pool.items[i]){
@@ -21992,6 +22225,7 @@ const apparitions=(()=>{
    if(!enabled||!challenge.active){moveFaces();renderScene();return}
    for(const pool of pools.values())pool.cursor=0;
    layer.visible=true;
+   let fine=0;const fineMax=[2,1,1,0][softwareGL?3:(perfStats.autoStage||0)];
    try{
      for(const g of challenge.ghosts){
        const o=g.obj;
@@ -22000,18 +22234,20 @@ const apparitions=(()=>{
        if(!keys.includes(k))continue;
        const low=g.renderKind==='lod';
        const rank=g.profile?.rank||1;
-       const detail=low||g.distNow>24?0:(g.renderKind==='main'||g.isBoss&&g.distNow<10)?2:1;
-       const a=acquire(k,low,rank,detail),r=a.root;
+       const detail=low||g.distNow>24?0:(g.distNow<=8*(g.isBoss?2:1)&&fine<fineMax?(fine++,2):1);
+       const a=acquire(k,k==='god'?low:detail===0,rank,detail),r=a.root;
        hidden.push(o);shown.push(r);o.visible=false;r.visible=true;
        let st=pose.get(g);
        const now=game.elapsed,angle=Math.atan2(player.x-g.x,player.z-g.z)-g.ry;
        const target=clamp(Math.atan2(sin(angle),cos(angle)),k==='swift'?-2.75:-1.45,k==='swift'?2.75:1.45);
-       if(!st||st.k!==k||now<st.last){
-         st={k,last:now,time:g.index*1.73,step:0,yaw:target,ry:g.ry,wind:0,walk:0};pose.set(g,st)
+       if(!st||st.k!==k||now<st.last||st.generation!==g.respawnCount){
+         st={k,generation:g.respawnCount,last:now,time:g.index*1.73,step:0,yaw:target,ry:g.ry,wind:0,walk:0};pose.set(g,st)
        }
        const dt=clamp(now-st.last,0,.15);st.last=now;
-       if(!(k==='still'&&g.watched)){
-         st.wind+=((g.atkPhase===1||g.casting?1:0)-st.wind)*(1-exp(-13*dt));
+       if(!(k==='still'&&g.watched&&!(g.lureUntil>now)&&!g.isBoss)){
+         let wind=g.atkPhase===1?clamp(1-g.atkT/Math.max(.01,g.atkDef?.windup||.6),0,1):0;
+         if(g.casting){for(const a of hunt.arts||[])if(a.g===g&&!a.fired)wind=Math.max(wind,clamp((now-a.start)/Math.max(.01,a.def.delay),0,1));}
+         st.wind+=((k==='god'?(g.atkPhase===1||g.casting?1:0):wind)-st.wind)*(1-exp(-13*dt));
          st.time+=dt;st.walk+=(min(1,(g.speedNow||0)/2)-st.walk)*(1-exp(-10*dt));
          st.step+=dt*(k==='swift'?11:k==='brute'?4:6)*st.walk;
          st.yaw+=(target-st.yaw)*(1-exp(-10*dt));st.ry+=Math.atan2(sin(g.ry-st.ry),cos(g.ry-st.ry))*(1-exp(-16*dt))
@@ -22021,12 +22257,13 @@ const apparitions=(()=>{
        // Offset only the rendering, never the actor, attack origin, or telegraph.
        const dx=g.x-camera.position.x,dz=g.z-camera.position.z,d=Math.hypot(dx,dz);
        const extension=({swift:1.15,screamer:1.12,normal:.61,still:.78,brute:.81,tough:.7,god:.61})[k]*g.scaleX+.16;
-       if(d>.001&&d<extension){
+       if(k==='god'&&d>.001&&d<extension){
          const offset=(extension-d)/d;r.position.x+=dx*offset;r.position.z+=dz*offset
        }
-       r.rotation.set(g.dead?o.rotation.x:0,st.ry,g.dead?o.rotation.z:0,'YXZ');
+       r.rotation.set(g.dead?o.rotation.x:0,k==='god'?st.ry:g.ry,g.dead?o.rotation.z:0,'YXZ');
+       if(k!=='god'&&!g.dead&&!g.watched&&!g.atkPhase&&!g.casting){const hit=clamp(1-(now-(g.visualHitAt??-9))/.16,0,1);r.rotation.z=.055*hit*Math.sin(g.visualHitDir||0);}
        r.scale.set(g.scaleX,g.scaleY,g.scaleX);
-       const hard=k==='tough'&&rank===1&&g.armorUntil>game.elapsed;
+       const hard=k==='tough'&&g.armorUntil>game.elapsed;
        if(hard){if(st.hardTime==null)st.hardTime=st.time}
        else st.hardTime=null;
        a.animate(st.time,st.wind,st.yaw,st.step,st.walk,rank,g.isBoss,{hard,hardTime:st.hardTime});
@@ -22036,7 +22273,9 @@ const apparitions=(()=>{
    }finally{
      for(const o of hidden)o.visible=true;
      for(const r of shown)r.visible=false;
-     shown.length=hidden.length=0;layer.visible=false
+     shown.length=hidden.length=0;layer.visible=false;
+     let spare=0;for(const pool of pools.values())spare+=pool.items.length-pool.cursor;
+     if(spare>8)for(const [id,pool] of pools){if(pool.items.length>pool.cursor){releaseVisualRig(pool.items.pop());if(!pool.items.length)pools.delete(id);break;}}
    }
  }
  // Standalone inspection stage. No gameplay state, saves, or spawns are changed.
@@ -22071,9 +22310,10 @@ const apparitions=(()=>{
      const custom=window.ToukokuEnemyVisuals?.supports(k);
      const height=(custom?window.ToukokuEnemyVisuals.height(k,rank):(k==='swift'?1.9:k==='screamer'?2.3:3.05))*y;
      const dist=[max(2.9,height*(k==='swift'?1.95:1.60)),1,3,5,10,20][$('distance').selectedIndex];
-     const modelKey=custom?k+':'+rank:k;
+     const modelKey=k!=='god'?k+':'+rank:k;
      if(!models[modelKey]){models[modelKey]=rig(k,false,rank,2);room.add(models[modelKey].root)}
      for(const id in models)models[id].root.visible=id===modelKey;
+     const idle=Object.keys(models).filter(id=>id!==modelKey);if(idle.length>1){const old=idle[0];releaseVisualRig(models[old]);delete models[old];}
      const a=models[modelKey],angle=Number($('turnView').value)*PI/180;
      const dt=min(.1,(ms-last)/1000);last=ms;
      if(!paused&&mode!==1&&!(mode===3&&k==='still'))clock+=dt;

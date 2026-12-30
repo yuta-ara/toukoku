@@ -72,8 +72,9 @@ ToukokuMaps.register('railway-memory',d=>{
       // Far roofline only: two pale layers of plain masses above the north
       // bank, no windows, no signs, nothing that can be approached.
       for(const [x,w,h] of [[16,18,8],[42,22,10],[70,20,7],[90,14,9]]){
-        B(x,1.5,w,h,3,silhouette,{y:h/2,collide:false,occlude:false,ao:false});
-        B(x,1.5,w+1.5,.7,3.8,concrete,{y:h+.35,collide:false,occlude:false,ao:false});
+        const wall=B(x,1.5,w,h,3,silhouette,{y:h/2,collide:false,occlude:false,ao:false});
+        const roof=B(x,1.5,w+1.5,.7,3.8,concrete,{y:h+.35,collide:false,occlude:false,ao:false});
+        if(x===42||x===70){wall.userData.noMerge=roof.userData.noMerge=true;(api.world.cueRoofs||(api.world.cueRoofs=[])).push(wall,roof);}
       }
       // A lower, broken inner embankment; the rails end against a mound.
       B(20,7,32,1.6,3,bank);B(80,7,32,1.6,3,bank);
