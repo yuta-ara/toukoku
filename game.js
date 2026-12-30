@@ -1615,6 +1615,8 @@ function updateLifeUI(){
   var fill=$("hpFill"),num=$("hpNum");
   if(fill)fill.style.width=(cur/max*100).toFixed(1)+"%";
   if(num)num.textContent="体力 "+fmtNum(cur)+"/"+fmtNum(max);
+  var hudNum=$("hpNumHud");
+  if(hudNum)hudNum.textContent="体力 "+fmtNum(cur)+"/"+fmtNum(max);
   var rv=$("reviveNum");
   if(rv){
     var left=(typeof challenge!=="undefined"&&
@@ -2235,11 +2237,16 @@ function drawEnemyHealth(c,w,h){
       g.barVisible=hasLOS(player.x,player.z,g.x,g.z);g.barAt=now;g.barUntil=now+.1;
     }
     if(!g.barVisible)continue;
-    const width=g.isBoss?66:Math.round(clamp(470/Math.max(1,g.distNow),20,44)),height=g.isBoss?5:3;
+    const width=g.isBoss?84:Math.round(clamp(560/Math.max(1,g.distNow),28,56)),height=g.isBoss?7:5;
     const x=Math.round((1+v.x)*w/2-width/2),y=Math.round((1-v.y)*h/2)-height;
     c.fillStyle='#080608de';c.fillRect(x-1,y-1,width+2,height+2);
     c.fillStyle=g.isBoss?'#ff4134':'#ff8870';
     c.fillRect(x,y,Math.max(1,Math.round(width*clamp(g.hp/g.maxHp,0,1))),height);
+    if(g.isBoss||(typeof hunt!=='undefined'&&hunt&&hunt.lastHit===g)){
+      c.font='700 13px system-ui,sans-serif';c.fillStyle='#fff3e6';
+      c.strokeText(kindOf(g).name+' Lv '+fmtNum(g.monsterLevel||1),x+width/2,y-3);
+      c.fillText(kindOf(g).name+' Lv '+fmtNum(g.monsterLevel||1),x+width/2,y-3);
+    }
   }
   c.restore()
 }
@@ -22176,10 +22183,11 @@ function syncHunt(){
    arrow.style.transform='rotate('+angle+'rad)';
    if(target.lastChild.nodeValue!==dist)target.lastChild.nodeValue=dist;
  }
- let focus=hunt.lastHit&&!hunt.lastHit.dead&&t-hunt.hitAt<2.5?hunt.lastHit:active&&b.distNow<31?b:null;
+ let focus=active?b:hunt.lastHit&&!hunt.lastHit.dead&&t-hunt.hitAt<4?hunt.lastHit:null;
+ if(!focus){let best=20;for(let g of challenge.ghosts)if(!g.dead&&g.distNow<best){best=g.distNow;focus=g}}
  let hp=$('enemyHealth');hp.hidden=!focus;
  if(focus){
-   const label=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+fmtNum(focus.monsterLevel||1);
+   const label=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+fmtNum(focus.monsterLevel||1)+'　体力 '+fmtNum(Math.max(0,Math.round(focus.hp)))+'/'+fmtNum(Math.round(focus.maxHp));
    if($('enemyName').textContent!==label)$('enemyName').textContent=label;
    $('enemyBar').style.width=(focus.hp/focus.maxHp*100)+'%';
    hp.classList.toggle('boss',focus.isBoss)
