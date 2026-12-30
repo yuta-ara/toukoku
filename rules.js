@@ -92,84 +92,128 @@ const HuntRules=(()=>{
  function speedScale(level){return 1+.22*(1-1/Math.sqrt(Math.max(1,level)))}
  function castChance(n,boss){return boss?Math.min(.74,.52+n*.022):Math.min(.44,.2+n*.024)}
  const arenaMax=999;
- // XP cost is piecewise linear by digit segment: levels
- // 1-9, 10-99, 100-999, 1000-9999, ... each segment's
- // slope (the per-level increase of the cost) doubles,
- // and the cost itself is continuous at every boundary.
- //   Lv1-9:     cost = 20 x Lv
- //   Lv10-99:   cost = 200 + 40 x (Lv-10)
- //   Lv100-999: cost = 3800 + 80 x (Lv-100)
- //   Lv1000-:   cost = 75800 + 160 x (Lv-1000), and so on.
- // All arithmetic is BigInt, so huge levels stay exact.
- // Segment d covers [10^d, 10^(d+1)) for d>=1, and [1,10)
- // for d=0; slope(d)=20*2^d; cost at the segment start is
- // built up segment by segment to keep continuity.
- function xpSegment(d){
-   let start=1n,cost=20n,slope=20n;
-   for(let j=1;j<=d;j++){
-     const next=10n**BigInt(j);
-     cost+=slope*(next-start);
-     start=next;slope*=2n;
+ // XP cost follows the player's formula: with n the
+ // number of digits of the level,
+ //   cost(Lv) = ceil(20 x Lv^(1+0.1n))
+ // (Lv1-9: exponent 1.1, Lv10-99: 1.2, Lv100-999: 1.3,
+ // and so on). The formula is used as written, so the
+ // cost jumps at digit boundaries instead of being
+ // smoothed: Lv99 -> 100 is 4964 -> 7963 (x1.60),
+ // Lv999 -> 1000 is 158660 -> 316979 (x2.00), and
+ // Lv9999 -> 10000 is 7961029 -> 20000000 (x2.51).
+ // Costs are exact (ceiling of the formula) up to
+ // Lv100000 via a prefix-sum table. Beyond that the
+ // cumulative threshold is the exact table value plus
+ // an Euler-Maclaurin integral of the same formula per
+ // digit segment, evaluated in log space and returned
+ // as a BigInt with about fifteen significant digits,
+ // so levels far past 1e10 (exponent above 2) neither
+ // overflow nor lose the shape of the curve. A single
+ // level's cost beyond the table is the formula itself
+ // evaluated the same way.
+ const XP_EXACT_LIMIT=100000;
+ let xpPrefix=null;
+ function xpCostFormula(level){
+   const n=level.toString().length;
+   if(level<BigInt(XP_EXACT_LIMIT)){
+     const l=Number(level);
+     return BigInt(Math.ceil(20*l**(1+.1*n)));
    }
-   return {start,cost,slope};
+   return bigFromLog10(Math.log10(20)+(1+.1*n)*log10Big(level));
  }
  function xpCost(L){
    const level=BigInt(L);
    if(level<1n)return 0n;
-   const d=level.toString().length-1;
-   const seg=xpSegment(d);
-   return seg.cost+seg.slope*(level-seg.start);
+   return xpCostFormula(level);
+ }
+ function log10Big(value){
+   const s=value.toString(),head=s.slice(0,15);
+   return Math.log10(Number(head))+(s.length-head.length);
+ }
+ function bigFromLog10(log){
+   if(!(log>0))return 0n;
+   if(log<15)return BigInt(Math.max(1,Math.round(10**log)));
+   const exp=Math.floor(log),mant=10**(log-exp);
+   return BigInt(String(Math.round(mant*1e14)))*10n**BigInt(exp-14);
+ }
+ // Approximate sum of 20*x^(1+0.1n) for x in [a,b), one
+ // digit segment at a time, as a BigInt. Terms are
+ // combined in log space so huge ranges stay finite.
+ function xpApproxSum(a,b){
+   let total=0n;
+   while(a<b){
+     const n=a.toString().length;
+     const segEnd=10n**BigInt(n);
+     const end=b<segEnd?b:segEnd;
+     const p=1+.1*n,la=log10Big(a),lb=log10Big(end);
+     const count=end-a;
+     if(count<=10000000n){
+       // Narrow range: integrate relative to f(a) so the
+       // huge integral terms do not cancel away precision.
+       const c=Number(count),r=c*10**(-la);
+       let factor=c;
+       if(r>0){
+         const lr=Math.log1p(r);
+         factor=c*Math.expm1((p+1)*lr)/((p+1)*r)
+           -.5*Math.expm1(p*lr);
+       }
+       total+=bigFromLog10(Math.log10(20)+p*la+Math.log10(factor));
+       a=end;continue;
+     }
+     const terms=[
+       [1,Math.log10(20/(p+1))+(p+1)*lb],
+       [-1,Math.log10(20/(p+1))+(p+1)*la],
+       [-1,Math.log10(10)+p*lb],
+       [1,Math.log10(10)+p*la],
+       [1,Math.log10(20*p/12)+(p-1)*lb],
+       [-1,Math.log10(20*p/12)+(p-1)*la]
+     ];
+     const peak=Math.max(...terms.map(t=>t[1]));
+     const scaled=terms.reduce((s,t)=>s+t[0]*10**(t[1]-peak),0);
+     if(scaled>0)total+=bigFromLog10(peak+Math.log10(scaled));
+     a=end;
+   }
+   return total;
+ }
+ function xpPrefixBuild(){
+   if(xpPrefix)return;
+   xpPrefix=[0n,0n];
+   let total=0n;
+   for(let i=1;i<XP_EXACT_LIMIT;i++){
+     total+=xpCostFormula(BigInt(i));
+     xpPrefix.push(total);
+   }
  }
  // Cumulative XP needed to reach level L from level 1:
- // sum of xpCost(i) for i=1..L-1, exact in BigInt.
+ // sum of xpCost(i) for i=1..L-1.
  function threshold(L){
    const level=BigInt(L);
    if(level<=1n)return 0n;
-   const d=level.toString().length-1;
-   let total=0n;
-   for(let j=0;j<d;j++){
-     const seg=xpSegment(j),next=xpSegment(j+1).start;
-     const n=next-seg.start;
-     total+=n*seg.cost+seg.slope*n*(n-1n)/2n;
-   }
-   const seg=xpSegment(d),n=level-seg.start;
-   total+=n*seg.cost+seg.slope*n*(n-1n)/2n;
-   return total;
- }
- function isqrt(value){
-   if(value<2n)return value;
-   let x=1n<<BigInt(Math.ceil(value.toString(2).length/2));
-   for(;;){
-     const next=(x+value/x)/2n;
-     if(next>=x)return x;
-     x=next;
-   }
+   xpPrefixBuild();
+   if(level<=BigInt(XP_EXACT_LIMIT))return xpPrefix[Number(level)];
+   return xpPrefix[XP_EXACT_LIMIT]
+     +xpApproxSum(BigInt(XP_EXACT_LIMIT),level);
  }
  function levelCost(L,n){
-   const level=BigInt(L);
-   return Number(threshold(level+BigInt(n))-threshold(level));
+   const level=BigInt(L),count=BigInt(n);
+   if(count<=0n)return 0;
+   if(level>=BigInt(XP_EXACT_LIMIT)&&count<=1000000n)
+     return Number(xpApproxSum(level,level+count));
+   return Number(threshold(level+count)-threshold(level));
  }
  function awardXp(L,amount){
-   const start=BigInt(L),total=threshold(start)+BigInt(amount);
-   // Find the digit segment whose cumulative range holds
-   // total, then solve the segment's quadratic exactly.
-   let d=0;
-   while(threshold(xpSegment(d+1).start)<=total)d++;
-   const seg=xpSegment(d);
-   let base=0n;
-   for(let j=0;j<d;j++){
-     const s=xpSegment(j),n=xpSegment(j+1).start-s.start;
-     base+=n*s.cost+s.slope*n*(n-1n)/2n;
+   const start=BigInt(L),progress=BigInt(amount);
+   if(progress<xpCost(start))return {level:start,xp:progress};
+   const total=threshold(start)+progress;
+   let lo=start,step=1n,hi=start+1n;
+   while(threshold(hi)<=total){
+     lo=hi;step*=2n;hi=start+step;
    }
-   const rem=total-base;
-   // Largest n with n*cost + slope*n*(n-1)/2 <= rem.
-   const b=2n*seg.cost-seg.slope;
-   let n=(isqrt(b*b+8n*seg.slope*rem)-b)/(2n*seg.slope);
-   const sumTo=k=>k*seg.cost+seg.slope*k*(k-1n)/2n;
-   while(sumTo(n+1n)<=rem)n++;
-   while(n>0n&&sumTo(n)>rem)n--;
-   const level=seg.start+n;
-   return {level,xp:total-threshold(level)};
+   while(lo+1n<hi){
+     const mid=(lo+hi)/2n;
+     if(threshold(mid)<=total)lo=mid;else hi=mid;
+   }
+   return {level:lo,xp:total-threshold(lo)};
  }
  function levelAt(xp){return Number(awardXp(1,Math.floor(xp)).level)}
  // Training uses one visible enemy level. Only the training
@@ -229,32 +273,19 @@ const HuntRules=(()=>{
      atk:Math.max(1,Math.round(profile.atk*mul))};
  }
  // XP is species weight times enemy level squared over
- // four hundred. The square is not decoration: the
- // level-up cost grows roughly with the square of the
- // level (digit segments), so XP proportional to enemy
- // level alone falls further behind every stage. The
- // divisor is the growth coefficient, and it is set
- // strict on purpose: it was four originally, then
- // eight, and both let a shikigami army farming far
- // stronger enemies jump levels at once and let the
- // story be cleared in order. At four hundred (one
- // hundred times the original coefficient), a
- // normal-density full clear of the story enters stage
- // 5 at about Lv6 against enemy Lv16 and stage 10 at
- // about Lv52 against enemy Lv512, ending near Lv99:
- // the story alone cannot be cleared. Levelling is
- // arena work. Arena waves at a held rank still catch
- // up by repetition (about eleven full waves at rank 5,
- // about thirty-four at rank 10, to reach the enemy
- // level from a straight run). The coefficient sits on
- // the XP side, not the cost side, so an existing save
- // keeps its level and stored XP exactly. The same
- // formula serves the arena at its displayed level, so
- // there is no separate arena XP base. Boss weight 50.
+ // four, one rule for story and arena, gods and bosses
+ // included (boss weight 50). The square matches the
+ // level-up cost growing faster than the level itself
+ // (see xpCost: 20 x Lv^(1+0.1n) by digit count), so
+ // same-level enemies keep paying for progress while
+ // far stronger enemies pay much more. Strictness sits
+ // on the cost side, not here: an earlier experiment
+ // divided XP by eight and then by four hundred, and
+ // both were reverted to the original four.
  function yieldXp(n,rank,arena,boss,weight){
    const level=arena?arenaFactor(rank):enemyLevel(n,rank,false);
    const value=boss?50:weight;
-   return Math.max(1,Math.round(value*level*level/400));
+   return Math.max(1,Math.round(value*level*level/4));
  }
  // Technique counts grow on a straight line, +1 per 100
  // levels, capped at 9999 for performance. Hit damage is
