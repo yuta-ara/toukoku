@@ -1621,7 +1621,7 @@ function updateLifeUI(){
       challenge.revivesLeft!=null)?
       clamp(challenge.revivesLeft,0,HERO_REVIVE_MAX):
       HERO_REVIVE_MAX;
-    rv.textContent="復活 残り"+left+"回";
+    rv.textContent="復活 "+left;
     rv.classList.toggle("none",left<=0);
   }
 }
@@ -1817,7 +1817,12 @@ function challengeRawSeconds(){
     (challenge.bonusSec||0);}
 function weaponLevel(){return arrowCount();}
 function updateHeroUI(pulse){
-  var need=xpNeed(hero.exact?.level??hero.level);
+  const level=hero.exact?.level??hero.level;
+  if(updateHeroUI._costLevel!==level){
+    updateHeroUI._need=xpNeed(level);
+    updateHeroUI._costLevel=level;
+  }
+  var need=updateHeroUI._need;
   var key=hero.level+"/"+Math.round(hero.xp*100)+"/"+need;
   if(updateHeroUI._key!==key){
     updateHeroUI._key=key;
@@ -2212,13 +2217,13 @@ function buildAreaBoundaryMarkers(){
   grp.add(sign);
   W.group.add(grp);
 }
-var _killBannerPending=null,_killBannerAt=0;
 function drawEnemyHealth(c,w,h){
-  const v=new THREE.Vector3(),now=game.elapsed;
+  const v=drawEnemyHealth.vector??=new THREE.Vector3(),now=game.elapsed;
   c.save();c.globalCompositeOperation='source-over';
   c.textAlign='center';c.textBaseline='bottom';c.lineJoin='round';c.lineWidth=3;c.strokeStyle='#07070bef';
   for(const g of challenge.ghosts){
     if(g.dead||!g.obj?.visible||!(g.maxHp>0)||(softwareGL&&g.distNow>=41))continue;
+    if(!g.isBoss&&(g.hp>=g.maxHp||g.distNow>28))continue;
     const face=apparitions.focus.get(g)||g.obj.faceRig?.face;
     if(face){
       v.setFromMatrixPosition(face.matrixWorld);
@@ -2232,10 +2237,6 @@ function drawEnemyHealth(c,w,h){
     if(!g.barVisible)continue;
     const width=g.isBoss?66:Math.round(clamp(470/Math.max(1,g.distNow),20,44)),height=g.isBoss?5:3;
     const x=Math.round((1+v.x)*w/2-width/2),y=Math.round((1-v.y)*h/2)-height;
-    const label='Lv '+fmtNum(g.monsterLevel||1),cx=x+width/2;
-    c.font=g.isBoss?'bold 13px sans-serif':'bold 11px sans-serif';
-    c.strokeText(label,cx,y-3);
-    c.fillStyle=g.isBoss?'#ffbaa0':'#fff5e0';c.fillText(label,cx,y-3);
     c.fillStyle='#080608de';c.fillRect(x-1,y-1,width+2,height+2);
     c.fillStyle=g.isBoss?'#ff4134':'#ff8870';
     c.fillRect(x,y,Math.max(1,Math.round(width*clamp(g.hp/g.maxHp,0,1))),height);
@@ -2257,27 +2258,12 @@ function updateKillTally(){
  }).join('');
  $('killTotal').textContent='合計 '+total+' 体';$('bossCount').textContent=boss;
 }
-/* a kill is named, large and brief, with that kind's
-   running count; rapid kills just replace the name, so
-   a bow fan never queues a backlog of banners */
-var bossBannerUntil=0;
-function showKillBanner(kd,count){
+/* Keep the full tally in pause. Only boss rewards interrupt combat. */
+function showKillBanner(kd){
   var el=$("killBanner");if(!el)return;
-  /* a fan killing fifty at once used to rebuild this
-     banner (and force a reflow) fifty times in a frame */
-  var nowMs=(typeof performance!=="undefined"?
-    performance.now():0);
-  if(!kd.bossKind&&nowMs-_killBannerAt<140){
-    _killBannerPending={kd:kd,count:count};return;}
-  _killBannerAt=nowMs;_killBannerPending=null;
-  /* the boss's name is never buried under a fan of
-     ordinary kills landing in the same second */
-  if(!kd.bossKind&&Date.now()<bossBannerUntil)return;
-  if(kd.bossKind)bossBannerUntil=Date.now()+2300;
   $("killBannerName").textContent=kd.name;
-  $("killBannerCount").textContent="+"+fmtNum(kd.bossKind?challenge.lastBossXp:challenge.lastTargetXp)+" EXP";
-  el.classList.toggle("boss",!!kd.bossKind);
-  el.classList.toggle("reward",!!kd.bossKind);
+  $("killBannerCount").textContent="+"+fmtNum(challenge.lastBossXp)+" EXP";
+  el.classList.add("boss","reward");
   el.classList.remove("show");
   void el.offsetWidth;
   el.classList.add("show");
@@ -2287,7 +2273,6 @@ function showKillBanner(kd,count){
    look), and again the first time she is actually seen */
 function showBossBanner(sub){
   var el=$("killBanner");if(!el)return;
-  bossBannerUntil=Date.now()+2300;
   $("killBannerName").textContent=
     CHALLENGE_KINDS.areaBoss.name;
   $("killBannerCount").textContent=sub||"";
@@ -2635,8 +2620,10 @@ function resetWeapon(keepRun){
 function armyName(){return HuntRules.jobs[selectedHero].summon;}
 function armyOrderName(){return selectedHero==='samurai'?HuntRules.samuraiArmy[_shikiOrder].name:SHIKI_ORDER_LABELS[_shikiOrder]}
 function syncArmyCount(){
-  const el=$('shikiCount');if(!el)return;el.hidden=false;
-  const label=armyName()+' '+shikiAliveCount()+' / '+SHIKI_MAX;
+  const el=$('shikiCount');if(!el)return;
+  const n=shikiAliveCount();
+  if(el.hidden!==(n===0))el.hidden=n===0;
+  const label=n+'体';
   if(el.textContent!==label)el.textContent=label;
 }
 function updateWeaponUI(){
@@ -4873,10 +4860,14 @@ function grantTemporary(type){
 }
 function updateTemporaryHud(){
  const el=$('tempStatus');if(!el)return;
- const time=game.elapsed,active=TEMP_BOONS.filter(b=>temporaryActive(b.key));
- const val=active.map(b=>b.name+' '+Math.ceil(hunt.temporary[b.key]-time)+'s').join('　');
+ const time=game.elapsed;
+ let val='';
+ for(const b of TEMP_BOONS){
+   const left=(hunt?.temporary?.[b.key]||0)-time;
+   if(left>0)val+=(val?' ':'')+b.name+'\u00a0'+Math.ceil(left)+'s';
+ }
  if(el.textContent!==val)el.textContent=val;
- el.hidden=!val;
+ if(el.hidden!==!val)el.hidden=!val;
 }
 function clearTemporary(){
  if(hunt)hunt.temporary={};
@@ -5603,6 +5594,7 @@ function strikeCrowd(g,def){
 function nearestShikigamiTo(g,maxR){
   if(!_shikiList.length)return null;
   var best=null,bd=maxR,bs=maxR,scanned=0;
+  const tauntR=g.isBoss?-1:(shikiCfg("knight").tauntR||0);
   var cx=Math.floor(g.x/8),cz=Math.floor(g.z/8);
   var cellR=Math.ceil(maxR/8);
   /* centre cell first, then rings outward, so a
@@ -5622,12 +5614,15 @@ function nearestShikigamiTo(g,maxR){
           if(++scanned>600)return best?{sh:best,d:bd}:null;
           var sh=cell[i];
           if(sh.gone||sh.hp<=0)continue;
-          var dd=dist2d(sh.x,sh.z,g.x,g.z);
+          const dx=sh.x-g.x,dz=sh.z-g.z,d2=dx*dx+dz*dz;
+          const canTaunt=sh.form==="knight"&&tauntR>=0&&d2<=tauntR*tauntR;
+          const limit=canTaunt?bs+6:bs;
+          if(limit<=0||d2>=limit*limit||d2>=maxR*maxR)continue;
+          var dd=Math.sqrt(d2);
           /* a knight inside 8m is named first: the shield
              draws the blow. Bosses are exempt — no forced
              retargeting on a boss, ever. */
-          var score=(sh.form==="knight"&&!g.isBoss&&
-            dd<=(shikiCfg(sh.form).tauntR||0))?dd-6:dd;
+          var score=canTaunt?dd-6:dd;
           if(score<bs&&dd<maxR){bs=score;bd=dd;best=sh;}
         }
       }
@@ -5965,8 +5960,11 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     if(g.exposed>game.elapsed)dmg=Math.min(Number.MAX_VALUE,dmg*1.65);
     if(source==="melee"&&!hasLOS(player.x,player.z,g.x,g.z))return false;
   }
-  if((source!=="shiki"&&source!=="clone"&&source!=="support")||!hunt.lastHit||game.elapsed-(hunt.heroHitAt??-9)>.6){hunt.lastHit=g;hunt.hitAt=game.elapsed;}
-  if(source!=="shiki"&&source!=="clone"&&source!=="support")hunt.heroHitAt=game.elapsed;
+  const allied=source==="shiki"||source==="clone"||source==="support";
+  if(!allied||((g.isBoss||g.distNow<=18)&&(!hunt.lastHit||game.elapsed-(hunt.heroHitAt??-9)>.6))){
+    hunt.lastHit=g;hunt.hitAt=game.elapsed;
+  }
+  if(!allied)hunt.heroHitAt=game.elapsed;
   g.hp=Math.max(0,g.hp-dmg/(g.statScale||1));weapon.hits++;
   recordCombatHit(g,style,attackId,hitX,hitY??hitAimY(g),hitZ);
   /* the boss at half life turns: a roar, fire gathering
@@ -5998,9 +5996,10 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     var bonus=0;
     weapon.kills++;
     challenge.kindKills=challenge.kindKills||{};
-    const defeated=recordKill(g);
+    recordKill(g);
     const paid=temporaryXp(g.xpValue);
-    challenge.lastTargetXp=paid;if(g.isBoss)challenge.lastBossXp=paid;showKillBanner(kd0,defeated);
+    challenge.lastTargetXp=paid;
+    if(g.isBoss){challenge.lastBossXp=paid;showKillBanner(kd0);}
     if(kd0.strong)challenge.strongKills=
       (challenge.strongKills||0)+1;
     challenge.bonusSec=(challenge.bonusSec||0)+bonus;
@@ -6430,9 +6429,6 @@ function updateChallenge(dt){
 
   updateBGM();
 
-  if(_killBannerPending){
-    var pend=_killBannerPending;_killBannerPending=null;
-    showKillBanner(pend.kd,pend.count);}
   var noiseR=challengeNoiseRadius();
   var speedMul=challengeSpeedMul();
   var nearest=null,nearestD=1e9;
@@ -8973,7 +8969,8 @@ var _shikiList=[],_shikiCastT=0,_shikiSummonCd=0;
 var _shikiPending=0,_shikiPendingQueue=[];
 var _shikiInit=false,_shikiMats=null,_shikiDeathToastAt=0;
 var _shikiShadowMats=null,_shikiSfxT=0,_shikiSfxN=0;
-var _shikiSepHash=new Map();
+var _shikiSepHash=new Map(),_armyGhostHash=new Map();
+var _armyCandidates=[],_armyDistances=[],_armyExtras=[],_armyStep=0;
 /* the coarse near grid enemy attacks pick from: a
    flat array of cells over the whole world, rebuilt
    by clearing only the cells that were used, so ten
@@ -9259,7 +9256,7 @@ function setShikiTarget(sh,g){
     sh.target._shikiClaim=
       Math.max(0,(sh.target._shikiClaim||1)-1);
   sh.target=g;
-  sh.seekOpening=false;sh.sightAt=0;
+  sh.seekOpening=false;sh.coverBlocked=false;sh.sightAt=0;
   if(_shikiOrder==="attack"||_shikiOrder==="normal"){sh.navPath=null;sh.navT=0;}
   if(g)g._shikiClaim=(g._shikiClaim||0)+1;
 }
@@ -9275,6 +9272,9 @@ function resetShikigamiArmy(){
   _shikiList=[];_shikiCastT=0;_shikiSummonCd=0;
   _shikiPending=0;_shikiPendingQueue=[];
   _shikiInit=false;_recallOnCast=false;guardField=null;shikiFocus=null;shikiRoutes.clear();
+  shikiHashClear(_armyGhostHash);shikiHashClear(_shikiSepHash);
+  _armyCandidates.length=_armyDistances.length=_armyExtras.length=0;
+  _shikiWounded=[];_shikiWoundedT=_shikiDensityT=0;
   /* every run starts on 通常 */
   _shikiOrder="normal";
 }
@@ -10760,7 +10760,7 @@ function spawnShikigami(announce,opts){
        view fade: one summoned at arm's length must
        never flash across her face for a frame */
     viewFade:0,fadeMats:null,fadeApplied:1,
-    _dPlayer:0,_lodApplied:false};
+    lastStepAt:game.elapsed,_dPlayer:0,_lodApplied:false};
   sh.layer=player.layer;sh.joinedAt=game.elapsed;placeShikiNearHero(sh,camYawNow());
   _shikiList.push(sh);
   var lodBud=shikiLodBudgets();
@@ -11319,7 +11319,7 @@ function shikiRoute(sh,x,z,time,spend){
 function resetShikiRoute(sh){
   sh.navPath=null;sh.navT=0;sh.navUrgent=false;sh.navBanG=null;
   sh.navStuckT=0;sh.navStuckX=sh.x;sh.navStuckZ=sh.z;
-  sh.wanderX=sh.wanderZ=null;sh.wanderT=0;sh.seekOpening=false;sh.sightAt=0;
+  sh.wanderX=sh.wanderZ=null;sh.wanderT=0;sh.seekOpening=false;sh.coverBlocked=false;sh.sightAt=0;
 }
 function shikiFormationSlot(idx){
   /* cached: at ten thousand the ring walk is fifty
@@ -11455,14 +11455,26 @@ function applyShikiLOD(sh,detail){
     if(sh.parts.arc2)sh.parts.arc2.visible=false;
   }
 }
+/* Enemies do not move during one army step. Terrain samples are
+   shared only within that step. Never reuse a ray after movement. */
+function armyGround(g){
+  if(g._groundStep!==_armyStep){
+    g._groundStep=_armyStep;g._armyGround=groundHeightAt(g.x,g.z);
+  }
+  return g._armyGround;
+}
+function armySight(sh,g){
+  if(sh._rayStep===_armyStep&&sh._rayGX===g.x&&sh._rayGZ===g.z&&sh._rayX===sh.x&&sh._rayZ===sh.z)
+    return sh._rayClear;
+  sh._rayStep=_armyStep;sh._rayGX=g.x;sh._rayGZ=g.z;sh._rayX=sh.x;sh._rayZ=sh.z;
+  return sh._rayClear=hasLOS(sh.x,sh.z,g.x,g.z);
+}
 function canShikiHit(sh,g,range){
   if(!g||g.dead)return false;
-  /* never strike through a floor: a body on another
-     level is not a target, however close in plan */
-  if(W.mapRuntime&&Math.abs(groundHeightAt(sh.x,sh.z)-
-     groundHeightAt(g.x,g.z))>3.2)return false;
-  return dist2d(g.x,g.z,sh.x,sh.z)<=(range||3)&&
-    hasLOS(sh.x,sh.z,g.x,g.z);
+  const dx=g.x-sh.x,dz=g.z-sh.z,r=range||3;
+  if(dx*dx+dz*dz>r*r)return false;
+  if(W.mapRuntime&&Math.abs(groundHeightAt(sh.x,sh.z)-armyGround(g))>3.2)return false;
+  return armySight(sh,g);
 }
 /* ---- role effects: one bounded pool for every form ----
    Beams, feathers, heal lights, claw marks, binding
@@ -11639,8 +11651,10 @@ function queueShikiDamage(g,amount,sh){
 }
 /* ghosts near a point, read from the shared 20m hash;
    the scan is capped so a dense map stays bounded */
-function shikiGhostsNear(x,z,r,hash,cap){
-  var out=[];
+function shikiGhostsNear(x,z,r,hash,cap,attacker,limit){
+  // Extra victims are consumed immediately, in cell order, up to the weapon cap.
+  const out=attacker?_armyExtras:[];
+  out.length=0;
   if(!hash)return out;
   var cx=Math.floor(x/20),cz=Math.floor(z/20);
   var cellR=Math.max(0,Math.ceil(r/20));
@@ -11652,7 +11666,12 @@ function shikiGhostsNear(x,z,r,hash,cap){
     for(var i=0;i<cell.length;i++){
       if(++scanned>(cap||256))return out;
       var g=cell[i];
-      if(!g.dead&&dist2d(g.x,g.z,x,z)<=r)out.push(g);
+      if(g.dead)continue;
+      const dx=g.x-x,dz=g.z-z;
+      if(dx*dx+dz*dz>r*r)continue;
+      if(attacker&&(g===attacker.target||!canShikiHit(attacker,g,r)))continue;
+      out.push(g);
+      if(attacker&&out.length>=limit)return out;
     }
   }
   return out;
@@ -11719,7 +11738,7 @@ function shikiRoleScore(sh,g,score){
       kindOf(g).chaseSpeed||0);
     score-=spd*6+(g.kind==="swift"?14:0);
   }else if(sh.form==="knight"){
-    var pd=dist2d(g.x,g.z,player.x,player.z);
+    var pd=g._armyDistance;
     if(pd<14)score-=(14-pd)*1.6;
     if(g.atkTargetSh&&
        shikiCfg(g.atkTargetSh.form).role==="rear")
@@ -11764,7 +11783,7 @@ function updateHumanAllyAttack(sh,cfg,dt,time,hash){
     sh.nearCd=Math.max(-dt,(sh.nearCd||0)-dt);
     if(sh.nearCd<=0&&canShikiHit(sh,g,4)){
       sh.nearCd+=.6;queueShikiDamage(g,48*level,sh);sh.atkT=sh.atkDur=.2;
-      const more=shikiGhostsNear(sh.x,sh.z,4,hash,16).filter(e=>e!==g&&canShikiHit(sh,e,4)).slice(0,6);
+      const more=shikiGhostsNear(sh.x,sh.z,4,hash,16,sh,6);
       for(const e of more)queueShikiDamage(e,48*level/more.length,sh);
     }
   }
@@ -11774,7 +11793,7 @@ function updateHumanAllyAttack(sh,cfg,dt,time,hash){
   queueShikiDamage(g,raw,sh);
   const extra=selectedHero==='ninja'?.3:cfg.extra,cap=selectedHero==='ninja'?2:cfg.cap;
   if(extra&&cap){
-    const more=shikiGhostsNear(sh.x,sh.z,selectedHero==='ninja'?36:cfg.range,hash,24).filter(e=>e!==g&&canShikiHit(sh,e,cfg.range)).slice(0,cap);
+    const more=shikiGhostsNear(sh.x,sh.z,cfg.range,hash,24,sh,cap);
     for(const e of more)queueShikiDamage(e,raw*extra/(selectedHero==='samurai'&&_shikiOrder==='attack'?cap:more.length),sh);
   }
   if(sh.body&&_shikiSfxN<5){_shikiSfxN++;if(selectedHero==='gun'||cfg.role==='rear')spawnShikiFx('beam',{x1:sh.x,y1:1.4,z1:sh.z,x2:g.x,y2:1.2,z2:g.z,dur:.1,radius:.05,opacity:.7,color:0xffd19a});}
@@ -11904,18 +11923,20 @@ function updateShikigami(dt){
   var guarding=_shikiOrder==="guard";
   const guard=guarding?guardSlots(yaw,time):null;
   var wandering=_shikiOrder==="wander"&&selectedHero!=="samurai";
-  var candG=[],candD=[];
-  var ghostHash=new Map();
+  ++_armyStep;
+  const focusSin=Math.sin(shikiFocusYaw),focusCos=Math.cos(shikiFocusYaw);
+  const candG=_armyCandidates,candD=_armyDistances,ghostHash=_armyGhostHash;
+  candG.length=candD.length=0;
+  shikiHashClear(ghostHash);
   for(var gi=0;gi<challenge.ghosts.length;gi++){
     var gg=challenge.ghosts[gi];
     if(gg.dead)continue;
     var gd=dist2d(gg.x,gg.z,player.x,player.z);
+    gg._armyDistance=gd;
     if(gd<=order.seekR){candG.push(gg);candD.push(gd);}
     var gkey=(Math.floor(gg.x/20)+64)*256+
       (Math.floor(gg.z/20)+64);
-    var gcell=ghostHash.get(gkey);
-    if(!gcell){gcell=[];ghostHash.set(gkey,gcell);}
-    gcell.push(gg);
+    shikiHashPush(ghostHash,gkey,gg);
   }
   /* the dispersion pool: the 48 least-claimed ghosts,
      refreshed each frame. A pick that only looked at
@@ -11924,41 +11945,27 @@ function updateShikigami(dt){
      her feet learns about an unclaimed ghost across
      the map. Claims move during the frame, so the
      list is a hint and the score reads live claims. */
-  refreshShikiSharedKnowledge(time,candG,ghostHash);
+  if(selectedHero==='onmyo')refreshShikiSharedKnowledge(time,candG,ghostHash);
   var lowClaim=null;
-  if(attacking&&!shikiFocus&&candG.length>64)
+  if(attacking&&!shikiFocus&&candG.length>96)
     lowClaim=candG.slice().sort(function(a,b){
       return (a._shikiClaim||0)-(b._shikiClaim||0);
     }).slice(0,48);
-  /* separation hash (1.2m cells) and the coarse hash
-     (8m cells) enemy attacks pick their one target
-     from; claim counts live on the ghosts themselves
-     (setShikiTarget), so picking never rescans the
-     army. At ten thousand the rebuild itself is the
-     cost, so it runs on a stride and separation
-     reads positions a few frames old, which nobody
-     can see in a crowd that size. */
-  var shikiHash=_shikiSepHash;
-  var hashStride=count>4000?4:(count>1500?2:1);
-  var hashFresh=(game.frameNo%hashStride)===0||count<400;
-  if(hashFresh){
-    shikiHashClear(shikiHash);
-    for(var hi=0;hi<count;hi++){
-      var hs=_shikiList[hi];
-      hs._dPlayer=dist2d(hs.x,hs.z,player.x,player.z);
-      /* only bodies that wear a shape separate from
-         each other; ten thousand lights overlapping
-         is a brighter light, not a physics problem */
-      if(hs.detail<3||count<=400)
-        shikiHashPush(shikiHash,
-          (Math.floor(hs.x/1.2)+512)*2048+
-            (Math.floor(hs.z/1.2)+512),hs);
-    }
-    rebuildShikiNearGrid();
-  }
+  /* Enemy targeting always sees the entire army. Only the small
+     separation grid can omit unrendered members in large groups. */
+  const shikiHash=_shikiSepHash;
+  shikiHashClear(shikiHash);
   _shikiLodT-=dt;
-  if(_shikiLodT<=0&&hashFresh){
-    _shikiLodT=count>2000?1.0:0.35;refreshShikiLOD();}
+  const refreshLod=_shikiLodT<=0;
+  for(var hi=0;hi<count;hi++){
+    var hs=_shikiList[hi];
+    if(refreshLod)hs._dPlayer=dist2d(hs.x,hs.z,player.x,player.z);
+    if(hs.detail<3||count<=400)
+      shikiHashPush(shikiHash,(Math.floor(hs.x/1.2)+512)*2048+
+        (Math.floor(hs.z/1.2)+512),hs);
+  }
+  rebuildShikiNearGrid();
+  if(refreshLod){_shikiLodT=.35;refreshShikiLOD();}
   /* target picks are budgeted a frame, the rest wait a
      frame or two, staggered, instead of landing as one
      frozen lump when a crowd crosses the seek radius.
@@ -11990,22 +11997,21 @@ function updateShikigami(dt){
   for(var idx=count-1;idx>=0;idx--){
     var sh=_shikiList[idx];
     if(!sh)continue;
-    var dPlayer=sh._dPlayer||0;
-    /* the far ranks move on a stepped clock that
-       stretches with the army, dt multiplied to
-       match: at light distance nobody can tell, and
-       cooldowns, strikes and damage all keep their
-       real rate because sdt carries the skipped
-       time. The nearest ranks always run full rate. */
+    // Stagger only undrawn travellers more aggressively at high counts.
+    // Pending hits, dashes and units near firing range keep the combat cadence.
     var sdt=dt;
     if(count>40&&sh.detail>=2){
-      var stride=sh.detail>=3?
-        (count>4000?8:(count>1500?4:(count>400?2:2))):
-        (count>4000?4:2);
-      if(((game.frameNo+sh.id)%stride))continue;
-      sdt=sh.lastStepAt==null?dt*stride:Math.min(.25,Math.max(dt,time-sh.lastStepAt));
+      let stride=2;
+      if(count>600&&!sh.body&&!sh.pending&&!(sh.dashT>0)&&!sh.healTarget&&sh.form!=="fox"){
+        const target=sh.target;
+        if(!target||dist2d(target.x,target.z,sh.x,sh.z)>shikiCfg(sh.form).range+5)stride=4;
+      }
+      const elapsed=sh.lastStepAt==null?dt:time-sh.lastStepAt;
+      if((_armyStep+sh.id)%stride&&elapsed<.12)continue;
+      sdt=Math.min(.25,Math.max(dt,elapsed));
     }
     sh.lastStepAt=time;
+    var dPlayer=refreshLod?sh._dPlayer:dist2d(sh.x,sh.z,player.x,player.z);
     /* no lifespan: a body stays until it falls or the
        ceiling returns it. Its life tracks her level
        as she grows. */
@@ -12025,7 +12031,7 @@ function updateShikigami(dt){
        radii are infinite, so only death ends a chase. */
     if(sh.target&&sh.target.dead)sh.pickT=0;
     if(sh.target&&(sh.target.dead||
-       dist2d(sh.target.x,sh.target.z,player.x,player.z)>
+       sh.target._armyDistance>
          order.leashR||dPlayer>order.returnR||
        ((guarding||wandering)&&
         dist2d(sh.target.x,sh.target.z,sh.x,sh.z)>
@@ -12054,6 +12060,7 @@ function updateShikigami(dt){
       }else{
         pickBudget--;
         var best=null,bs=Infinity,bestClaim=0,bestDist=0;
+        const pickY=W.mapRuntime?groundHeightAt(sh.x,sh.z):0;
         if(guarding||wandering){
           /* strike only what is already inside this
              body's own attack range; never chase */
@@ -12063,21 +12070,19 @@ function updateShikigami(dt){
           for(var ni=0;ni<nearPool.length;ni++){
             var ng=nearPool[ni];
             if(ng.dead)continue;
-            if(W.mapRuntime&&Math.abs(
-               groundHeightAt(sh.x,sh.z)-
-               groundHeightAt(ng.x,ng.z))>3.2)continue;
             var nClaim=ng._shikiClaim||0;
             if(sh.target===ng)nClaim--;
             var nd=dist2d(sh.x,sh.z,ng.x,ng.z);
-            var nScore=nd+7*Math.min(Math.max(0,nClaim),3)+
-              (hasLOS(sh.x,sh.z,ng.x,ng.z)?0:50);
+            var nScore=nd+7*Math.min(Math.max(0,nClaim),3);
+            if(nScore>=bs||(W.mapRuntime&&Math.abs(pickY-armyGround(ng))>3.2))continue;
+            if(!armySight(sh,ng))nScore+=50;
             if(nScore<bs){bs=nScore;best=ng;
               bestClaim=nClaim;bestDist=nd;}
           }
         }else if(attacking){
           var pool;
           if(shikiFocus){
-            pool=shikiFocus.filter(g=>!(g===sh.navBanG&&time<(sh.navBanUntil||0))&&Math.abs(groundHeightAt(sh.x,sh.z)-groundHeightAt(g.x,g.z))<=3.2);
+            pool=shikiFocus.filter(g=>!(g===sh.navBanG&&time<(sh.navBanUntil||0))&&(!W.mapRuntime||Math.abs(pickY-armyGround(g))<=3.2));
             if(!pool.length)pool=shikiGhostsNear(sh.x,sh.z,50,ghostHash,64);
           }else if(candG.length<=96){
             pool=candG;
@@ -12118,14 +12123,12 @@ function updateShikigami(dt){
             if(pg2.dead)continue;
             if(pg2===sh.navBanG&&time<(sh.navBanUntil||0))
               continue;
-            if(W.mapRuntime&&Math.abs(
-               groundHeightAt(sh.x,sh.z)-
-               groundHeightAt(pg2.x,pg2.z))>3.2)continue;
+            if(W.mapRuntime&&Math.abs(pickY-armyGround(pg2))>3.2)continue;
             var claimed=pg2._shikiClaim||0;
             if(sh.target===pg2)claimed--;
             var pd2=dist2d(sh.x,sh.z,pg2.x,pg2.z);
             var score=shikiRoleScore(sh,pg2,
-              pd2+14*Math.max(0,claimed)+(!shikiFocus?Math.max(0,(pg2.x-player.x)*Math.sin(shikiFocusYaw)+(pg2.z-player.z)*Math.cos(shikiFocusYaw))*.5:0));
+              pd2+14*Math.max(0,claimed)+(!shikiFocus?Math.max(0,(pg2.x-player.x)*focusSin+(pg2.z-player.z)*focusCos)*.5:0));
             if(score<bs){bs=score;best=pg2;
               bestClaim=claimed;bestDist=pd2;}
           }
@@ -12134,9 +12137,7 @@ function updateShikigami(dt){
             var pg3=candG[pi3];
             if(pg3===sh.navBanG&&time<(sh.navBanUntil||0))
               continue;
-            if(W.mapRuntime&&Math.abs(
-               groundHeightAt(sh.x,sh.z)-
-               groundHeightAt(pg3.x,pg3.z))>3.2)continue;
+            if(W.mapRuntime&&Math.abs(pickY-armyGround(pg3))>3.2)continue;
             var claimed3=pg3._shikiClaim||0;
             if(sh.target===pg3)claimed3--;
             var pd3=dist2d(sh.x,sh.z,pg3.x,pg3.z);
@@ -12210,7 +12211,8 @@ function updateShikigami(dt){
       var slotA=sh.orbitA+idx*2.399;
       var tdx=sh.x-sh.target.x,tdz=sh.z-sh.target.z;
       var tDist=Math.sqrt(tdx*tdx+tdz*tdz)||0.001;
-      if(selectedHero==='gun'&&canShikiHit(sh,sh.target,cfg.range)){tx=sh.x;tz=sh.z;}
+      // Steering uses the periodic cover probe below. Firing still tests the actual ray.
+      if(selectedHero==='gun'&&tDist<=cfg.range&&!sh.coverBlocked){tx=sh.x;tz=sh.z;}
       else if(sh.form==="knight"&&cfg.role==="front"){
         /* between the enemy and the player, shoulder to
            shoulder with the other knights on this enemy */
@@ -12244,7 +12246,7 @@ function updateShikigami(dt){
         var effStand=stand;
         if(tDist>=(cfg.minStand||6)&&tDist<=cfg.range-2&&
            (((game.frameNo+sh.id)%6)!==0||
-            hasLOS(sh.x,sh.z,sh.target.x,sh.target.z))){
+            armySight(sh,sh.target))){
           var strafe=sh.form==="crow"?0.55:0.22;
           tx=sh.x+(-tdz/tDist)*strafe*sh.orbitDir;
           tz=sh.z+(tdx/tDist)*strafe*sh.orbitDir;
@@ -12318,7 +12320,8 @@ function updateShikigami(dt){
       const enemy=sh.target,d=dist2d(sh.x,sh.z,enemy.x,enemy.z);
       if(time>=(sh.sightAt||0)){
         sh.sightAt=time+.2+(sh.id%7)*.025;
-        const blocked=d<=cfg.range+4&&!hasLOS(sh.x,sh.z,enemy.x,enemy.z);
+        const blocked=d<=cfg.range+4&&(!armySight(sh,enemy)||
+          (selectedHero==='gun'&&W.mapRuntime&&Math.abs(groundHeightAt(sh.x,sh.z)-armyGround(enemy))>3.2));
         sh.coverBlocked=blocked;
         const badSlot=dist2d(tx,tz,enemy.x,enemy.z)>cfg.range||
           pointBlocked(tx,tz,NAV_PAD,true);
@@ -12373,7 +12376,7 @@ function updateShikigami(dt){
         sh.dashCd=cfg.interval+0.45;
         sh.faceYaw=Math.atan2(sh.target.x-sh.x,
           sh.target.z-sh.z);
-        if(dPlayer<40)spawnHitBurst(sh.x,0.25,sh.z,7);
+        if(sh.body&&dPlayer<40)spawnHitBurst(sh.x,0.25,sh.z,7);
       }
     }
     if(sh.dashT>0&&sh.target){
@@ -12675,10 +12678,10 @@ function updateShikigami(dt){
             mainG=nearOni[0];canFire=true;
           }
         }
-        if(canFire&&!hasLOS(sh.x,sh.z,mainG.x,mainG.z))
+        if(canFire&&!armySight(sh,mainG))
           canFire=false;
       }else if(atkD<=cfg.range){
-        canFire=hasLOS(sh.x,sh.z,sh.target.x,sh.target.z);
+        canFire=armySight(sh,sh.target);
         if(canFire&&sh.form==="fox"&&!attacking){
           /* foxfire only when no wounded ally in support
              range is waiting for the heal (on attack the
@@ -12705,16 +12708,16 @@ function updateShikigami(dt){
         sh.faceYaw=Math.atan2(adx,adz);
         sh.pending={kind:"attack",g:mainG,t:cfg.hitDelay,
           dirX:adx/ad,dirZ:adz/ad};
-        if(sh.form==="dragon"){
+        if(sh.body&&sh.form==="dragon"){
           spawnShikiFx("charge",{sh:sh,x:sh.x,z:sh.z,
             dur:cfg.hitDelay,radius:1.15,opacity:0.95,
             color:0x2fe8c8});
-        }else if(sh.form==="crow"){
+        }else if(sh.body&&sh.form==="crow"){
           spawnShikiFx("feather",{x1:sh.x,y1:2.0,z1:sh.z,
             x2:mainG.x,y2:1.25,z2:mainG.z,target:mainG,
             dur:cfg.hitDelay,arc:0.35,opacity:0.95,
             color:0x241a38,spin:sh.id});
-        }else if(sh.form==="fox"){
+        }else if(sh.body&&sh.form==="fox"){
           spawnShikiFx("orb",{x1:sh.x,y1:1.0,z1:sh.z,
             x2:mainG.x,y2:1.25,z2:mainG.z,target:mainG,
             dur:cfg.hitDelay,arc:0.5,radius:0.55,
@@ -12726,9 +12729,9 @@ function updateShikigami(dt){
       sh.pending.t-=sdt;
       if(sh.pending.t<=0){
         var pend=sh.pending;sh.pending=null;
-        var sfxOk=_shikiSfxN<5;
+        var sfxOk=_shikiSfxN<5&&!!sh.body;
         var vol=clamp(1.05-dPlayer/20,0.12,0.6);
-        var pan=relPan(sh.x,sh.z)*0.7;
+        var pan=sfxOk?relPan(sh.x,sh.z)*0.7:0;
         if(pend.kind==="heal"){
           var healed=0;
           for(var hi2=0;hi2<pend.targets.length;hi2++){
@@ -12740,7 +12743,7 @@ function updateShikigami(dt){
             ht2.hp=Math.min(ht2.maxHp,
               ht2.hp+ht2.maxHp*cfg.healFrac);
             healed++;
-            spawnShikiFx("orb",{x1:sh.x,y1:1.0,z1:sh.z,
+            if(sh.body)spawnShikiFx("orb",{x1:sh.x,y1:1.0,z1:sh.z,
               x2:ht2.x,y2:1.1,z2:ht2.z,target:ht2,
               dur:0.45,arc:0.7,radius:0.5,opacity:0.9,
               color:0x9fe8a8});
@@ -12801,7 +12804,7 @@ function updateShikigami(dt){
                 var perp=Math.abs(rdx*pend.dirZ-
                   rdz*pend.dirX);
                 if(proj<0||proj>beamEnd||perp>1.7)continue;
-                if(!hasLOS(sh.x,sh.z,rg.x,rg.z))continue;
+                if(!armySight(sh,rg))continue;
                 rayHits.push({g:rg,proj:proj});
               }
               rayHits.sort(function(a,b){
@@ -12809,13 +12812,13 @@ function updateShikigami(dt){
               rayHits=rayHits.slice(0,cfg.pierce);
               var farHit=rayHits.length?
                 rayHits[rayHits.length-1].proj:beamEnd;
-              spawnShikiFx("beam",{x1:sh.x,y1:2.45,z1:sh.z,
+              if(sh.body)spawnShikiFx("beam",{x1:sh.x,y1:2.45,z1:sh.z,
                 x2:sh.x+pend.dirX*Math.max(farHit,2),
                 y2:1.25,
                 z2:sh.z+pend.dirZ*Math.max(farHit,2),
                 dur:0.26,radius:0.34,opacity:0.95,
                 color:0x2fe8c8});
-              spawnShikiFx("beam",{x1:sh.x,y1:2.45,z1:sh.z,
+              if(sh.body)spawnShikiFx("beam",{x1:sh.x,y1:2.45,z1:sh.z,
                 x2:sh.x+pend.dirX*Math.max(farHit,2),
                 y2:1.25,
                 z2:sh.z+pend.dirZ*Math.max(farHit,2),
@@ -12832,22 +12835,20 @@ function updateShikigami(dt){
             }else if(sh.form==="oni"){
               var areaCands=shikiGhostsNear(sh.x,sh.z,
                 cfg.areaR,ghostHash,256);
-              var areaHits=[];
-              for(var ai=0;ai<areaCands.length;ai++){
-                var ag=areaCands[ai];
-                if(hasLOS(sh.x,sh.z,ag.x,ag.z))
-                  areaHits.push(ag);
-              }
-              areaHits.sort(function(a,b){
+              areaCands.sort(function(a,b){
                 if(a===pg)return -1;
                 if(b===pg)return 1;
-                return dist2d(sh.x,sh.z,a.x,a.z)-
-                  dist2d(sh.x,sh.z,b.x,b.z);});
-              areaHits=areaHits.slice(0,cfg.areaCount);
-              spawnShikiFx("ring",{x:sh.x,z:sh.z,dur:0.5,
+                const ax=a.x-sh.x,az=a.z-sh.z,bx=b.x-sh.x,bz=b.z-sh.z;
+                return (ax*ax+az*az)-(bx*bx+bz*bz);});
+              var areaHits=[];
+              for(var ai=0;ai<areaCands.length&&areaHits.length<cfg.areaCount;ai++){
+                var ag=areaCands[ai];
+                if(armySight(sh,ag))areaHits.push(ag);
+              }
+              if(sh.body)spawnShikiFx("ring",{x:sh.x,z:sh.z,dur:0.5,
                 radius:cfg.areaR,opacity:0.75,
                 color:0xff7a3c});
-              spawnShikiFx("crack",{x:sh.x,z:sh.z,dur:1.1,
+              if(sh.body)spawnShikiFx("crack",{x:sh.x,z:sh.z,dur:1.1,
                 radius:cfg.areaR*0.72,opacity:0.4,
                 color:0x1c1210,spin:sh.id*1.7});
 
@@ -12862,10 +12863,10 @@ function updateShikigami(dt){
               pg._shikiSlowUntil=time+cfg.slowTime;
               pg._shikiSlowMul=pg.isBoss?
                 cfg.bossSlowMul:cfg.slowMul;
-              spawnShikiFx("beam",{x1:sh.x,y1:1.15,z1:sh.z,
+              if(sh.body)spawnShikiFx("beam",{x1:sh.x,y1:1.15,z1:sh.z,
                 x2:pg.x,y2:1.0,z2:pg.z,dur:0.34,
                 radius:0.2,opacity:0.8,color:0x51d88a});
-              spawnShikiFx("bind",{x:pg.x,z:pg.z,
+              if(sh.body)spawnShikiFx("bind",{x:pg.x,z:pg.z,
                 target:pg,dur:0.85,radius:1,opacity:0.9,
                 color:0x51d88a,spin:sh.id});
 
@@ -12876,7 +12877,7 @@ function updateShikigami(dt){
               var back=(bdx*bfx+bdz*bfz)/bd2<-0.35;
               queueShikiDamage(pg,baseAtk*
                 (back?cfg.backMul:1),sh);
-              for(var cli=-1;cli<=1;cli++)
+              if(sh.body)for(var cli=-1;cli<=1;cli++)
                 spawnShikiFx("claw",{
                   x:pg.x+bfz*cli*0.34,y1:1.25,
                   z:pg.z-bfx*cli*0.34,dur:0.34,
@@ -22103,9 +22104,9 @@ function routeMenu(){
    '修羅界は力尽きた時／クリア時に選べる';
  $('road').disabled=true;$('road').onclick=null;
  const job=HuntRules.jobs[selectedHero];
- $('techInfo').textContent=job.far.name+' ／ '+job.near.name+' ／ '+job.summon+' '+shikigamiCount()+'体ずつ（上限999）　遠・近は独立ON/OFF、召喚はタップ／上下左右で指揮';
+ $('techInfo').textContent=job.far.name+' ／ '+job.near.name+' ／ '+job.summon+'　'+armyOrderName()+'　'+shikiAliveCount()+' / '+SHIKI_MAX;
  $('techInfo').hidden=false;
- $('runInfo').textContent='第'+(hunt.chapter+1)+'面　'+routeName();
+ $('runInfo').textContent=mid?'修羅界':'第'+(hunt.chapter+1)+'面　'+routeName();
 }
 function crossroads(){
  runSavePhase="crossroads";saveRun();
@@ -22155,19 +22156,23 @@ function syncHunt(){
  const t=game.elapsed,b=challenge.boss,area=challenge.areaIndex,mid=area===ARENA_INDEX;
  updateTemporaryHud();
  let target=$('target'),active=b&&!b.dead;
- if(mid&&b?.dead&&b.respawnT>0)target.textContent='主と倒れた敵の復活まで '+Math.ceil(b.respawnT)+'秒';
- else if(mid)target.textContent='修行　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':challenge.arenaRank>=ARENA_RANK_MAX?' MAX':'　主を倒すと昇級');
- else if(!active){
-  target.textContent='制圧済み'
- }else guideTo(b,'第'+(hunt.chapter+1)+'面　'+routeName()+'　主');
- function guideTo(o,label){
-  let x=o.x-player.x,z=o.z-player.z,angle=player.yaw-Math.atan2(-x,-z);
-  target.innerHTML='<b style="transform:rotate('+angle+'rad)">▲</b>'+label+'　'+Math.round(Math.hypot(x,z))+' m'
+ if(mid||!active){
+   const status=!mid?'制圧済み':b?.dead&&b.respawnT>0?'再出現 '+Math.ceil(b.respawnT)+'秒':
+     '階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':challenge.arenaRank>=ARENA_RANK_MAX?' MAX':'')+'　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank));
+   if(target.firstElementChild||target.textContent!==status)target.textContent=status;
+ }else{
+   const x=b.x-player.x,z=b.z-player.z,angle=player.yaw-Math.atan2(-x,-z);
+   if(!target.firstElementChild)target.replaceChildren(document.createElement('b'),document.createTextNode(''));
+   const arrow=target.firstElementChild,dist='主 '+Math.round(Math.hypot(x,z))+' m';
+   if(!arrow.textContent)arrow.textContent='▲';
+   arrow.style.transform='rotate('+angle+'rad)';
+   if(target.lastChild.nodeValue!==dist)target.lastChild.nodeValue=dist;
  }
  let focus=hunt.lastHit&&!hunt.lastHit.dead&&t-hunt.hitAt<2.5?hunt.lastHit:active&&b.distNow<31?b:null;
  let hp=$('enemyHealth');hp.hidden=!focus;
  if(focus){
-   $('enemyName').textContent=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+fmtNum(focus.monsterLevel||1)+'　'+Math.ceil(focus.hp/focus.maxHp*100)+'%';
+   const label=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+fmtNum(focus.monsterLevel||1);
+   if($('enemyName').textContent!==label)$('enemyName').textContent=label;
    $('enemyBar').style.width=(focus.hp/focus.maxHp*100)+'%';
    hp.classList.toggle('boss',focus.isBoss)
  }
@@ -22180,23 +22185,22 @@ function syncHunt(){
    signal.classList.toggle('now',danger.atkT<=.31)
  }
  const chain=challenge.killStreak||0;
- let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':chain>=2?chain+'連撃　威力 ＋'+Math.min(6,chain-1)*3.5+'%':t<6?'赤い予兆を見たら横に移動':t<11?'修羅界は力尽きた時／クリア時に選べる':'';
- if(b&&!mid&&stageNo()>1&&hero.level<(b.monsterLevel||1)*.88&&t>=hunt.noticeUntil&&!danger)tip='格上　主 Lv '+fmtNum(b.monsterLevel||1)+'　／　力尽きるか面クリアで修羅界';
- if(b&&!mid&&!b.dead&&b.distNow<27&&t>=hunt.noticeUntil&&!danger){
-   tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<(b.monsterLevel||1)*.8?'主が硬い　力尽きるか面クリアで修羅界':'大技をかわして反撃'
- }
+ let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':chain>=2?chain+'連撃 ＋'+Math.min(6,chain-1)*3.5+'%':'';
+ if(active&&!mid&&b.distNow<27&&b.exposed>t&&t>=hunt.noticeUntil&&!danger)
+   tip='反撃の隙 '+(b.exposed-t).toFixed(1)+'秒';
  if(area===0&&!danger&&t<5&&t>=hunt.noticeUntil){
    tip=!weapon.autoFire?'近・遠をタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'
  }
- if(mid&&!danger&&Math.hypot(player.x,player.z)<40)
-   tip='中央の輪に立つと本編へ戻る　／　あと '+
-     Math.max(0,Math.round(Math.hypot(player.x,player.z)))+' m';
+ if(mid&&!danger&&t>=hunt.noticeUntil){
+   const distance=Math.hypot(player.x,player.z);
+   if(distance<40)tip=distance<=2.6?'輪の中に1秒で帰還':'帰還の輪 '+Math.round(distance)+' m';
+ }
  if(danger?.atkDef?.area)tip=danger.atkDef.hint;
  let threatArt=null,soon=Infinity;
  for(const a of hunt.arts||[]){const left=a.start+a.def.delay-t;if(left>=0&&left<soon&&inArt(a,player)){soon=left;threatArt=a;}}
  if(threatArt)tip=kindOf(threatArt.g).name+"・"+threatArt.spec.skill+'　'+(threatArt.line?'横へ':'円の外へ');
  if(hunt.rootUntil>t)tip='金縛り　攻撃可能　'+(hunt.rootUntil-t).toFixed(1)+'秒';
- $('huntTip').textContent=tip;
+ if($('huntTip').textContent!==tip)$('huntTip').textContent=tip;
 }
 
 // Render-only rigs. Keep simulation, attack markers and collision on the original objects.
