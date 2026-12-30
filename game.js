@@ -1690,7 +1690,8 @@ function heroAtkMul(){return 1;}
    pace (the dash clearly escapes her), while the swift
    kind at ~4.4-4.6m/s still runs the dash down, so a
    crowd with a swift in it can always close the ring. */
-function heroSpeedMul(){return 1.03**(hunt?.haste||0);}
+function allySpeedMul(){return 1.03**(hunt?.haste||0);}
+function heroSpeedMul(){return allySpeedMul()*(temporaryActive('temp_speed')?1.5:1);}
 /* growth is L x P for every hero (Lv10 = 10P):
    侍 life100 katana28 bow8 / レンジャー life90 gun8 /
    忍者 life70 shuriken9 kama22 /
@@ -4848,11 +4849,52 @@ const BOONS=[
 ];
 const SUPPLY_STYLE={heal:{glow:0x9fe8b4,ring:0xa8e6bc}};
 for(const b of BOONS)SUPPLY_STYLE[b.key]={glow:b.color,ring:b.color};
-/* Haste never drops: speed is chosen only from the story
-   boss reward. Drops and the arena boss reward draw from
-   the other four, keeping the boon total unchanged
-   (god 50% = 4 x 12.5%, anyone else 1% = 4 x 0.25%). */
+/* Permanent haste is still exclusive to the story boss reward. */
 const DROP_BOONS=BOONS.filter(b=>b.key!=='haste');
+const TEMP_BOONS=[
+ {key:'temp_power',name:'鬼神',desc:'攻撃力2倍',seconds:30,color:0xff725c},
+ {key:'temp_guard',name:'鉄壁',desc:'被ダメージ半減',seconds:30,color:0xe7c87a},
+ {key:'temp_speed',name:'神速',desc:'移動速度1.5倍',seconds:30,color:0x78dfff},
+ {key:'temp_rapid',name:'連射',desc:'攻撃間隔半減',seconds:30,color:0xf0a1ff},
+ {key:'temp_army',name:'軍神',desc:'召喚体の攻撃力2倍',seconds:30,color:0xc2a3ff},
+ {key:'temp_regen',name:'再生',desc:'毎秒HP3%回復',seconds:30,color:0x8ae8aa},
+ {key:'temp_invuln',name:'無敵',desc:'被ダメージ無効',seconds:5,color:0xffffff},
+ {key:'temp_xp',name:'悟り',desc:'経験値2倍',seconds:30,color:0x5ceacb}
+];
+const TEMP_BY_KEY=Object.fromEntries(TEMP_BOONS.map(b=>[b.key,b]));
+for(const b of TEMP_BOONS)SUPPLY_STYLE[b.key]={glow:b.color,ring:b.color};
+function temporaryActive(key){return (hunt?.temporary?.[key]||0)>(game?.elapsed||0);}
+function grantTemporary(type){
+ const b=TEMP_BY_KEY[type];if(!b)return;
+ hunt.temporary??={};
+ hunt.temporary[type]=game.elapsed+b.seconds;
+ notifyHunt(b.name+'　'+b.desc+'　'+b.seconds+'秒',1.5);
+ updateTemporaryHud();
+}
+function updateTemporaryHud(){
+ const el=$('tempStatus');if(!el)return;
+ const time=game.elapsed,active=TEMP_BOONS.filter(b=>temporaryActive(b.key));
+ const val=active.map(b=>b.name+' '+Math.ceil(hunt.temporary[b.key]-time)+'s').join('　');
+ if(el.textContent!==val)el.textContent=val;
+ el.hidden=!val;
+}
+function clearTemporary(){
+ if(hunt)hunt.temporary={};
+ updateTemporaryHud();
+}
+function updateTemporary(dt){
+ if(game.mode!=='playing'||!hunt?.temporary)return;
+ const until=hunt.temporary.temp_regen||0;
+ const duration=Math.max(0,Math.min(dt,until-(game.elapsed-dt)));
+ if(duration>0&&challenge.life>0&&challenge.life<challenge.lifeMax){
+   challenge.life=Math.min(challenge.lifeMax,challenge.life+challenge.lifeMax*.03*duration);
+ }
+}
+function temporaryXp(paid){
+ if(!temporaryActive('temp_xp'))return paid;
+ if(typeof paid==='bigint')return paid*2n;
+ return paid>Number.MAX_VALUE/2?BigInt(Math.round(paid))*2n:paid*2;
+}
 function boonTotal(key){
  const count=hunt[key],reduced=key==='armor'||key==='cooldown';
  const value=key==='blood'?count:100*(reduced?1-.97**count:1.03**count-1);
@@ -4926,31 +4968,29 @@ function spawnSupplyDrop(x,z,type){
   grp.position.set(x,0,z);
   scene.add(grp);
   challenge.drops.push({x:x,z:z,type:type,obj:grp,ring:ring,
-    t:rand(0,6),life:type==="heal"?30:60});
+    t:rand(0,6),life:30});
   challenge.dropsSpawned++;
 }
 function spawnEnemyDrop(x,z,god){
-  /* a god always drops: half heal, half a boon (12.5%
-     each of the four that drop; haste is not among them).
-     Anyone else's drop is 99% heal, 1% boon (0.25% each).
-     A boon is taken automatically the moment it drops;
-     healing lies on the ground for the hero alone and
-     vanishes after 30 seconds. */
-  const roll=Math.random(),heal=god?0.5:0.99;
+  // Conditional on the existing species-specific drop roll.
+  const roll=Math.random(),heal=god ? .30 : .599,tempCut=god ? .95 : .999;
   if(roll<heal){spawnSupplyDrop(x,z,'heal');return;}
-  const key=DROP_BOONS[Math.min(DROP_BOONS.length-1,
-    Math.floor((roll-heal)/((1-heal)/DROP_BOONS.length)))].key;
-  takeSupply(key);
-  challenge.dropsPicked++;
-  sndChime();
-  spawnHitBurst(x,0.7,z,14);
+  if(roll<tempCut){
+    const item=TEMP_BOONS[Math.floor(Math.random()*TEMP_BOONS.length)];
+    spawnSupplyDrop(x,z,item.key);return;
+  }
+  // Rare permanent blessings retain automatic acquisition.
+  const key=DROP_BOONS[Math.floor(Math.random()*DROP_BOONS.length)].key;
+  takeSupply(key);challenge.dropsPicked++;sndChime();
+  spawnHitBurst(x,0.7,z,8);
 }
 function supplyWanted(type){
   return type!=='heal'||challenge.life<challenge.lifeMax;
 }
 function takeSupply(type){
+  if(TEMP_BY_KEY[type]){grantTemporary(type);return;}
   if(type!=='heal'){
-    const boon=BOONS.find(b=>b.key===type);
+    const boon=BOONS.find(b=>b.key===type);if(!boon)return;
     grantBoon(type);
     notifyHunt(boon.name+' ＋1　'+boon.stat+' '+boonTotal(type),1.7);
     return;
@@ -4973,7 +5013,8 @@ function updateHealDrops(dt){
     if(!gone&&game.mode==="playing"&&
        supplyWanted(dr.type||"heal")&&
        (!player.hiddenMode&&
-         dist2d(player.x,player.z,dr.x,dr.z)<1.8)){
+         dist2d(player.x,player.z,dr.x,dr.z)<1.8&&
+          Math.abs(groundHeightAt(player.x,player.z)-groundHeightAt(dr.x,dr.z))<2.5)){
       takeSupply(dr.type||"heal");
       challenge.dropsPicked++;
       sndChime();
@@ -5914,6 +5955,8 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   if(g.armorUntil>game.elapsed)dmg*=.1; /* 硬化: 10分の1 */
   // Ferocity also buffs shikigami, shadow clones and support turrets, once per hit.
   dmg=HuntRules.damage(dmg,challenge.killStreak||0,hunt.ferocity);
+  const allySource=source==='shiki'||source==='clone'||source==='support';
+  if(temporaryActive(allySource?'temp_army':'temp_power'))dmg=Math.min(Number.MAX_VALUE,dmg*2);
   /* no under-level damage reduction anywhere: the level
      gap is the HP and attack gap itself. The one boss
      modifier left is the exposed window, a flat reward
@@ -5956,7 +5999,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     weapon.kills++;
     challenge.kindKills=challenge.kindKills||{};
     const defeated=recordKill(g);
-    const paid=g.xpValue;
+    const paid=temporaryXp(g.xpValue);
     challenge.lastTargetXp=paid;if(g.isBoss)challenge.lastBossXp=paid;showKillBanner(kd0,defeated);
     if(kd0.strong)challenge.strongKills=
       (challenge.strongKills||0)+1;
@@ -6037,6 +6080,7 @@ function lastDamageSummary(){const d=challenge.lastDamageDetail;return d?d.name+
 function heroRespawn(){
  resetSpecialInput();
  if(game.mode!=='playing'||hunt.pending.length)return false;
+ clearTemporary();
  const drill=challenge.areaIndex===6;
  if(!challenge.revivesLeft)return finishFall();
  runSavePhase="fallen";challenge.life=0;updateLifeUI();pauseGame();$('pauseScreen').classList.remove('on');
@@ -6128,7 +6172,7 @@ function resetAfterFall(){
    remain; the fourth death ends the run. */
 function challengeDamagePlayer(g,reason,dmgMul,skill){
   if(!challenge.active||game.mode!=="playing"||hunt.pending.length)return false;
-  if(game.grace>0||challenge.invulnT>0||playerProtected())
+  if(game.grace>0||challenge.invulnT>0||temporaryActive('temp_invuln')||playerProtected())
     return false;
   if((g.hitCd||0)>0)return false;
   if(player.hiddenMode&&player.hiddenEffective&&
@@ -6156,6 +6200,7 @@ function challengeDamagePlayer(g,reason,dmgMul,skill){
      reduction, so their full attack lands. */
   dmgTaken=Math.min(Number.MAX_VALUE,dmgTaken);
   dmgTaken=Math.max(1,Math.round(dmgTaken*(reason==="meteor"||reason==="gravehand"?1:Math.pow(.97,hunt.armor))));
+  if(temporaryActive('temp_guard'))dmgTaken=Math.max(1,Math.round(dmgTaken*.5));
   if(selectedHero==="samurai"&&game.elapsed-(weapon.lastIai??-Infinity)<=1&&reason!=="meteor"&&reason!=="gravehand"&&HuntRules.duel(g,player,challenge.ghosts))
     dmgTaken=Math.max(1,Math.round(dmgTaken*.8));
   hunt.damageReadyAt=game.elapsed+.35;
@@ -7962,7 +8007,8 @@ function updateWeaponTimers(dt){
   for(const slot of ['near','far']){
     const k=slot+'Left',w=HuntRules.jobs[selectedHero][slot];
     if(!weapon[slot+'On']||player.castT>0||_shikiCastT>0||hunt.pending.length)continue;
-    weapon[k]=Math.max(-dt,(weapon[k]||0)-dt);
+    const elapsed=dt*(temporaryActive('temp_rapid')?2:1);
+    weapon[k]=Math.max(-elapsed,(weapon[k]||0)-elapsed);
     if(weapon[k]>0)continue;
     if(fireHeroSlot(slot,w))weapon[k]+=w.t;
     else weapon[k]=0;
@@ -11837,7 +11883,7 @@ function updateShikigami(dt){
   var yaw=camYawNow();
   var count=_shikiList.length;
   var order=shikiOrder();
-  var spiritSpeedMul=heroSpeedMul();
+  var spiritSpeedMul=allySpeedMul();
   /* one pass over the ghosts per frame, shared by the
      whole army: who is inside the order's seek radius
      (guard: 12m of her; attack: every living ghost on
@@ -20324,6 +20370,7 @@ function frame(ts){
       for(var subI=0;subI<subSteps&&game.mode==="playing";subI++){
       dt=subDt;
       game.elapsed+=dt;
+      updateTemporary(dt);
       if(game.chaseWarnT>0)game.chaseWarnT-=dt;
       if(game.grace>0)game.grace-=dt;
       updatePlayer(dt);
@@ -22075,7 +22122,7 @@ function newHunt(){
  eraseArt();
  clearRoadScene();
  for(let kind of ["normal","brute","swift","tough","screamer","still"])faceAsset(kind,false);
- hunt={chapter:0,damageReadyAt:0,shield:0,chain:0,ferocity:0,blood:0,armor:0,haste:0,cooldown:0,pending:[],notice:'',noticeUntil:0,lastHit:null,hitAt:-9};
+ hunt={chapter:0,damageReadyAt:0,shield:0,chain:0,ferocity:0,blood:0,armor:0,haste:0,cooldown:0,temporary:{},pending:[],notice:'',noticeUntil:0,lastHit:null,hitAt:-9};
  $('fall').hidden=true;$('blessing').hidden=true;$('huntTip').textContent='';$('target').textContent='';
  $('enemyHealth').hidden=true;$('signal').hidden=true;
 }
@@ -22106,6 +22153,7 @@ function offerBlessing(){
 function syncHunt(){
  if(!hunt||!challenge.active)return;
  const t=game.elapsed,b=challenge.boss,area=challenge.areaIndex,mid=area===ARENA_INDEX;
+ updateTemporaryHud();
  let target=$('target'),active=b&&!b.dead;
  if(mid&&b?.dead&&b.respawnT>0)target.textContent='主と倒れた敵の復活まで '+Math.ceil(b.respawnT)+'秒';
  else if(mid)target.textContent='修行　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':challenge.arenaRank>=ARENA_RANK_MAX?' MAX':'　主を倒すと昇級');
