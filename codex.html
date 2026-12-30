@@ -47,7 +47,12 @@ iframe{display:block;width:100%;aspect-ratio:1.65;min-height:210px;border:0;back
 }
 </style></head><body><main><header><h1>逃刻　図鑑</h1><a href="index.html">タイトルへ戻る</a></header><nav><button data-tab="enemies" aria-selected="true">怪異図鑑</button><button data-tab="heroes" aria-selected="false">主人公</button><button data-tab="records" aria-selected="false">討伐・進行記録</button></nav>
 <section id="enemies"><div class="families" id="families"></div><div class="ranks" id="ranks"></div><div class="layout"><div class="viewer"><iframe title="怪異の3D鑑賞" id="model" style="visibility:hidden" allow="autoplay"></iframe><p>実際の戦闘用3Dモデル。照明・距離・向き・動作を変更できます。種族とランクは上のボタンから選択してください。</p><p id="modelStatus" role="status">3Dモデルを読み込み中… <a href="index.html?study=1" target="_blank" rel="noopener">鑑賞画面を直接開く</a></p></div><article class="sheet" id="enemyInfo"></article></div></section>
-<section id="heroes" hidden><div id="heroInfo" class="hero-grid"></div><p class="note">遠・近は独立した自動攻撃。1撃の威力は表の係数×Lv。近距離は攻撃間隔による補正を含む。召喚はタップ、命令は上下左右にスワイプ。全職999体まで、満員時は生存者を再集結。烈火・金剛・疾風は全召喚体に適用。隕石・引きずり込みは金剛無効。本編は面ごとに2倍、N周目の開始は前周最終面の10^(N−1)倍。修羅界は従来どおり。</p></section>
+<section id="heroes" hidden><div id="heroInfo" class="hero-grid"></div><p class="note">遠・近は独立した自動攻撃。1撃の威力は表の係数×Lv。近距離は攻撃間隔による補正を含む。召喚はタップ、命令は上下左右にスワイプ。全職999体まで、満員時は生存者を再集結。烈火・金剛・疾風は全召喚体に適用。隕石・引きずり込みは金剛無効。本編は面ごとに2倍、N周目の開始は前周最終面の10^(N−1)倍。修羅界は従来どおり。</p><h3>一時強化アイテム</h3>
+<p>通常敵のドロップ内訳は回復59.9%、一時強化40%、永続加護0.1%。神は回復30%、一時強化65%、永続加護5%。敵ごとのドロップ発生率は従来通り。神は必ずドロップ。</p>
+<p>一時強化は色付きの石を拾うと発動し、同種の効果は残り時間を更新、異種は併用可能。各種同確率。死亡・ブラウザ再開で一時効果は消える。永続加護とボス報酬は従来通り。</p>
+<div class="hero-grid">
+<p>鬼神　30秒　本人の攻撃2倍</p><p>鉄壁　30秒　本人の被ダメージ半減</p><p>神速　30秒　本人の移動速度1.5倍</p><p>連射　30秒　本人の遠近攻撃間隔半減</p><p>軍神　30秒　召喚体・支援攻撃2倍</p><p>再生　30秒　本人のHP毎秒3%回復</p><p>無敵　5秒　本人の被ダメージ無効</p><p>悟り　30秒　獲得経験値2倍</p>
+</div></section>
 <section id="records" hidden><h2>これまでの戦い</h2><div class="record-grid" id="recordStats"></div><p class="note">最高到達・最高レベル・討伐数をこの端末のブラウザに保存します。途中の戦闘状態を復元する機能ではありません。サイトデータの削除・シークレットモード・別端末には引き継がれません。デバッグ中の戦績は対象外です。</p><h3>主人公別最高レベル</h3><table class="table" id="jobRecords"></table><h3>怪異別累計討伐数</h3><table class="table" id="killRecords"></table></section></main>
 <script src="rules.js?v=jobs4"></script><script>
 'use strict';
@@ -102,7 +107,7 @@ function records(){
  $('jobRecords').innerHTML=H.map(([k,n])=>'<tr><td>'+n+'</td><td>'+num(r.jobs?.[k]||0)+'</td></tr>').join('');
  $('killRecords').innerHTML=HuntRules.enemies.map(e=>'<tr><td>'+familyName(e.family)+'　'+e.name+'</td><td>'+num(Number(r.kills?.[e.name]||0))+'</td></tr>').join('');
 }
-function selectTab(next){tab=next;for(const n of ['enemies','heroes','records'])$(n).hidden=n!==next;for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',String(b.dataset.tab===next));if(next==='enemies'){if(!loaded){model.src='index.html?study=1&v=jobs4';loaded=true}enemyRender()}else if(next==='records')records();}
+function selectTab(next){tab=next;for(const n of ['enemies','heroes','records'])$(n).hidden=n!==next;for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',String(b.dataset.tab===next));if(next==='enemies'){if(!loaded){model.src='index.html?study=1&v=temporary-boons1';loaded=true}enemyRender()}else if(next==='records')records();}
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b)selectTab(b.dataset.tab)};
 model.addEventListener('load',syncModel);setInterval(syncModel,500);
 selectTab(location.hash==='#records'?'records':location.hash==='#heroes'?'heroes':'enemies');
