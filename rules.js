@@ -218,18 +218,17 @@ const HuntRules=(()=>{
  function levelAt(xp){return Number(awardXp(1,Math.floor(xp)).level)}
  // Training uses one visible enemy level. Only the training
  // rank scales its stats and XP: enemy level is 2^rank with
- // five percent compound interest per rank on top, so
- // level = 2^rank x 1.05^rank (rank0=1, rank3=9, rank4=19,
- // rank10=1668, rank20=2782184, rank100 is about 131x
- // 2^100, roughly 1.67e32). Early ranks match the old digit
- // coefficient closely; the gap opens from about rank30.
+ // twenty percent compound interest per rank on top, so
+ // level = 2^rank x 1.20^rank (rank0=1, rank3=14, rank4=33,
+ // rank10=6340, rank20=40199887, rank100 is about 8.28e7x
+ // 2^100, roughly 1.05e38).
  // Enemy strength is that level times the species base
  // values, gods included. Capped at 1e308 so very high
  // ranks stay finite instead of Infinity.
  function arenaFactor(rank=0){
    const r=Math.max(0,Math.floor(rank||0));
    // Rounded so the displayed level is the real level.
-   return Math.min(1e308,Math.round(2**r*1.05**r));
+   return Math.min(1e308,Math.round(2**r*1.20**r));
  }
  function trainingProfile(index,cycle=1){
    // Arena species rank follows the story loop (周回), not
