@@ -60,7 +60,10 @@ async function prepare(){
    const res=await fetch(path);if(!res.ok)throw Error('HTTP '+res.status);
    return decoder.decodeAudioData(await res.arrayBuffer())
  })(),path);
- const jobs=[async()=>{firstMusic=await audio(BGM_TRACKS.area0)},...names.map(n=>()=>loadSurface(n)),
+ const jobs=[async()=>{
+   _sfxBufs.ritual=await audio('audio/ritual.mp3?v=1');
+   if(entryPending){entryPending=false;storyCue('start',.62)}
+ },async()=>{firstMusic=await audio(BGM_TRACKS.area0)},...names.map(n=>()=>loadSurface(n)),
  ...Object.entries(soundPaths).map(([key,path])=>async()=>{_sfxBufs[key]=await audio(path);_sfxReady++})];
  const count=jobs.length;
  await Promise.all(Array.from({length:4},async()=>{
@@ -5149,6 +5152,7 @@ function buildChallengeSearch(g){
   challenge.searchQueues=(challenge.searchQueues||0)+1;
 }
 function sndPresenceCue(g,d){
+  if(!enemyInView(g))return;
   /* a distant sign of her, placed where she is: a moan, a
      whisper, or two wet steps. Direction and rough distance
      only, quieter through walls; never a marker. */
@@ -5937,12 +5941,12 @@ function flushCombatFeedback(){
       }
     }
     if(q<3&&dist<20)spawnHitBurst(h.x,h.y,h.z,q===0?3:1);
-    if(combatVoices<[3,2,2,1][q]&&(!ally||!allyVoice)&&game.elapsed-(h.g._feedbackSoundAt??-9)>.09){
+    if(combatVoices<[2,2,1,1][q]&&(!ally||!allyVoice)&&game.elapsed-(h.g._feedbackSoundAt??-9)>.09&&enemyInView(h.g)){
       h.g._feedbackSoundAt=game.elapsed;combatVoices++;if(ally)allyVoice=true;
-      const pan=relPan(h.x,h.z)*.7,k=projectileKind(h.g);
-      const hz=h.hard?175:k==='tough'?110:k==='screamer'?240:k==='still'?680:h.style==='bullet'?510:h.style==='shuriken'?960:h.style==='ofuda'?420:h.style==='wave'?145:h.style==='arrow'?270:h.style==='shell'?90:320;
-      tone(hz,hz*.58,h.hard?.055:.045,h.style==='shuriken'?'triangle':'sine',ally?.025:.07,0,pan);
-      if(h.dead){tone(hz*.55,hz*.2,.12,'triangle',ally?.03:.08,0,pan);}
+      const pan=relPan(h.x,h.z)*.7;
+      const group=h.hard?'iron':hitKinds[h.style]||'crush';
+      const level=(ally?.28:.67)*clamp(1-dist/60,.42,1)*(h.n>1?1.1:1);
+      playSfx(group,level,pan,rand(.91,1.06));
     }
   }
   h.g=null;
@@ -6001,6 +6005,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   showHpGauge(g);
   // Feedback is aggregated once after physics; no remote camera impulses.
   if(g.hp<=0){
+    deathVoice(g);
     hideTelegraph(g);g.atkPhase=0;g.dead=true;g.deadT=0.8;
     // Only the training boss starts a clock. All other dead enemies wait.
     g.respawnT=0;
@@ -6039,7 +6044,6 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
       spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+1.6,g.z,70);
       game.shock=Math.max(game.shock,0.7);
       game.fovPulse=Math.max(game.fovPulse||0,0.9);
-      sndBell();
       if(g.areaIdx===ARENA_INDEX){
         g.respawnT=ARENA_RETURN_DELAY;
         /* no choice in the arena: one of the four dropping
@@ -6235,9 +6239,11 @@ function challengeDamagePlayer(g,reason,dmgMul,skill){
      and the impact sound already say the hit landed */
   game.hurtT=0.4;
   $("flash").style.opacity=0;
-  if(reason==="breath")sndBreath(true);
-  sndImpact(atk.id==="areaBoss"?1.7:atk.id==="brute"?1.45:
-    atk.id==="tough"?1.1:0.92);
+  if(dmgTaken>0){
+    if(challenge.life<=0)storyCue("hurt1",.8,.85);
+    else playSfx('playerPain',.83,0,({gun:.94,ninja:1.09,samurai:.86,onmyo:1.02})[selectedHero]||1);
+    playSfx('crush',.58,0,atk.id==='brute'?.72:.93);
+  }
   if(atk.id==="brute"||atk.id==="areaBoss")game.hurtT=0.55;
   ghost.x=g.x;ghost.z=g.z;ghost.ry=g.ry;
   if(challenge.life<=0){
@@ -6555,7 +6561,7 @@ function updateChallenge(dt){
       if(game.elapsed<2.85&&g.hp===g.maxHp&&d>3.2){
         const u=clamp((game.elapsed-1)/1.18,0,1);
         g.ry=.25+(Math.PI-.25)*u*u*(3-2*u);
-        if(u>.3&&!g.doorSound){sndDoor(d,relPan(g.x,g.z));g.doorSound=true}
+        if(u>.3&&!g.doorSound){if(enemyInView(g))sndDoor(d,relPan(g.x,g.z));g.doorSound=true}
         g.speedNow=0;return
       }
       g.atGate=false;g.wanderT=.7;g.tx=g.x;g.tz=g.z;
@@ -6645,7 +6651,7 @@ function updateChallenge(dt){
         g.state="chase";stats.detections++;g.repathT=0;
         if(!g.isBoss)chaseCount++;
         g.searchBuilt=false;g.searchQueue=null;
-        if(d<30)sndChaseStart();
+        if(d<30&&enemyInView(g))sndChaseStart();
         if(g.kind==="screamer")challengeScream(g);
         if(g.kind==="swift"&&d<30){
           g.swiftScreamCd=rand(6,11);
@@ -7595,7 +7601,7 @@ function updateChallenge(dt){
             g.awareness=1;g.seesNow=true;g.state="chase";
             g.lastX=player.x;g.lastZ=player.z;
             g.lastAgo=0;g.clueAgo=0;g.hideCheckT=0;
-            sndBreath(true);
+            if(enemyInView(g))sndBreath(true);
             if(dNow<=1.05)challengeDamagePlayer(g,"breath");
           }
         }else g.hideCheckT=Math.max(0,(g.hideCheckT||0)-stepDt*2);
@@ -7808,6 +7814,8 @@ function meleeRangeDmg(dx,dz,fx,fz,lv,stage=1){
   return katanaAtk(lv)*hits/waves;
 }
 function sndThrow(){
+  if(selectedHero==="samurai"){playSfx("snap",.44,0,.74);return}
+  if(selectedHero==="ninja"){playSfx("ring",.29,0,1.26);return}
   if(!playSfx("swish",0.42,0,1.35))
     noiseSweep(0.28,900,2400,0.07,"bandpass",0,null,null,2.4);
   playSfx("paper",0.16,0,1.6,null,0.02);
@@ -8112,7 +8120,7 @@ function updateRangerSupport(dt){
   q.t-=dt;if(q.t>0)return;weapon.supportPending=null;
   const hit=combatCandidates(q.x,q.z,q.r,0,0,360),g=hit.shift(),id=++weapon.shots;
   if(g){combatExtra(g,q.x,q.z,{extra:1,cap:q.cap},q.raw,'bullet',id,'support',hit);damageChallengeGhost(g,q.raw,false,1,q.x,q.z,'support','bullet',id);}
-  spawnHitBurst(q.x,groundHeightAt(q.x,q.z)+1,q.z,24);spawnShikiFx('ring',{x:q.x,z:q.z,radius:q.r,dur:.4,opacity:.8,color:0xff691e});sndImpact(1.5);
+  spawnHitBurst(q.x,groundHeightAt(q.x,q.z)+1,q.z,24);spawnShikiFx('ring',{x:q.x,z:q.z,radius:q.r,dur:.4,opacity:.8,color:0xff691e});if(g&&enemyInView(g))sndImpact(1.5);
 }
 /* ---- challenge gear: thrown bows ----
    
@@ -8279,7 +8287,8 @@ function syncArrowInstances(){
    Opposite of the bow: he keeps moving and keeps
    shooting; the cost is noise that calls everything. */
 function sndGunshot(){
-  if(!playSfx("gun",0.85,0,rand(0.96,1.04))){
+  if(playSfx("gun",0.85,0,rand(0.96,1.04)))return;
+  {
     noiseSweep(0.14,5200,700,0.34,"bandpass",0,null,null,1.4);
     noiseSweep(0.22,900,140,0.3,"lowpass",0.01);
   }
@@ -12794,7 +12803,7 @@ function updateShikigami(dt){
           if(pg&&!pg.dead&&
              canShikiHit(sh,pg,sh.form==="oni"?
                cfg.areaR:cfg.range)){
-            if(sfxOk){
+            if(sfxOk&&enemyInView(pg)){
               _shikiSfxN++;
               if(sh.form==="knight"){
                 if(!playSfx("slash",vol,pan,rand(0.95,1.1)))
@@ -13182,6 +13191,7 @@ function sndOrbLaunch(pan){
   }
 }
 function sndFlameCharge(g,d,dur){
+  if(!enemyInView(g))return;
   /* the warning: a rising roar placed where she stands,
      exactly as long as the fire takes to gather */
   dur=dur||0.92;
@@ -13415,8 +13425,10 @@ function launchOrb(g,targetSh,def){
   challenge.orbsLaunched=(challenge.orbsLaunched||0)+1;
   if(flame)challenge.flamesLaunched=
     (challenge.flamesLaunched||0)+1;
-  if(flame)sndFlameLaunch(spatialMix(g.x,g.z).pan);
-  else sndOrbLaunch(spatialMix(g.x,g.z).pan);
+  if(enemyInView(g)){
+    if(flame)sndFlameLaunch(spatialMix(g.x,g.z).pan);
+    else sndOrbLaunch(spatialMix(g.x,g.z).pan);
+  }
   spawnHitBurst(sx,sy,sz,flame?18:10);
 }
 function killOrb(i,cancelled){
@@ -14832,6 +14844,7 @@ function sndBowHit(pan){
 /* attack telegraph cues, one voice per kind */
 var _atkCueAt=0;
 function sndAtkCue(g,dist,kind){
+  if(!enemyInView(g))return;
   var now=(typeof performance!=="undefined"?performance.now():0);
   if(now-_atkCueAt<120)return;_atkCueAt=now;
   var pan=relPan(g.x,g.z)*0.8;
@@ -14854,6 +14867,7 @@ function sndAtkCue(g,dist,kind){
     noiseSweep(0.3,1800,900,0.1*v,"bandpass",0,pan);
 }
 function sndAtkSwing(g,dist,kind){
+  if(!enemyInView(g))return;
   var pan=relPan(g.x,g.z)*0.8;
   var v=clamp(1.1-dist/26,0.1,1);
   if(!playSfx("swish",0.55*v,pan,kind==="brute"?0.72:0.95))
@@ -14862,6 +14876,7 @@ function sndAtkSwing(g,dist,kind){
   if(kind==="brute")tone(84,36,0.4,"sine",0.3*v,0.03,pan);
 }
 function sndAtkSlam(g,dist){
+  if(!enemyInView(g))return;
   var pan=relPan(g.x,g.z)*0.8;
   var v=clamp(1.15-dist/30,0.12,1);
   playSfx("slam",0.75*v,pan,0.85);
@@ -14869,6 +14884,7 @@ function sndAtkSlam(g,dist){
   tone(72,30,0.55,"sine",0.42*v,0,pan);
 }
 function sndAtkCharge(g,dist){
+  if(!enemyInView(g))return;
   var pan=relPan(g.x,g.z)*0.8;
   var v=clamp(1.1-dist/28,0.12,1);
   if(!playSfx("monster",0.5*v,pan,1.25))
@@ -14876,6 +14892,7 @@ function sndAtkCharge(g,dist){
   noiseSweep(0.4,700,2600,0.1*v,"bandpass",0,pan,null,2);
 }
 function sndAtkBeam(g,dist){
+  if(!enemyInView(g))return;
   var pan=relPan(g.x,g.z)*0.8;
   var v=clamp(1.1-dist/34,0.12,1);
   if(!playSfx("beam",0.5*v,pan,0.92)){
@@ -14884,6 +14901,7 @@ function sndAtkBeam(g,dist){
   }
 }
 function sndAtkScream(g,dist){
+  if(!enemyInView(g))return;
   var pan=relPan(g.x,g.z)*0.8;
   var v=clamp(1.15-dist/30,0.12,1);
   if(!playSfx("scream2",0.62*v,pan,rand(0.98,1.08))){
@@ -14900,8 +14918,9 @@ function sndWeaponSwitch(kind){
     noiseHit(0.05,1900,0.1,"bandpass",0.14);
   }
 }
-var _hurtSndAt=0,_downSndAt=0;
+var _hurtSndAt=0;
 function sndGhostHurt(g){
+  if(!enemyInView(g))return;
   var now=(typeof performance!=="undefined"?performance.now():0);
   if(now-_hurtSndAt<90)return;_hurtSndAt=now;
   var pan=relPan(g.x,g.z)*0.7;
@@ -14922,6 +14941,7 @@ function sndGhostHurt(g){
   if(k&&k.id==="brute")tone(74,34,0.34,"sine",0.2,0,pan);
 }
 function sndScreamCall(g,dist){
+  if(!enemyInView(g))return;
   var pan=relPan(g.x,g.z)*0.8;
   var v=clamp(1.15-dist/85,0.12,1);
   if(!playSfx("ghostvoice",0.72*v,pan,rand(0.96,1.05))){
@@ -14938,6 +14958,7 @@ function sndScreamCall(g,dist){
    with distance, per-ghost cooldown in the AI. */
 var _swiftScreamAt=0;
 function sndSwiftScream(g,dist){
+  if(!enemyInView(g))return;
   if(!AC)return;
   var now=(typeof performance!=="undefined"?performance.now():0);
   if(now-_swiftScreamAt<2400)return;
@@ -14964,6 +14985,7 @@ function sndSwiftScream(g,dist){
    falls with distance, per-ghost cooldown in the AI. */
 var _wallGroanAt=0;
 function sndWallGroan(g,dist){
+  if(!enemyInView(g))return;
   if(!AC)return;
   var now=(typeof performance!=="undefined"?performance.now():0);
   if(now-_wallGroanAt<6000)return;
@@ -14982,39 +15004,6 @@ function sndWallGroan(g,dist){
 /* the kill sound changes with what died: pitch by kind,
    deeper with respawn level, brighter with the streak,
    and the boss gets a bell and a fall that fills the ear */
-function sndGhostDown(g){
-  var now=(typeof performance!=="undefined"?performance.now():0);
-  if(now-_downSndAt<130&&!(g&&g.isBoss))return;
-  _downSndAt=now;
-  var kind=g?attackKindOf(g):"normal";
-  var base={normal:1175,swift:1560,brute:620,tough:480,
-    screamer:1390,still:880}[kind]||1175;
-  var rank=g?Math.min(10,g.respawnCount||0):0;
-  base*=Math.pow(0.94,rank);
-  var streak=(typeof challenge!=="undefined"?
-    Math.min(12,challenge.killStreak||0):0);
-  base*=1+streak*0.03;
-  var pan=g?relPan(g.x,g.z)*0.7:0;
-  if(g&&g.isBoss){
-    playSfx("ghostvoice",0.8,pan,0.72);
-    playSfx("gong",0.7,pan,0.9,null,0.05);
-    tone(64,28,1.2,"sine",0.42,0,pan);
-    noiseSweep(1.5,2400,180,0.18,"bandpass",0,pan,null,1.6);
-    if(typeof sndBell==="function")sndBell();
-    return;
-  }
-  var downRate=clamp(base/1175,0.55,1.5);
-  if(!playSfx(kind==="screamer"?"scream2":"shade",
-      0.52,pan,downRate)){
-    tone(base,base*0.2,0.8,"sawtooth",0.15,0,pan);
-    noiseSweep(0.85,2600,500,0.15,"bandpass",0,pan,null,1.8);
-  }
-  playSfx("slime",0.3,pan,0.8,null,0.05);
-  noiseSweep(1.1,600,160,0.1,"lowpass",0.08,pan);
-  if(kind==="brute"||kind==="tough")
-    tone(70,30,0.5,"sine",0.3,0.02,pan);
-  if(streak>=5)tone(base*2,base*2.4,0.3,"triangle",0.07,0.1,pan);
-}
 
 /* ---- the rest of her: extra ghosts in free and story play ----
    One was too few and the stage felt empty, so the hunt is now a
@@ -16599,7 +16588,7 @@ function updateBreathMist(dt,dist){
    The ghost's wet bare feet are the centre of the soundscape. */
 var AC=null,masterGain=null,muffleFilter=null,noiseBuf=null,ambGains={};
 var ambBase={wind:0.026,rain:0,hum:0.004,drone:0.011};
-var settings={volume:.7,muted:false,quality:"high",sens:.85,shake:0,largeText:false};
+var settings={music:.8,volume:.7,muted:false,quality:"high",sens:.85,shake:0,largeText:false};
 try{settings.sens=clamp(+localStorage.toukokuSense||.85,.4,1.6)}catch{}
 settings.levelLook=true;
 try{settings.levelLook=localStorage.toukokuHorizon!=='off'}catch{}
@@ -16617,7 +16606,7 @@ $("sense").oninput=function(){settings.sens=this.value/100;try{localStorage.touk
    for the arena, one for being chased, one for the
    boss. Two audio elements crossfade; tracks load
    lazily on first use so the page opens light. */
-var BGM_VOL={chase:0.62,boss:0.66,area6:0.58};
+var BGM_VOL={chase:.93,boss:.96,drill:.86};
 var bgm={cur:null,want:null,wantSince:0,els:null,active:0,
   fadeTimer:null,lastCheck:0};
 function bgmEnsure(){
@@ -16627,8 +16616,8 @@ function bgmEnsure(){
     a.volume=0;return a;});
 }
 function bgmTargetVol(key){
-  var base=BGM_VOL[key]!=null?BGM_VOL[key]:0.54;
-  var v=base*(settings.muted?0:settings.volume);
+  var base=BGM_VOL[key]!=null?BGM_VOL[key]:.84;
+  var v=base*(settings.muted?0:settings.music);
   if(typeof game!=="undefined"&&game.mode==="paused")v*=0.3;
   if(typeof player!=="undefined"&&player.hiddenEffective)
     v*=0.55;
@@ -16649,7 +16638,7 @@ function bgmSwitch(key){
   }
   next.volume=0;
   var pr=next.play();if(pr&&pr.catch)pr.catch(function(){});
-  var target=bgmTargetVol(key);
+  const initialMusic=settings.music;
   var prevVol=prev.volume,step=0;
   if(bgm.fadeTimer)clearInterval(bgm.fadeTimer);
   /* equal-power crossfade over ~2.6s: a linear 1.8s fade
@@ -16657,8 +16646,8 @@ function bgmSwitch(key){
   bgm.fadeTimer=setInterval(function(){
     step++;
     var k=Math.min(1,step/52);
-    next.volume=clamp(target*Math.sin(k*Math.PI/2),0,1);
-    prev.volume=clamp(prevVol*Math.cos(k*Math.PI/2),0,1);
+    next.volume=clamp(bgmTargetVol(key)*Math.sin(k*Math.PI/2),0,1);
+    prev.volume=clamp((settings.muted?0:settings.music/Math.max(.01,initialMusic))*prevVol*Math.cos(k*Math.PI/2),0,1);
     if(k>=1){
       clearInterval(bgm.fadeTimer);bgm.fadeTimer=null;
       prev.pause();
@@ -16700,7 +16689,7 @@ function updateBGM(force){
   else if(bgm.cur&&!bgm.fadeTimer&&bgm.els){
     var el=bgm.els[bgm.active];
     var tv=bgmTargetVol(bgm.cur);
-    if(Math.abs(el.volume-tv)>0.02)el.volume=tv;
+    if(Math.abs(el.volume-tv)>.0001)el.volume=tv;
     if(el.paused&&tv>0){
       var pr=el.play();if(pr&&pr.catch)pr.catch(function(){});
     }
@@ -16917,8 +16906,8 @@ function spatialNode(x,z){
 /* voice budget: a barrier camp can ask for hundreds of
    sounds a second (hits, deaths, steps, screams), and
    unbounded oscillators/panners killed the audio thread
-   first and the frame with it. At most 26 voices sound
-   at once and 36 start in any 100ms; loud sounds may
+   first and the frame with it. At most 16 quiet voices sound
+   at once and 24 start in any 100ms; loud sounds may
    use a few of the reserved slots. Nodes disconnect
    when they end instead of piling onto the master. */
 var _voices=0,_voiceWindowAt=0,_voiceWindowN=0;
@@ -16927,8 +16916,8 @@ function voiceGate(vol){
     performance.now():0);
   if(now-_voiceWindowAt>100){
     _voiceWindowAt=now;_voiceWindowN=0;}
-  if(_voiceWindowN>=36)return false;
-  if(_voices>=((vol||0)>=0.14?32:26))return false;
+  if(_voiceWindowN>=24)return false;
+  if(_voices>=((vol||0)>=0.14?22:16))return false;
   _voiceWindowN++;_voices++;
   return true;
 }
@@ -16958,7 +16947,8 @@ function voiceEnd(node,gainNode,destNode){
   };
 }
 function tone(freq0,freq1,dur,type,vol,delay,pan,dest){
-  if(!AC||!voiceGate(vol)){destReleaseSoon(dest);return;}
+  // Keep only the low body of impacts and heartbeat. No pitched chirps.
+  if(!AC||settings.muted||!settings.volume||type!=='sine'||freq0>180||freq1>180||!voiceGate(vol)){destReleaseSoon(dest);return;}
   try{
   var t=AC.currentTime+(delay||0);
   var o=AC.createOscillator(),g=AC.createGain();
@@ -16979,7 +16969,7 @@ function noiseHit(dur,filterFreq,vol,type,delay,pan,dest){
   noiseSweep(dur,filterFreq,filterFreq,vol,type,delay,pan,dest);
 }
 function noiseSweep(dur,f0,f1,vol,type,delay,pan,dest,q){
-  if(!AC||!voiceGate(vol)){destReleaseSoon(dest);return;}
+  if(!AC||settings.muted||!settings.volume||!voiceGate(vol)){destReleaseSoon(dest);return;}
   try{
   var t=AC.currentTime+(delay||0);
   var s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=true;
@@ -17008,44 +16998,101 @@ function noiseSweep(dur,f0,f1,vol,type,delay,pan,dest,q){
    The synth remains for heartbeat, footsteps and ambience,
    where procedure beats a recording; weapons, voices,
    impacts and screams are real recordings now. ---- */
-var SFX_FILES={
-  slash:["slash1","slash2","slash3"],
-  swish:["swish1","swish2","swish3"],
-  hit:["hit1","hit2"],hurt:["hurt1","hurt2"],
-  shade:["shade1","shade2"],
-  unsheathe:["unsheathe"],magic:["magic"],spell:["spell"],
-  ogre:["ogre"],chain:["chain"],metalring:["metalring"],
-  scream1:["scream1"],scream2:["scream2"],
-  monster:["monster"],howl:["howl"],alien:["alien"],
-  slam:["slam"],bell:["bell"],gong:["gong"],
-  paper:["paper"],glass:["glass"],switch:["switch"],
-  door:["door"],explosion:["explosion"],
-  lowboom:["lowboom"],beam:["beam"],slime:["slime"],
-  ghostvoice:["ghostvoice"],breath:["breath"],gun:["gun"]};
-var _sfxBufs={},_sfxLoading=false,_sfxReady=0;
-const sampleClock={};
+// One mono sprite, decoded once. Times are source seconds, independent of playbackRate.
+const cues={"start":[0.0,2.86166],"boss":[2.91166,2.48334],"god":[5.445,2.42734],"bless":[7.92234,1.01497],"bell":[8.98731,1.62094],"gun":[10.65825,1.05072],"chain":[11.75897,0.59],"door":[12.39897,1.67],"breath":[14.11897,0.94953],"gasp":[15.1185,0.763],"hurt0":[15.9315,0.36147],"hurt1":[16.34297,0.33672],"hurt2":[16.72969,0.34341],"step0":[17.12309,0.31509],"step1":[17.48819,0.32828],"step2":[17.86647,0.35],"step3":[18.26647,0.27603],"paper":[18.5925,0.21519],"snap":[18.85769,0.33528],"click":[19.24297,0.13],"knock":[19.42297,0.26],"slam":[19.73297,0.85938],"boom":[20.64234,1.33566],"ring":[22.028,0.33931],"shade":[22.41731,1.24359],"swish":[23.71091,0.33416],"cut0":[24.09506,0.379],"pierce0":[24.52406,0.379],"lead0":[24.95306,0.379],"seal0":[25.38206,0.379],"iron0":[25.81106,0.379],"crush0":[26.24006,0.379],"cut1":[26.66906,0.33278],"pierce1":[27.05184,0.33278],"lead1":[27.43463,0.33278],"seal1":[27.81741,0.33278],"iron1":[28.20019,0.33278],"crush1":[28.58297,0.33278],"cut2":[28.96575,0.29669],"pierce2":[29.31244,0.29669],"lead2":[29.65912,0.29669],"seal2":[30.00581,0.29669],"iron2":[30.3525,0.29669],"crush2":[30.69919,0.29669],"down":[31.04587,1.04606],"groan":[32.14194,1.07144],"chill":[33.26338,0.73044]};
+var _sfxBufs={},_sfxReady=0;
+const sampleClock=Object.create(null);
+const cueKinds={
+ slash:'swish',hit:'crush',hurt:'groan',playerPain:'hurt',unsheathe:'ring',magic:'snap',spell:'chill',
+ ogre:'groan',metalring:'ring',scream1:'down',scream2:'shade',monster:'groan',
+ howl:'shade',alien:'chill',gong:'bell',glass:'chain',switch:'click',explosion:'boom',
+ lowboom:'boom',beam:'chill',slime:'pierce',ghostvoice:'wail'
+};
+const hitKinds={wave:'cut',kama:'cut',arrow:'pierce',bullet:'lead',ofuda:'seal',shuriken:'iron',shell:'crush',rain:'pierce'};
+const varieties={cut:3,pierce:3,lead:3,iron:3,crush:3,seal:3,step:4,hurt:3};
+const lastTake=Object.create(null);
+const cueGap={wail:3.1,shade:1.25,groan:1.15,down:.65,breath:.68,gasp:.65,boom:.48,door:1,bell:.9,chill:.6,gun:.093,step:.105};
 function soundSample(key,vol,pan,rate,dest,delay){
- const id=key==='slash'?'slice':key==='clang'?'clang':key==='ghostvoice'||key==='scream2'?'wail':null;
- if(!id||!_sfxBufs[id])return false;
- if(AC.currentTime-(sampleClock[id]??-10)<(id==='wail'?3.1:.09)||!voiceGate(vol)){destReleaseSoon(dest);return true}
+ const group=cueKinds[key]||key,n=varieties[group];
+ let id=group;
+ if(n){
+   const take=((lastTake[group]??-1)+1+Math.floor(Math.random()*(n-1)))%n;
+   lastTake[group]=take;id+=take;
+ }
+ const cut=cues[id],buffer=cut?_sfxBufs.ritual:_sfxBufs[id];
+ if(!buffer)return false;
+ const t=AC.currentTime;
+ if(t-(sampleClock[group]??-10)<(cueGap[group]??.068)||!voiceGate(vol)){
+   destReleaseSoon(dest);return true;
+ }
  const node=AC.createBufferSource(),gain=AC.createGain(),out=dest||panNode(pan||0);
- destHold(out);sampleClock[id]=AC.currentTime;
- node.buffer=_sfxBufs[id];node.playbackRate.value=rate||1;
- gain.gain.value=vol*(id==='wail'?.47:id==='slice'?.61:.92);
- node.connect(gain);gain.connect(out);node.onended=voiceEnd(node,gain,out);node.start(AC.currentTime+(delay||0));return true
+ destHold(out);sampleClock[group]=t;
+ node.buffer=buffer;node.playbackRate.value=rate||1;
+ gain.gain.value=vol*(group==='wail'?.46:group==='gun'?.68:.88);
+ node.connect(gain);gain.connect(out);node.onended=voiceEnd(node,gain,out);
+ if(cut)node.start(t+(delay||0),cut[0],cut[1]);else node.start(t+(delay||0));
+ return true;
 }
 function playSfx(key,vol,pan,rate,dest,delay){
  if(!AC)return false;
+ if(settings.muted||!settings.volume){destReleaseSoon(dest);return true}
  if(soundSample(key,vol,pan,rate,dest,delay))return true;
- destReleaseSoon(dest);
- if(/hit|slash|swish|chain|gun|explosion|slam|paper|unsheathe/.test(key)){
- let heavy=/gun|explosion|slam/.test(key);
- noiseHit(heavy?.32:.13,heavy?740:2700,vol*.58,'bandpass',delay||0,pan);
- tone(heavy?160:680,heavy?32:105,heavy?.28:.09,"triangle",vol*.5,delay||0,pan);
- return true;
- }
- return false;
+ // Missing file: use the original recordings, never a pitched UI beep.
+ const fallback=/scream|ghost|ogre|shade|hurt|monster/.test(key)?'wail':
+   /slash|swish|paper|cut|snap|seal/.test(key)?'slice':'clang';
+ if(soundSample(fallback,vol*.7,pan,rate,dest,delay))return true;
+ destReleaseSoon(dest);return false;
 }
+// Boss and reward voices bypass the paused world bus, never the user's mute.
+// Only one foreground voice plays at a time, with a short fade on interruption.
+let foreground=null,worldSilent=false,entryPending=false;
+function syncMix(){
+ const v=settings.muted?0:settings.volume;
+ if(masterGain)masterGain.gain.value=worldSilent?0:v;
+ if(foreground)foreground.level.gain.value=v;
+}
+function stopCue(){
+ entryPending=false;
+ if(!foreground)return;
+ const {src,fade}=foreground;foreground=null;
+ fade.gain.setTargetAtTime(0,AC.currentTime,.02);src.stop(AC.currentTime+.1);
+}
+function storyCue(id,volume,rate=1){
+ if(!AC||settings.muted||!settings.volume)return;
+ if(!_sfxBufs.ritual&&id==='start'){entryPending=true;return}
+ const buffer=_sfxBufs.ritual||_sfxBufs.wail;
+ if(!buffer)return;
+ stopCue();
+ AC.resume().catch(()=>{});
+ const src=AC.createBufferSource(),fade=AC.createGain(),level=AC.createGain();
+ const cut=_sfxBufs.ritual?cues[id]:[0,buffer.duration];
+ foreground={src,fade,level};
+ src.buffer=buffer;src.playbackRate.value=rate;
+ fade.gain.value=volume;level.gain.value=settings.volume;
+ src.connect(fade);fade.connect(level);level.connect(AC.destination);
+ src.onended=()=>{
+   src.disconnect();fade.disconnect();level.disconnect();
+   if(foreground?.src!==src)return;
+   foreground=null;
+   if(worldSilent&&game.mode==='paused')AC.suspend();
+ };
+ src.start(0,cut[0],cut[1]);
+}
+function enemyInView(g){
+ if(!AC||settings.muted||!settings.volume||!g?.obj?.visible)return false;
+ const v=enemyInView.point??=new THREE.Vector3();
+ v.set(g.x,hitAimY(g),g.z).project(camera);
+ return v.z>=-1&&v.z<=1&&Math.abs(v.x)<=1&&Math.abs(v.y)<=1;
+}
+function deathVoice(g){
+ if(g.isBoss){storyCue('boss',.86);return}
+ if(!AC||!g.obj?.visible)return;
+ const god=g.kind==='god'||kindOf(g).id==='god',id=god?'god':'down';
+ if(AC.currentTime-(sampleClock[id]??-10)<(god?1.25:.65)||!enemyInView(g))return;
+ const pitch=({swift:1.24,tough:.7,brute:.79,still:.92,screamer:1.11})[g.kind]||1;
+ playSfx(id,god?.78:.54,relPan(g.x,g.z)*.65,pitch*rand(.94,1.05));
+}
+
 var FLOOR_SOUND={
   grass:{freq:300,vol:0.5},leaves:{freq:900,vol:0.7},wood:{freq:520,vol:0.95},
   gravel:{freq:1500,vol:1.15},concrete:{freq:460,vol:1.05},tile:{freq:760,vol:1.15},
@@ -17069,6 +17116,8 @@ function sndFootstep(run,crouch,floor){
   }
   var fs=FLOOR_SOUND[floor]||FLOOR_SOUND.concrete;
   var base=(crouch?0.04:(run?0.17:0.1))*fs.vol;
+  if(floor==='metal')playSfx('chain',base*.72,0,1.22);
+  if(floor!=='water'&&playSfx(floor==='wood'?'knock':'step',base*1.55,0,rand(.88,1.1)*(run?1.11:1)))return;
   noiseHit(run?0.13:0.1,fs.freq,base,
     floor==="gravel"||floor==="leaves"||floor==="water"?"bandpass":"lowpass");
   tone(run?80:68,44,0.09,"sine",crouch?0.02:(run?0.11:0.06));
@@ -17090,7 +17139,7 @@ function sndFootstep(run,crouch,floor){
    Suction release, wet slap, skin ticks, a droplet. Floor changes it;
    hard floors throw a short echo back. Spatial, so direction is clear. */
 function playEnemyStep(source,distance){
-  if(source.kind==='god'||source.watched)return;
+  if(source.kind==='god'||source.watched||!enemyInView(source))return;
   const pan=spatialMix(source.x,source.z).pan;
   const blocked=!hasLOS(player.x,player.z,source.x,source.z);
   sndGhostStep(distance+(blocked?6:0),pan*(blocked?.52:1),source);
@@ -17120,7 +17169,8 @@ function sndGhostStep(dist,pan,source){
     slap,pitch);
   var v=mix.gain;
   if(v<=0.004)return;
-  var dest=spatialNode(ghost.x,ghost.z);
+  if(playSfx('step',Math.min(.53,v*1.25),mix.pan,bossStep?.57:clamp(pitch*.87,.71,1.2)))return;
+  var dest=spatialNode(source.x,source.z);
   var phoneDest=panNode(mix.pan*0.9);
   /* suction: the sole unsticking */
   noiseSweep(0.12,(bossStep?1500:2300)*pitch,(bossStep?320:480)*pitch,0.5*v*slap+0.1*v,"bandpass",0,0,dest,2.2);
@@ -17187,25 +17237,8 @@ function sndWhisper(vol,pan){
   noiseSweep(1.1,520,880,vol*0.4,"bandpass",0,0,dest,1.8);
 }
 /* low impact + bowed-string scrape: chase start, look-back, capture */
-function sndImpact(strength){
-  var s=strength||0.7;
-  playSfx("slam",Math.min(0.85,0.65*s),0,0.8);
-  playSfx("gong",Math.min(0.5,0.34*s),0,0.75,null,0.02);
-  tone(97,27,0.9,"sine",0.62*s);
-  tone(64,24,1.05,"sine",0.4*s,0.02);
-  noiseSweep(0.55,950,130,0.42*s,"lowpass",0);
-  [110,116.54,220,233.08].forEach(function(fr,i){
-    tone(fr,fr*0.8,0.75,"sawtooth",0.045*s*(i<2?1:0.6),i*0.012);});
-  noiseSweep(0.6,2600,680,0.17*s,"bandpass",0,null,null,2.6);
-  tone(1244,1175,0.34,"triangle",0.05*s,0.01);
-}
-function sndStinger(strength){
-  var s=strength||0.5;
-  tone(84,33,0.52,"sine",0.42*s);
-  [146.83,155.56,293.66].forEach(function(fr,i){
-    tone(fr,fr*0.84,0.48,"sawtooth",0.035*s,i*0.01);});
-  noiseSweep(0.38,2300,760,0.12*s,"bandpass",0,null,null,2.6);
-}
+function sndImpact(strength){playSfx('slam',Math.min(.9,(strength||1)*.7),0,.83)}
+function sndStinger(strength){playSfx('chill',.6*(strength||.5),0,.92)}
 function sndScream(){
   sndImpact(1);
   if(!playSfx("scream1",0.9,0,rand(0.97,1.03),null,0.03)){
@@ -17227,24 +17260,7 @@ function sndChaseEnd(){
   tone(116.54,114,2.2,"sine",0.022,0.15);
 }
 /* one dissonant piano note, then silence again */
-function sndPianoTone(){
-  /* rare and far away; most of the time the building itself speaks */
-  var pan=rand(-0.55,0.55),roll=Math.random();
-  if(roll<0.42){ /* water dripping somewhere you cannot see */
-    for(var i=0;i<3;i++)tone(rand(880,1180),rand(360,460),0.09,"sine",0.028,i*rand(0.5,0.9),pan);
-    return;
-  }
-  if(roll<0.72){ /* old wood settling */
-    tone(rand(96,150),rand(64,92),0.7,"sawtooth",0.016,0,pan);
-    noiseSweep(0.5,700,300,0.014,"bandpass",0.05,pan,null,2.4);
-    return;
-  }
-  var notes=[110,116.54,155.56,164.81,220,233.08];
-  var fr=notes[(Math.random()*notes.length)|0];
-  tone(fr,fr*0.998,3.4,"triangle",0.03,0,pan);
-  tone(fr*2,fr*1.996,2.6,"sine",0.015,0,pan);
-  noiseHit(0.05,2400,0.008,"bandpass",0,pan);
-}
+function sndPianoTone(){playSfx(Math.random()<.5?'door':'breath',.13,rand(-.65,.65),rand(.7,.98))}
 /* chase layer: low repeated pulse under the heartbeat */
 function sndChasePulse(){
   tone(55,37,0.2,"sine",0.3);
@@ -17256,25 +17272,14 @@ function sndBuzz(pan,vol){
   noiseHit(0.05,3200,(vol||0.02)*0.8,"highpass",0.02,pan);
   noiseHit(0.04,2800,(vol||0.02)*0.6,"highpass",0.09,pan);
 }
-function sndBell(){
-  if(playSfx("bell",0.62,0,0.92))return;
-  [196,294,392,587].forEach(function(f,i){
-    tone(f,f*0.998,2.6,"sine",0.16/(i+1),i*0.012);
-  });
-  noiseHit(0.3,900,0.05,"bandpass");
-}
-function sndChime(){
-  tone(880,878,0.7,"sine",0.09);tone(1318,1316,0.9,"sine",0.06,0.14);
-  tone(1760,1756,0.7,"sine",0.028,0.28);
-}
+function sndBell(){playSfx('bell',.48,0,.86)}
+function sndChime(){playSfx('snap',.32,0,1.08);playSfx('ring',.17,0,.78,null,.035)}
 function sndSafeBreak(){
   playSfx("glass",0.6,0,0.9);
   playSfx("slam",0.55,0,0.85,null,0.03);
   tone(220,62,0.8,"triangle",0.22);}
-function sndSafeWarn(){tone(1046,1044,0.16,"sine",0.1);tone(1046,1044,0.16,"sine",0.1,0.24);}
-function sndClick(){
-  if(!playSfx("switch",0.3,0,1.25))
-    tone(660,640,0.07,"triangle",0.07);}
+function sndSafeWarn(){playSfx('chain',.37,0,.8)}
+function sndClick(){playSfx('switch',.36,0,rand(.88,1.04))}
 function sndDoor(dist,pan){
   var v=clamp(1.1-(dist||2)/17,0.12,1);
   if(playSfx("door",0.55*v,pan,rand(0.92,1.05)))return;
@@ -17285,6 +17290,7 @@ function sndDoor(dist,pan){
   noiseHit(0.07,300,0.05*v,"lowpass",0.42,pan);
 }
 function sndBreath(hard){
+  if(playSfx(hard?'gasp':'breath',hard?.42:.24,0,rand(.87,1.08)))return;
   noiseSweep(hard?0.55:0.42,hard?620:520,hard?980:760,hard?0.15:0.08,"bandpass",0,null,null,1.5);
   noiseSweep(hard?0.5:0.38,hard?880:700,hard?480:420,hard?0.13:0.065,"bandpass",0.44,null,null,1.5);
 }
@@ -17308,8 +17314,8 @@ function sndNearMiss(){
     noiseSweep(0.45,2100,700,0.15,"bandpass",0,relPan(ghost.x,ghost.z),null,2);
   tone(720,235,0.42,"sine",0.07);
 }
-function sndBeep(final){tone(final?1046:660,final?1044:658,final?0.5:0.22,"sine",0.13);}
-function sndWin(){[523,659,784,1046].forEach(function(f,i){tone(f,f*0.998,0.7,"triangle",0.13,i*0.17);});}
+function sndBeep(final){playSfx(final?'bell':'knock',final?.4:.5,0,final?.72:.68)}
+function sndWin(){sndBell()}
 
 /* ================= game state ================= */
 var game={mode:"title",mapKey:"world",level:1,timeLeft:CFG.gameTime,elapsed:0,
@@ -17956,7 +17962,7 @@ function updateEvents(dt,dist){
   if(dist<(gtBreath.stepVol<0.2?8.5:9.5)&&dist>1.4&&game.breathCd<=0&&game.grace<=0){
     var bDot=((ghost.x-player.x)*-Math.sin(player.yaw)+
               (ghost.z-player.z)*-Math.cos(player.yaw))/Math.max(0.1,dist);
-    if(bDot<(gtBreath.stepVol<0.2?-0.05:-0.45)&&!player.lookBack){
+    if(!challenge.active&&bDot<(gtBreath.stepVol<0.2?-0.05:-0.45)&&!player.lookBack){
       sndGhostBreath(dist);
       game.breathCd=gtBreath.stepVol<0.2?rand(2.4,3.8):rand(3.4,5.6);
     }
@@ -18733,8 +18739,8 @@ function updateStageCues(dt){
   api.tick(c,{x:X,z:Z,h:groundHeightAt(player.x,player.z,player.layer),t,danger,q,hidden:player.hiddenMode,yaw:camYawNow(),nearest,rank:challenge.arenaRank||0});
   if(c.id==='yomi')W.cueYomiSeen=c.seen;
   if(c.id==='sekigahara'&&last!==c.start&&enemy)c.flagYaw=Math.atan2(enemy.x-player.x,enemy.z-player.z);
-  if(c.sound==='click')tone(1320,810,.021,'triangle',.055,0,0);
-  if(c.sound==='creak'){tone(72,48,.72,'sine',.07,0,0);if(q<2)tone(350,120,.16,'triangle',.03,.26,0);}
+  if(c.sound==='click')playSfx('click',.29,0,.82);
+  if(c.sound==='creak')playSfx('door',.24,0,.9);
   c.sound=null;
   if(c.id==='railway-memory'&&c.roof&&!W.cueRoofDone&&q<3){
    const roofs=W.cueRoofs||[],visible=roofs.some(o=>{const dx=o.position.x-player.x,dz=o.position.z-player.z,yaw=camYawNow(),d=Math.hypot(dx,dz);return (-dx*Math.sin(yaw)-dz*Math.cos(yaw))/Math.max(1,d)>.35;});
@@ -19600,7 +19606,7 @@ function startWorld(saved=null){if(booting)return;booting=true;performance.mark(
 }
 function startGame(mapKey,level,opts){
   challenge.lastDamageDetail=null;if($("deathDetail"))$("deathDetail").textContent="";
-  initAudio();sndClick();
+  initAudio();worldSilent=false;syncMix();storyCue("start",.62);
   opts=opts||{};
   game.mapKey=mapKey;game.level=level;
   game.flow="challenge";
@@ -19709,6 +19715,7 @@ function endGame(won){
   $("heroFigure").classList.remove("on");
 }
 function toTitle(){
+  stopCue();worldSilent=false;syncMix();
   saveRun();runSaveReady=false;refreshRunTitle();
   resetStageCues();resetCombatFeedback();
   clearRoadScene();
@@ -19778,17 +19785,15 @@ function pauseGame(){
   saveRun();
   sndClick();
   bgmPause();
-  if(AC&&AC.state==="running")
-    setTimeout(function(){
-      if(game.mode==="paused"&&AC&&
-         AC.state==="running")AC.suspend();
-    },160);
+  worldSilent=true;syncMix();
+  if(AC&&!foreground)AC.suspend();
 }
 function resumeGame(){
   if(!$("blessing").hidden||!$("fall").hidden)return;
   if(game.mode!=="paused")return;
   clearHeldInput();
-  if(AC&&AC.state==="suspended")AC.resume();
+  if(AC)AC.resume();
+  worldSilent=false;syncMix();
   clockState.last=0;game.mode="playing";
   document.body.classList.remove("paused");
   showScreen(null);
@@ -19932,7 +19937,7 @@ $("btnResultTitle").addEventListener("click",toTitle);
 
 function enterFromTitle(saved){
   if(booting)return;
-  $("front").hidden=true;initAudio();sndClick();startWorld(saved);
+  $("front").hidden=true;startWorld(saved);
   if(matchMedia("(pointer: coarse)").matches)lockWide();
 }
 $("btnStartWorld").addEventListener("click",function(){
@@ -20069,28 +20074,124 @@ document.querySelectorAll("#setText .segBtn").forEach(function(btn){
     sndClick();
   });
 });
-/* volume and mute actually drive master gain and BGM */
+// Title-only audition. Reuse the decoded bank and a single streaming music deck.
+const audition=(()=>{
+ const box=$('soundTest'),bank=$('soundList'),status=$('soundStatus');
+ const deck=new Audio();deck.preload='none';deck.loop=true;
+ let track='',voice=null,enabled=false;
+ const titles={area0:'犬鳴村',area1:'第2・6面',area2:'第3・9面',area3:'第4・7面',area4:'第5・8面',area5:'黄泉',area6:'旧アリーナ',drill:'修羅界',chase:'追跡',boss:'ボス戦'};
+ const pages={
+  'BGM':Object.keys(titles).filter(k=>BGM_TRACKS[k]).map(k=>[titles[k],k]),
+  '開始・加護':[['ゲーム開始','start',.62],['烈火','bless',.69,.89],['血潮','bless',.69,.79],['金剛','bless',.69,.68],['疾風','bless',.69,1.18],['時縮','bless',.69,1.02],['カウント','knock',.44,.68],['開始の鐘','bell',.35,.72],['アイテム','snap',.28,1.08],['決定','click',.32]],
+  '声・断末魔':[['ボス撃破','boss',.86],['神撃破','god',.69],['白装束','down',.48],['焚児','down',.48,1.24],['肉壁','down',.48,.7],['混漢','down',.48,.79],['忌蟲','down',.48,1.11],['嫻死','down',.48,.92],['主人公被弾','hurt',.73],['怪異の声','wail',.32],['低い唸り','groan',.42],['遠吠え','shade',.36]],
+  '命中':[['刀・鎖鎌','cut'],['弓','pierce'],['銃弾','lead'],['御札','seal'],['手裏剣・硬化','iron'],['榴弾・打撃','crush']],
+  '武器':[['刀を振る','swish'],['抜刀','ring'],['小銃','gun'],['爆発','boom'],['鎖鎌','chain'],['御札','paper'],['召喚','chill'],['叩きつけ','slam']],
+  '環境':[['足音','step',.24],['木の床','knock',.24],['扉','door',.36],['呼吸','breath',.32],['息切れ','gasp',.36],['鐘','bell',.42,.86],['雷鳴','boom',.5,.55]]
+ };
+ let page='BGM',message='',take=0;
+ function levels(){
+   if(!enabled)return;
+   deck.volume=track?bgmTargetVol(track):0;
+   if(voice)voice.gain.gain.value=settings.muted?0:settings.volume*voice.vol;
+   status.textContent=settings.muted?'消音中　音量を上げると解除':message||[track?titles[track]:'',voice?.title].filter(Boolean).join('　＋　')||'試聴する音を選択';
+ }
+ function stopFX(){
+   if(voice){voice.src.stop();voice=null}
+ }
+ function stop(){
+   stopFX();deck.pause();track='';message='';levels();
+   bank.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed','false'));
+ }
+ function play(row,btn){
+   const [title,key,vol=.56,rate=1]=row;message='';
+   if(page==='BGM'){
+     deck.pause();track=track===key?'':key;
+     bank.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b===btn&&!!track)));
+     if(track){
+       deck.src=BGM_TRACKS[key];levels();
+       deck.play().catch(()=>{if(enabled&&track===key){track='';message='曲を再生できません';levels()}});
+     }
+   }else{
+     stopFX();
+     const id=varieties[key]?key+(take++%varieties[key]):key;
+     const cut=cues[id],buf=cut?_sfxBufs.ritual:_sfxBufs[id];
+     if(!buf||!AC){message='音素材の読み込みを確認してください';levels();return}
+     AC.resume().catch(()=>{});
+     const src=AC.createBufferSource(),gain=AC.createGain();
+     voice={src,gain,vol,title};src.buffer=buf;src.playbackRate.value=rate;
+     src.connect(gain);gain.connect(AC.destination);
+     btn.setAttribute('aria-pressed','true');
+     src.onended=()=>{
+       src.disconnect();gain.disconnect();
+       if(voice?.src===src){voice=null;levels()}
+       if(voice?.title!==title)btn.setAttribute('aria-pressed','false');
+     };
+     levels();if(cut)src.start(0,...cut);else src.start();
+   }
+   levels();
+ }
+ function show(name){
+   page=name;bank.replaceChildren();bank.scrollTop=0;
+   for(const b of $('soundTabs').children)b.setAttribute('aria-pressed',String(b.textContent===name));
+   for(const row of pages[name]){
+     const b=document.createElement('button');b.textContent=row[0];b.type='button';
+     b.setAttribute('aria-pressed',String(name==='BGM'&&track===row[1]));
+     b.onclick=()=>play(row,b);bank.appendChild(b);
+   }
+ }
+ for(const name of Object.keys(pages)){
+   const b=document.createElement('button');b.textContent=name;b.type='button';b.onclick=()=>show(name);$('soundTabs').appendChild(b);
+ }
+ $('openSound').onclick=()=>{
+   if(booting)return;
+   enabled=true;worldSilent=true;initAudio();syncMix();showScreen(null);
+   box.classList.add('on');show('BGM');levels();
+ };
+ $('stopSound').onclick=stop;
+ $('exitSound').onclick=()=>{
+   stop();enabled=false;deck.removeAttribute('src');deck.load();box.classList.remove('on');
+   if(AC)AC.suspend();worldSilent=false;syncMix();showScreen('settingsScreen');
+ };
+ document.addEventListener('visibilitychange',()=>{if(enabled&&document.hidden)stop()});
+ return {levels};
+})();
+// Independent music and world/voice levels. Both panels share one saved mix.
 (function(){
-  var vol=$("setVolume");
-  if(vol)vol.addEventListener("input",function(){
-    settings.volume=clamp((+vol.value||0)/100,0,1);
-    if(masterGain)masterGain.gain.value=
-      settings.muted?0:settings.volume;
-    updateBGM(true);
-  });
-  function setMuted(m){
-    settings.muted=m;
-    var off=$("setMuteOff"),on=$("setMuteOn");
-    if(off)off.classList.toggle("selected",!m);
-    if(on)on.classList.toggle("selected",m);
-    if(masterGain)masterGain.gain.value=m?0:settings.volume;
-    updateBGM(true);
-  }
-  var mo=$("setMuteOff"),mn=$("setMuteOn");
-  if(mo)mo.addEventListener("click",function(){
-    initAudio();setMuted(false);sndClick();});
-  if(mn)mn.addEventListener("click",function(){
-    initAudio();setMuted(true);});
+ const sliders=[...document.querySelectorAll('input[data-mix]')];
+ const storageKey='toukoku.mix.v1';
+ try{
+   const mix=JSON.parse(localStorage.getItem(storageKey));
+   for(const key of ['music','volume'])if(Number.isFinite(mix?.[key]))settings[key]=clamp(mix[key],0,1);
+   settings.muted=mix?.muted===true;
+ }catch{}
+ function render(save){
+   for(const el of sliders){
+     el.value=Math.round(100*settings[el.dataset.mix]);
+     el.nextElementSibling.textContent=el.value+'%';
+   }
+   $('setMuteOff').classList.toggle('selected',!settings.muted);
+   $('setMuteOn').classList.toggle('selected',settings.muted);
+   syncMix();audition.levels();
+   if(save)try{
+     const {music,volume,muted}=settings;
+     localStorage.setItem(storageKey,JSON.stringify({music,volume,muted}));
+   }catch{}
+ }
+ for(const el of sliders){
+   el.addEventListener('input',()=>{
+     settings[el.dataset.mix]=Number(el.value)/100;
+     if(el.valueAsNumber>0)settings.muted=false;
+     render(false);updateBGM(true);
+   });
+   el.addEventListener('change',()=>render(true));
+ }
+ $('setMuteOff').addEventListener('click',()=>{
+   settings.muted=false;render(true);initAudio();sndClick();
+ });
+ $('setMuteOn').addEventListener('click',()=>{
+   settings.muted=true;render(true);updateBGM(true);
+ });
+ render(false);
 })();
 /* particle and fog density for the current stage, from the tier.
    Draw ranges, not rebuilds: changing the setting is instant and
@@ -20801,7 +20902,7 @@ function moveFaces(){
   if(!rig)continue;
   if(g.distNow>24&&!g.variant&&!rig.shadow&&((game.frameNo+g.index)%3))continue;
   if(g===challenge.mainGhost&&g.distNow<5.6&&!g.approachVoice&&game.mode==='playing'){
-   g.approachVoice=true;playSfx('ghostvoice',.46,relPan(g.x,g.z),.84)
+   g.approachVoice=true;if(enemyInView(g))playSfx('ghostvoice',.46,relPan(g.x,g.z),.84)
   }
   let {face,head,twin,front}=rig;
   if(kind==='god'){face.visible=false;
@@ -22188,6 +22289,7 @@ function offerBlessing(){
    let btn=e.target.closest('button');if(!btn||box.hidden)return;
    if(!hunt.pending.length||!btn.dataset.choice)return;
    grantBoon(btn.dataset.choice);
+   storyCue('bless',.69,({ferocity:.89,blood:.79,armor:.68,haste:1.18,cooldown:1.02})[btn.dataset.choice]||1);
    const reward=hunt.pending.shift();
    hunt.chapter=(reward+1)%10;
    if(!hunt.chapter){challenge.bossCycle++;bossesDown={}}
