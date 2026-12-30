@@ -53,7 +53,7 @@ iframe{display:block;width:100%;aspect-ratio:1.65;min-height:210px;border:0;back
 'use strict';
 const F=[['normal','幽霊'],['swift','呪霊'],['brute','鬼族'],['tough','妖怪'],['screamer','妖蟲'],['still','死神'],['god','神族']];
 const order=['normal','swift','brute','tough','screamer','still','god'];
-const familyDesc={normal:'人の姿を残した怨霊。近づくと逃げ道を奪う。',swift:'呪いが宿った俊敏な怪異。速度を生かして距離を詰める。',brute:'強烈な一撃を振るう鬼族。攻撃の予兆を見て間合いを外せ。',tough:'異形の肉体を持つ耐久型。連続攻撃で少しずつ削る。',screamer:'群れを呼び寄せる妖蟲。包囲される前に処理したい。',still:'正面60度・50m以内で見ている間だけ動きが止まる死神系。目をそらすと動いてくる。',god:'圧倒的な基礎能力を持つ神格。2周目以降の修羅界（乱戦場）で出会う。'};
+const familyDesc={normal:'人の姿を残した怨霊。近づくと逃げ道を奪う。',swift:'呪いが宿った俊敏な怪異。速度を生かして距離を詰める。',brute:'強烈な一撃を振るう鬼族。攻撃の予兆を見て間合いを外せ。',tough:'異形の肉体を持つ耐久型。連続攻撃で少しずつ削る。',screamer:'群れを呼び寄せる妖蟲。包囲される前に処理したい。',still:'正面60度・50m以内で見ている間だけ動きが止まる死神系。目をそらすと動いてくる。',god:'圧倒的な基礎能力を持つ神格。2周目以降の修羅界（乱戦場）で出会う。主にはならない。'};
 const lore={
 '白装束':'白い布に包まれ、夜の道をさまよう死者。','縫い女':'見えない糸を操り、足を止める亡霊。','釘打ち':'怨念を釘に託して近づく者を縛る。','喪主':'葬列を離れられず、迷い込んだ者を引き留める。','鳥居守':'鳥居に留まり、通る者の動きを封じる。',
 '焚児':'焼け焦げた呪いに突き動かされる。','這い影':'低い姿勢で不意に距離を詰める影。','針鼠':'鋭い棘をまとう呪霊。','糸引き':'糸のような呪いで進路を断つ。','火車':'火を従え、猛烈な速さで襲来する。',
@@ -82,7 +82,7 @@ function enemyRender(){
  $('families').innerHTML=F.map(([k,n])=>'<button data-family="'+k+'" aria-pressed="'+(k===family)+'">'+n+'<small style="display:block;font-size:11px">'+HuntRules.enemies.find(e=>e.family===k).name+'</small></button>').join('');
  $('ranks').innerHTML=pool.map(e=>'<button data-rank="'+e.rank+'" aria-pressed="'+(rank===e.rank)+'">ランク '+e.rank+'<small>'+e.name+'</small></button>').join('');
  const e=pool.find(e=>e.rank===rank),god=e.family==='god';
- $('enemyInfo').innerHTML='<div class="eyebrow">'+familyName(family)+'　／　ランク '+e.rank+'</div><h2>'+e.name+'</h2><p>'+lore[e.name]+'</p><p>'+familyDesc[family]+'</p><div class="stats">'+[['基礎体力',e.hp],['基礎攻撃力',e.atk],['移動速度',e.speed+' m/s']].map(([k,v])=>'<div class="stat">'+k+'<b>'+v+'</b></div>').join('')+'</div><h3>特殊能力</h3><strong>'+(god?'神技（ランダム発動）':e.skill)+'</strong><p>'+(god?'有象無象召喚・天の怒り・マグマ噴出・原初の光。発動の予兆を確認して退避する。':arts[e.art]+'　発動形式：'+(pattern[e.pattern]||e.pattern))+'</p><h3>出現条件</h3><p>'+(god?'2周目以降の修羅界（乱戦場）。':'本街道・修羅界（乱戦場）。')+' ランク '+e.rank+' は'+(e.rank===5?'5周目以降':e.rank+'周目')+'に対応。'+(!god?' 特殊技解禁の基準：'+e.unlock:'')+'</p><p class="note">基礎能力はゲームの種族データから取得。実戦の数値は敵Lv・補正で変化します。ランクは敵個体の系統内の段階であり、敵Lvとは別です。</p>';
+ $('enemyInfo').innerHTML='<div class="eyebrow">'+familyName(family)+'　／　ランク '+e.rank+'</div><h2>'+e.name+'</h2><p>'+lore[e.name]+'</p><p>'+familyDesc[family]+'</p><div class="stats">'+[['基礎体力',e.hp],['基礎攻撃力',e.atk],['移動速度',e.speed+' m/s']].map(([k,v])=>'<div class="stat">'+k+'<b>'+v+'</b></div>').join('')+'</div><h3>特殊能力</h3><strong>'+(god?'神技（ランダム発動）':e.skill)+'</strong><p>'+(god?'有象無象召喚・天の怒り・マグマ噴出・原初の光。発動の予兆を確認して退避する。':arts[e.art]+'　発動形式：'+(pattern[e.pattern]||e.pattern))+'</p><h3>出現条件</h3><p>'+(god?'2周目以降の修羅界（乱戦場）。主にはならない。':'本街道・修羅界（乱戦場）。')+' ランク '+e.rank+' は'+(e.rank===5?'5周目以降':e.rank+'周目')+'に対応。'+(!god?' 特殊技解禁の基準：'+e.unlock:'')+'</p><p class="note">基礎能力はゲームの種族データから取得。実戦の数値は敵Lv・補正で変化します。ランクは敵個体の系統内の段階であり、敵Lvとは別です。</p>';
  syncModel();
 }
 $('families').onclick=e=>{const b=e.target.closest('button');if(b){family=b.dataset.family;rank=1;enemyRender()}};

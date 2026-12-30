@@ -2102,8 +2102,10 @@ var AREA_CSS=["#2f7fff","#22e05a","#ffd21f","#ff7d1f",
      3 軍艦島 忌蟲           4 恐山 混漢
      5 青木ヶ原樹海 嫻死     6 チェルノブイリ 肉壁
      7 乱戦場 全種類 */
-/* god is appended last: story areas index 0-5 only, so it
-   enters just the arena boss rotation (rank % length). */
+/* god is appended last for the arena minion pool only:
+   story areas index 0-5, and the arena boss rotation
+   below also stops at the six ghost families, so a god
+   is never the boss (minion gods still appear). */
 var AREA_KIND=["normal","swift","screamer","brute",
   "still","tough","god"];
 var ARENA_INDEX=6;
@@ -2516,8 +2518,7 @@ function applyKindToGhost(g,kindId,keepTier){
     var ai2=(g.areaIdx==null||g.areaIdx<0)?
       (challenge.areaIndex||0):g.areaIdx;
     g.bossKindId=ai2===ARENA_INDEX?
-      AREA_KIND[(challenge.arenaRank||0)%
-        (challenge.bossCycle>=2?AREA_KIND.length:6)]:
+      AREA_KIND[(challenge.arenaRank||0)%6]:
       (extraRoad()?.kind||AREA_KIND[clamp(ai2,0,5)]);
     var main=CHALLENGE_KINDS[g.bossKindId];
     var merged={};
@@ -6285,10 +6286,25 @@ function updateChallenge(dt){
     if(curArea!==challenge.areaIndex){
       let edge=clampToDistrict(challenge.areaIndex,player.x,player.z,.65);
       player.x=edge.x;player.z=edge.z;curArea=challenge.areaIndex;
-      notifyHunt(curArea===6?'ポーズから本街道へ戻れる':'主を倒すと次の土地へ進める',1.3)
+      notifyHunt(curArea===6?'中央の帰還地点を踏むと本編へ戻る':'主を倒すと次の土地へ進める',1.3)
     }
   }
   advanceArenaReturn(dt);
+  /* the way back from the arena is on foot: stand in
+     the marked ring at the very centre (0,0) for a
+     second and the road takes her back to the current
+     chapter -- the next stage after a clear, the same
+     stage after a fall. The one-second stand keeps a
+     boss fight across the centre from ending the
+     training by accident. */
+  if(challenge.areaIndex===ARENA_INDEX&&W.mapRuntime&&
+     game.mode==="playing"&&!hunt.pending.length&&!booting){
+    if(Math.hypot(player.x,player.z)<=2.6){
+      hunt.returnT=(hunt.returnT||0)+dt;
+      if(hunt.returnT>=1){hunt.returnT=0;travel(roadArea());return 99;}
+      notifyHunt('帰還中…　輪の外に出ると止まる',.3);
+    }else hunt.returnT=0;
+  }else hunt.returnT=0;
   challenge.killClock=(challenge.killClock||0)+dt;
   updateArt();if(game.mode!=="playing")return 99;
   if(challenge.killStreak&&
@@ -18013,6 +18029,15 @@ function drawMinimapInner(cv){
       ctx.fill();ctx.stroke();
     });
   }
+  /* the arena's way back: a gold ring at the centre */
+  if(typeof challenge!=="undefined"&&challenge.active&&
+     challenge.areaIndex===ARENA_INDEX){
+    var rx=mx(0),ry=mz(0);
+    ctx.strokeStyle="rgba(255,205,80,0.98)";ctx.lineWidth=3;
+    ctx.beginPath();ctx.arc(rx,ry,8,0,Math.PI*2);ctx.stroke();
+    ctx.fillStyle="rgba(255,205,80,0.95)";
+    ctx.beginPath();ctx.arc(rx,ry,2.6,0,Math.PI*2);ctx.fill();
+  }
   /* every district boss as a large red dot, clamped to
      the map edge when off-window: she is never a rumour */
   if(typeof challenge!=="undefined"&&challenge.active){
@@ -20343,7 +20368,7 @@ function weightedPick(list,weightOf){
  return list[list.length-1];
 }
 function artChoices(g,n){
- const list=g.isBoss?HuntRules.enemies.filter(p=>p.rank===HuntRules.cycleRank(challenge.bossCycle)&&(!p.arenaOnly||(challenge.areaIndex===6&&challenge.bossCycle>=2))):[g.profile];
+ const list=g.isBoss?HuntRules.enemies.filter(p=>p.rank===HuntRules.cycleRank(challenge.bossCycle)&&!p.arenaOnly):[g.profile];
  let pool=list.filter(p=>p&&p.stage<=n&&p.unlock<=n&&
    ((p.art!=='bind'&&p.art!=='kanashibari')||game.elapsed>=(hunt.bindReady||0))&&
    (p.art!=='gather'||game.elapsed>=(hunt.gatherReady||0))&&
@@ -21291,7 +21316,7 @@ async function travel(i){
  hunt.lastHit=null;challenge.invulnT=Math.max(2,challenge.invulnT||0);challenge.killStreak=0;
  challenge.bossKilledNow=false;challenge.mainGhost=null;
  assignChallengeRender(true);updateKillTally();resumeGame();showAreaBanner(i);
- notifyHunt(i===6?'修行中　ポーズから本街道に戻れる':progress>0?'修行の成果　Lv ＋'+fmtNum(progress):'',3)
+ notifyHunt(i===6?'修行中　本編へは中央の帰還地点を踏む':progress>0?'修行の成果　Lv ＋'+fmtNum(progress):'',3)
  }catch(err){issue(err);game.mode='paused';showScreen('pauseScreen');}
  finally{booting=false;$('loading').classList.remove('on');}
 }
@@ -21384,8 +21409,12 @@ function routeMenu(){
    $('rankUp').onclick=()=>setTrainingRank(1);
    $('rankMode').onclick=()=>setTrainingRank(0);
  }
- $('road').textContent=mid?'第'+(hunt.chapter+1)+'面　'+routeName()+'へ戻る':'修行する　／　修羅界';
- $('road').onclick=()=>travel(mid?roadArea():6);
+ /* no free travel from the pause menu: the arena is
+    offered only on a fall or a stage clear, and the
+    way back is the marked ring at its centre */
+ $('road').textContent=mid?'本編へは中央の帰還地点を踏む':
+   '修羅界は力尽きた時／クリア時に選べる';
+ $('road').disabled=true;$('road').onclick=null;
  const tech=HuntRules.technique(selectedHero,hero.level);
  $('techInfo').textContent=tech?tech.name+'　'+fmtNum(tech.count)+tech.unit+'　／　'+Math.floor(tech.reach)+'m'+(selectedHero==='samurai'?'　刀は10m以内で一対一なら攻撃3倍・被ダメージ60%減（隕石を除く）。弓は上で流星雨、下で直射。':selectedHero==='gun'?'　榴弾は着弾時に半径8mの爆発。':''):'';
  $('techInfo').hidden=!tech;
@@ -21396,7 +21425,7 @@ function crossroads(){
  $('districtWin').textContent=challenge.bossCycle+'周目　／　第'+(hunt.chapter+1)+'面　　 現在 Lv '+fmtNum(hero.level);
  box.querySelector('h2').textContent=routeName();
  $('boons').innerHTML='<button data-to="road"><span>進</span><b>本街道</b><small>主の待つ土地</small><em>次の土地へ</em></button><button data-to="side"><span>鍛</span><b>修羅界</b><small>復活は本編と共有</small><em>経験値を稼ぐ</em></button>';
- box.querySelector('footer').textContent='修行の敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　／　ポーズからいつでも行き来できます';
+ box.querySelector('footer').textContent='修行の敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　／　本編へは修羅界の中央の帰還地点を踏む';
  $('boons').onclick=e=>{let b=e.target.closest('button');if(!b||box.hidden)return;box.hidden=true;travel(b.dataset.to==='road'?roadArea():6)}
 }
 
@@ -21462,14 +21491,17 @@ function syncHunt(){
    signal.classList.toggle('now',danger.atkT<=.31)
  }
  const chain=challenge.killStreak||0;
- let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':chain>=2?chain+'連撃　威力 ＋'+Math.min(6,chain-1)*3.5+'%':t<6?'赤い予兆を見たら横に移動':t<11?'ポーズから修羅界で鍛えられる':'';
- if(b&&!mid&&stageNo()>1&&hero.level<(b.monsterLevel||1)*.88&&t>=hunt.noticeUntil&&!danger)tip='格上　主 Lv '+fmtNum(b.monsterLevel||1)+'　／　ポーズで修行';
+ let tip=t<hunt.noticeUntil?hunt.notice:danger&&danger.atkT<=.34?'横にかわす':chain>=2?chain+'連撃　威力 ＋'+Math.min(6,chain-1)*3.5+'%':t<6?'赤い予兆を見たら横に移動':t<11?'修羅界は力尽きた時／クリア時に選べる':'';
+ if(b&&!mid&&stageNo()>1&&hero.level<(b.monsterLevel||1)*.88&&t>=hunt.noticeUntil&&!danger)tip='格上　主 Lv '+fmtNum(b.monsterLevel||1)+'　／　力尽きるか面クリアで修羅界';
  if(b&&!mid&&!b.dead&&b.distNow<27&&t>=hunt.noticeUntil&&!danger){
-   tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<(b.monsterLevel||1)*.8?'主が硬い　ポーズで修行':'大技をかわして反撃'
+   tip=b.exposed>t?'反撃の隙　'+(b.exposed-t).toFixed(1)+' 秒':hero.level<(b.monsterLevel||1)*.8?'主が硬い　力尽きるか面クリアで修羅界':'大技をかわして反撃'
  }
  if(area===0&&!danger&&t<5&&t>=hunt.noticeUntil){
    tip=!weapon.autoFire?'右下をタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'
  }
+ if(mid&&!danger&&Math.hypot(player.x,player.z)<40)
+   tip='中央の輪に立つと本編へ戻る　／　あと '+
+     Math.max(0,Math.round(Math.hypot(player.x,player.z)))+' m';
  if(danger?.atkDef?.area)tip=danger.atkDef.hint;
  if(hunt.arts?.length)tip=kindOf(hunt.arts[0].g).name+"・"+hunt.arts[0].spec.skill+'　'+hunt.arts[0].def.label.split('　')[1]+(hunt.artQueue?.length?'　（待機'+hunt.artQueue.length+'）':'');
  if(hunt.rootUntil>t)tip='金縛り　攻撃可能　'+(hunt.rootUntil-t).toFixed(1)+'秒';
