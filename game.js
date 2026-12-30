@@ -1621,7 +1621,7 @@ function updateLifeUI(){
       challenge.revivesLeft!=null)?
       clamp(challenge.revivesLeft,0,HERO_REVIVE_MAX):
       HERO_REVIVE_MAX;
-    rv.textContent="復活 "+left;
+    rv.textContent="復活 残り"+left+"回";
     rv.classList.toggle("none",left<=0);
   }
 }
@@ -2625,10 +2625,8 @@ function resetWeapon(keepRun){
 function armyName(){return HuntRules.jobs[selectedHero].summon;}
 function armyOrderName(){return selectedHero==='samurai'?HuntRules.samuraiArmy[_shikiOrder].name:SHIKI_ORDER_LABELS[_shikiOrder]}
 function syncArmyCount(){
-  const el=$('shikiCount');if(!el)return;
-  const n=shikiAliveCount();
-  if(el.hidden!==(n===0))el.hidden=n===0;
-  const label=n+'体';
+  const el=$('shikiCount');if(!el)return;el.hidden=false;
+  const label=armyName()+' '+shikiAliveCount()+' / '+SHIKI_MAX;
   if(el.textContent!==label)el.textContent=label;
 }
 function updateWeaponUI(){
@@ -22169,22 +22167,19 @@ function syncHunt(){
  const t=game.elapsed,b=challenge.boss,area=challenge.areaIndex,mid=area===ARENA_INDEX;
  updateTemporaryHud();
  let target=$('target'),active=b&&!b.dead;
- if(mid||!active){
-   const status=!mid?'制圧済み':b?.dead&&b.respawnT>0?'再出現 '+Math.ceil(b.respawnT)+'秒':
-     '階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':challenge.arenaRank>=ARENA_RANK_MAX?' MAX':'')+'　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank));
-   if(target.firstElementChild||target.textContent!==status)target.textContent=status;
- }else{
-   const x=b.x-player.x,z=b.z-player.z,angle=player.yaw-Math.atan2(-x,-z);
-   if(!target.firstElementChild)target.replaceChildren(document.createElement('b'),document.createTextNode(''));
-   const arrow=target.firstElementChild,dist='主 '+Math.round(Math.hypot(x,z))+' m';
-   if(!arrow.textContent)arrow.textContent='▲';
-   arrow.style.transform='rotate('+angle+'rad)';
-   if(target.lastChild.nodeValue!==dist)target.lastChild.nodeValue=dist;
+ if(mid&&b?.dead&&b.respawnT>0)target.textContent='主と倒れた敵の復活まで '+Math.ceil(b.respawnT)+'秒';
+ else if(mid)target.textContent='修行　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':challenge.arenaRank>=ARENA_RANK_MAX?' MAX':'　主を倒すと昇級');
+ else if(!active){
+  target.textContent='制圧済み'
+ }else guideTo(b,'第'+(hunt.chapter+1)+'面　'+routeName()+'　主');
+ function guideTo(o,label){
+  let x=o.x-player.x,z=o.z-player.z,angle=player.yaw-Math.atan2(-x,-z);
+  target.innerHTML='<b style="transform:rotate('+angle+'rad)">▲</b>'+label+'　'+Math.round(Math.hypot(x,z))+' m'
  }
  let focus=hunt.lastHit&&!hunt.lastHit.dead&&t-hunt.hitAt<2.5?hunt.lastHit:null;
  let hp=$('enemyHealth');hp.hidden=!focus;
  if(focus){
-   const label=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+fmtNum(focus.monsterLevel||1)+'　体力 '+fmtNum(Math.max(0,Math.round(focus.hp)))+'/'+fmtNum(Math.round(focus.maxHp));
+   const label=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+fmtNum(focus.monsterLevel||1)+'　'+Math.ceil(focus.hp/focus.maxHp*100)+'%';
    if($('enemyName').textContent!==label)$('enemyName').textContent=label;
    $('enemyBar').style.width=(focus.hp/focus.maxHp*100)+'%';
  }
