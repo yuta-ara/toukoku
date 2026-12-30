@@ -66,7 +66,7 @@ async function prepare(){
  const jobs=apparitions.inspect?names.filter(n=>n.startsWith('enemy_')||['fusion','silk','shroud'].includes(n)).map(n=>()=>loadSurface(n)):[async()=>{
    _sfxBufs.ritual=await audio('audio/ritual.mp3?v=1');
    if(entryPending){entryPending=false;storyCue('start',.62)}
- },async()=>{firstMusic=await audio(BGM_TRACKS.inunaki)},...names.map(n=>()=>loadSurface(n)),
+ },async()=>{_sfxBufs.vanish=await audio('audio/vanish.mp3')},async()=>{firstMusic=await audio(BGM_TRACKS.inunaki)},...names.map(n=>()=>loadSurface(n)),
  ...Object.entries(soundPaths).map(([key,path])=>async()=>{_sfxBufs[key]=await audio(path);_sfxReady++})];
  const count=jobs.length;
  await Promise.all(Array.from({length:4},async()=>{
@@ -17008,7 +17008,7 @@ const cueKinds={
 const hitKinds={wave:'cut',kama:'cut',arrow:'pierce',bullet:'lead',ofuda:'seal',shuriken:'iron',shell:'crush',rain:'pierce'};
 const varieties={cut:3,pierce:3,lead:3,iron:3,crush:3,seal:3,step:4,hurt:3};
 const lastTake=Object.create(null);
-const cueGap={wail:3.1,shade:1.25,groan:1.15,down:.65,breath:.68,gasp:.65,boom:.48,door:1,bell:.9,chill:.6,gun:.093,step:.105};
+const cueGap={wail:3.1,shade:1.25,groan:1.15,down:.65,vanish:.65,breath:.68,gasp:.65,boom:.48,door:1,bell:.9,chill:.6,gun:.093,step:.105};
 function soundSample(key,vol,pan,rate,dest,delay){
  const group=cueKinds[key]||key,n=varieties[group];
  let id=group;
@@ -17084,7 +17084,8 @@ function enemyInView(g){
 function deathVoice(g){
  if(g.isBoss){storyCue('boss',.86);return}
  if(!AC||!g.obj?.visible)return;
- const god=g.kind==='god'||kindOf(g).id==='god',id=god?'god':'down';
+ const god=g.kind==='god'||kindOf(g).id==='god',id=god?'god':'vanish';
+ if(!god&&!_sfxBufs.vanish)return;
  if(AC.currentTime-(sampleClock[id]??-10)<(god?1.25:.65)||!enemyInView(g))return;
  playSfx(id,god?.78:.54,relPan(g.x,g.z)*.65,1);
 }
@@ -20080,7 +20081,7 @@ const audition=(()=>{
  const pages={
   'BGM':Object.keys(titles).filter(k=>BGM_TRACKS[k]).map(k=>[titles[k],k]),
   '開始・加護':[['ゲーム開始','start',.62],['烈火','bless',.69,.89],['血潮','bless',.69,.79],['金剛','bless',.69,.68],['疾風','bless',.69,1.18],['時縮','bless',.69,1.02],['カウント','knock',.44,.68],['開始の鐘','bell',.35,.72],['アイテム','snap',.28,1.08],['決定','click',.32]],
-  '声・断末魔':[['ボス撃破','boss',.86],['神撃破','god',.69],['通常敵撃破','down',.48],['主人公被弾','hurt',.73],['怪異の声','wail',.32],['低い唸り','groan',.42],['遠吠え','shade',.36]],
+  '声・断末魔':[['ボス撃破','boss',.86],['神撃破','god',.69],['通常敵撃破','vanish',.48],['主人公被弾','hurt',.73],['怪異の声','wail',.32],['低い唸り','groan',.42],['遠吠え','shade',.36]],
   '命中':[['刀・鎖鎌','cut'],['弓','pierce'],['銃弾','lead'],['御札','seal'],['手裏剣・硬化','iron'],['榴弾・打撃','crush']],
   '武器':[['刀を振る','swish'],['抜刀','ring'],['小銃','gun'],['爆発','boom'],['鎖鎌','chain'],['御札','paper'],['召喚','chill'],['叩きつけ','slam']],
   '環境':[['足音','step',.24],['木の床','knock',.24],['扉','door',.36],['呼吸','breath',.32],['息切れ','gasp',.36],['鐘','bell',.42,.86],['雷鳴','boom',.5,.55]]
