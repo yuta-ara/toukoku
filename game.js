@@ -5370,6 +5370,7 @@ function advanceArenaReturn(dt){
   challenge.bossDown=false;challenge.bossKilledNow=false;
   assignChallengeRender();drawMinimap();
   showBossBanner((W?.mapRuntime?.definition.name||"乱戦場")+"の主が復活");
+  saveRun();
 }
 function respawnChallengeGhost(g,zone){
   g.respawnT=0;
@@ -5989,6 +5990,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     }
     campPressure(g.isBoss?0.5:0.36);
     gainXp(paid);
+    if(g.isBoss)saveRun();
     if(hunt.blood){challenge.life=Math.min(challenge.lifeMax,challenge.life+Math.ceil(.01*hunt.blood*challenge.lifeMax));updateLifeUI()}
     /* the shared centre rank rises when the arena
        boss falls, landing on the returning wave in
@@ -6026,7 +6028,7 @@ function heroRespawn(){
  if(game.mode!=='playing'||hunt.pending.length)return false;
  const drill=challenge.areaIndex===6;
  if(!challenge.revivesLeft)return finishFall();
- challenge.life=0;updateLifeUI();pauseGame();$('pauseScreen').classList.remove('on');
+ runSavePhase="fallen";challenge.life=0;updateLifeUI();pauseGame();$('pauseScreen').classList.remove('on');
  const box=$('fall');box.hidden=false;
  $('fallScene').textContent='第'+(hunt.chapter+1)+'面　'+routeName()+'　／　Lv '+fmtNum(hero.level);
  $('fallTitle').textContent=drill?'修行中に力尽きた':'力尽きた';
@@ -6040,7 +6042,7 @@ function heroRespawn(){
    const next=b.id==='train'?6:roadArea();
    challenge.revivesLeft--;
    resetAfterFall();
-   if(next!==challenge.areaIndex)travel(next);else resumeGame();
+   if(next!==challenge.areaIndex)travel(next);else{runSavePhase="entry";resumeGame();saveRun();}
    challenge.invulnT=3;updateLifeUI();
    notifyHunt('復活　3秒間無敵　／　残り'+challenge.revivesLeft+'回',2.8)
  };
@@ -19115,12 +19117,70 @@ function resetAreaRun(){
   hero.level=1;hero.xp=0;hero.exact=null;
   weapon.kills=0;challenge.kindKills={};
 }
-function startWorld(){if(booting)return;booting=true;performance.mark("start-tap");
+var runSaveReady=false,runSaveTainted=false,runSavePhase="entry",runSaveLast="",runSaveFailure=false;
+function runStorage(){try{return window.localStorage}catch(_){return null}}
+function readRun(){return RunSave.read(runStorage())}
+function refreshRunTitle(){
+  const saved=readRun(),btn=$("btnContinueWorld"),label=$("runSaveStatus");
+  btn.disabled=saved.status!=="ok";
+  if(saved.status==="ok"){
+    const r=saved.value, names={samurai:"侍",gun:"レンジャー",ninja:"忍者",onmyo:"陰陽師"};
+    label.textContent=names[r.job]+" ／ Lv "+fmtNum(Number(r.level))+" ／ "+r.cycle+"周目・"+
+      (r.area==="arena"?"修羅界 "+r.rank:"第"+(r.chapter+1)+"面");
+  }else label.textContent=saved.status==="empty"?"セーブデータなし":"セーブデータを読み込めません";
+}
+function saveRun(force=false,destination=challenge.areaIndex){
+  if(!runSaveReady||runSaveTainted||DEBUG_MODE||!hunt||!challenge.active||(!force&&booting))return;
+  if(!["playing","paused","countdown"].includes(game.mode))return;
+  if(challenge.life<=0&&!challenge.revivesLeft)return;
+  let phase=hunt.pending.length?"blessing":runSavePhase;
+  // A boss paid its reward already; on a fresh arena entry its wave must
+  // also advance, even if the three-second return had not yet completed.
+  const pendingRank=challenge.areaIndex===ARENA_INDEX&&challenge.boss?.dead&&
+    challenge.boss.respawnT>0&&!challenge.rankHold&&phase!=="fallen"?1:0;
+  const rank=Math.min(ARENA_RANK_MAX,(challenge.arenaRank||0)+pendingRank);
+  const state={v:1,job:selectedHero,density:selectedChallengeDensity,chapter:hunt.chapter,
+    cycle:challenge.bossCycle,area:phase==="crossroads"?"road":destination===ARENA_INDEX?"arena":"road",
+    phase,level:hero.exact?.level??String(hero.level),xp:hero.exact?.xp??String(hero.xp),
+    rank,rankBest:Math.max(rank,challenge.rankBest||0),rankHold:!!challenge.rankHold,
+    revives:challenge.revivesLeft,deaths:challenge.deaths||0,kills:weapon.kills||0,
+    kindKills:challenge.kindKills||{},seconds:game.liveSeconds||0,
+    boons:Object.fromEntries(RunSave.boons.map(k=>[k,hunt[k]||0]))};
+  const fingerprint=JSON.stringify(state);
+  if(fingerprint===runSaveLast)return;
+  if(RunSave.write(runStorage(),state)){runSaveLast=fingerprint;runSaveFailure=false;}
+  else if(!runSaveFailure){runSaveFailure=true;notifyHunt("自動保存できませんでした",3);}
+}
+function clearRun(){
+  if(runSaveReady&&!runSaveTainted&&!DEBUG_MODE){
+    RunSave.clear(runStorage());
+  }
+  runSaveReady=false;runSaveLast="";
+}
+function restoreRun(r){
+  selectedHero=r.job;selectedChallengeDensity=r.density;
+  const names={samurai:"侍",gun:"レンジャー",ninja:"忍者",onmyo:"陰陽師"};
+  for(const [id,value,label,prefix] of [
+    ["selHero",r.job,names[r.job],"主人公"],["selDensity",r.density,challengeDensity(r.density).label,"敵の数"]]){
+    const el=$(id);el.value=value;el.textContent=label;el.setAttribute("aria-label",prefix+"　"+label);
+  }
+  hunt.chapter=r.chapter;for(const k of RunSave.boons)hunt[k]=r.boons[k];
+  challenge.bossCycle=r.cycle;challenge.arenaRank=r.rank;challenge.rankBest=r.rankBest;challenge.rankHold=r.rankHold;
+  for(let i=0;i<r.chapter;i++)bossesDown[i]=true;
+  hero.level=Number(r.level);hero.xp=Number(r.xp);
+  hero.exact=Number.isSafeInteger(hero.level)&&Number.isSafeInteger(hero.xp)?null:{level:r.level,xp:r.xp};
+  challenge.revivesLeft=r.revives;challenge.deaths=r.deaths;weapon.kills=r.kills;
+  challenge.kindKills=Object.assign({},r.kindKills);
+  runSavePhase=r.phase;
+}
+function startWorld(saved=null){if(booting)return;booting=true;performance.mark("start-tap");
+  runSaveReady=false;runSaveTainted=DEBUG_MODE;runSavePhase="entry";runSaveLast="";runSaveFailure=false;
   newHunt();lastImpact=-1;resetAreaRun();
+  if(saved){restoreRun(saved);weapon.autoFire=false;}
   startGame("world",1,
     {flow:"challenge",areaMode:true,worldMode:true,
      areaIndex:0,time:99999,size:"large",
-     density:selectedChallengeDensity,
+     density:selectedChallengeDensity,runRestore:saved,
      ghostType:ghostTypeById("chaser")});
 }
 function startGame(mapKey,level,opts){
@@ -19174,14 +19234,21 @@ function startGame(mapKey,level,opts){
     ghost.quadrantVisits=[0,0,0,0];ghost.ambushCd=24;ghost.moanTimer=8;
     ghost.pauseTimer=0;ghost.displayLostTimer=0;
     ghost.slowTimer=0;ghost.rediscoverTimer=0;
+    const saved=opts.runRestore;
     await initChallenge(opts.density,{
-      areaMode:true,worldMode:true,areaIndex:0});
-    if(independentMapId(0)!=="world"){for(const g of challenge.ghosts)releaseChallengeRender(g);await loadDestination(0);assignChallengeRender(true);}
+      areaMode:true,worldMode:true,areaIndex:0,keepRun:!!saved});
+    const destination=saved?.area==="arena"?ARENA_INDEX:roadArea();
+    for(const g of challenge.ghosts)releaseChallengeRender(g);
+    prepareRunRoster();
+    await loadDestination(destination);assignChallengeRender(true);
+    if(saved?.phase==="blessing"){hunt.pending=[hunt.chapter];bossesDown[hunt.chapter]=true;}
+    if(destination===ARENA_INDEX)hunt.enterLv=hero.level;
+    challenge.invulnT=Math.max(challenge.invulnT||0,3);
     ghost.stateTimer=rand(8,12);
     stats=freshStats();
     stats.route.push({x:player.x,z:player.z});
     game.ghostCount=challenge.ghosts.length;
-    game.timeLeft=game.timeLimit;game.elapsed=0;game.liveSeconds=0;
+    game.timeLeft=game.timeLimit;game.elapsed=0;game.liveSeconds=saved?.seconds||0;
     game.blackout=0;game.nextBlackout=rand(42,62);
     game.nextThunder=rand(26,48);game.nextFall=rand(18,34);
     game.hearMask=0;game.grace=CFG.graceTime;
@@ -19205,9 +19272,11 @@ function startGame(mapKey,level,opts){
     game.mode="countdown";
     game.lastCountTime=performance.now();game.countTimer=3.2;game.countShown=4;
     $("countdown").classList.add("on");
+    runSaveReady=true;saveRun();
   })().catch(issue);
 }
 function endGame(won){
+  clearRun();
   resetStageCues();resetCombatFeedback();
   game.mode="lost";bgmPause();
   challenge.areaTransitioning=false;
@@ -19225,6 +19294,7 @@ function endGame(won){
   $("heroFigure").classList.remove("on");
 }
 function toTitle(){
+  saveRun();runSaveReady=false;refreshRunTitle();
   resetStageCues();resetCombatFeedback();
   clearRoadScene();
   $("front").hidden=false;bgmPause();
@@ -19290,6 +19360,7 @@ function pauseGame(){
   game.mode="paused";routeMenu();updateKillTally();
   document.body.classList.add("paused");
   showScreen("pauseScreen");
+  saveRun();
   sndClick();
   bgmPause();
   if(AC&&AC.state==="running")
@@ -19312,8 +19383,11 @@ function resumeGame(){
   drawMinimap();
 }
 document.addEventListener("visibilitychange",function(){
-  if(document.hidden&&game.mode==="playing")pauseGame();
+  if(document.hidden){if(game.mode==="playing")pauseGame();saveRun();}
 });
+window.addEventListener("pagehide",()=>saveRun());
+window.addEventListener("storage",e=>{if(e.key===RunSave.KEY&&game.mode==="title")refreshRunTitle()});
+setInterval(()=>saveRun(),10000);
 
 /* ================= input ================= */
 function setJoyVisual(dx,dy){
@@ -19441,9 +19515,27 @@ $("btnRetry").addEventListener("click",function(){
   startWorld();});
 $("btnResultTitle").addEventListener("click",toTitle);
 
+function enterFromTitle(saved){
+  if(booting)return;
+  $("front").hidden=true;initAudio();sndClick();startWorld(saved);
+  if(matchMedia("(pointer: coarse)").matches)lockWide();
+}
 $("btnStartWorld").addEventListener("click",function(){
-  $("front").hidden=true;initAudio();sndClick();startWorld();
-  if(matchMedia("(pointer: coarse)").matches)lockWide();});
+  if(booting)return;
+  const old=readRun();
+  if(!DEBUG_MODE&&["ok","invalid"].includes(old.status)&&!window.confirm("現在のセーブデータを上書きして、はじめから遊びますか？"))return;
+  enterFromTitle(null);
+});
+$("btnContinueWorld").addEventListener("click",function(){
+  if(booting)return;
+  const saved=readRun();if(saved.status!=="ok"){refreshRunTitle();return;}
+  if(DEBUG_MODE){DEBUG_MODE=false;try{localStorage.toukokuDebug="off"}catch(_){}applyDebugMode();}
+  enterFromTitle(saved.value);
+});
+$("btnTitleSettings").addEventListener("click",function(){
+  if(booting)return;$("front").hidden=true;showScreen("settingsScreen");
+});
+refreshRunTitle();
 $("selHero").addEventListener("change",function(){
   selectedHero=this.value;
 });
@@ -19543,7 +19635,9 @@ function applyDebugMode(){
 }
 document.querySelectorAll("#setDebug .segBtn").forEach(function(btn){
   btn.addEventListener("click",function(){
-    DEBUG_MODE=btn.getAttribute("data-d")==="1";
+    const enable=btn.getAttribute("data-d")==="1";
+    if(enable&&runSaveReady){saveRun();runSaveTainted=true;}
+    DEBUG_MODE=enable;
     try{localStorage.toukokuDebug=DEBUG_MODE?'on':'off'}catch{}
     applyDebugMode();sndClick();
   });
@@ -19889,7 +19983,10 @@ function frame(ts){
         $("countdown").classList.remove("on");
         game.mode="playing";performance.mark("play-ready");
         console.info("Boot stages",JSON.stringify([53,76,88,97,100].map(x=>Math.round(performance.measure("stage"+x,"start-tap","boot"+x).duration))));console.info("Start ms",performance.measure("input-ready","start-tap","play-ready").duration);
-        restOfWorld();showAreaBanner(0);sndBeep(true);
+        restOfWorld();showAreaBanner(challenge.areaIndex);sndBeep(true);
+        if(runSavePhase==="blessing")offerBlessing();
+        else if(runSavePhase==="crossroads"){pauseGame();$("pauseScreen").classList.remove("on");crossroads();}
+        else if(runSavePhase==="fallen")heroRespawn();
         
       }
     }else if(game.mode==="playing"){
@@ -21503,19 +21600,7 @@ async function loadDestination(i){
   game._losAt=null;game.threatX=player.x;game.threatZ=player.z;game.ghostWasVisible=false;
   setAmbience(game.mapKey);
 }
-async function travel(i){
- if(booting)return;
- booting=true;
- clearHeldInput();$("loading").classList.add("on");
- try{
- resetSpecialInput();
-
- if(i===6)hunt.enterLv=hero.level;
- const progress=challenge.areaIndex===6?hero.level-(hunt.enterLv||hero.level):0;
- for(const g of challenge.ghosts){
-  hideTelegraph(g);releaseChallengeRender(g);g.atkPhase=0;g.atkTargetSh=null;g.state='wander';g.awareness=0;g.seesNow=false;g.lureUntil=0;
- }
- clearChallengeGear();clearHealDrops();
+function prepareRunRoster(){
  if(hunt.loaded!==stageNo()){
    hunt.loaded=stageNo();hunt.calls=0;
    const previous=hunt.world;
@@ -21538,12 +21623,27 @@ async function travel(i){
      applyKindToGhost(g,g.isBoss?g.kind:g.profile.family,true);
    }
  }
+}
+async function travel(i){
+ if(booting)return;
+ booting=true;runSavePhase="entry";saveRun(true,i);
+ clearHeldInput();$("loading").classList.add("on");
+ try{
+ resetSpecialInput();
+
+ if(i===6)hunt.enterLv=hero.level;
+ const progress=challenge.areaIndex===6?hero.level-(hunt.enterLv||hero.level):0;
+ for(const g of challenge.ghosts){
+  hideTelegraph(g);releaseChallengeRender(g);g.atkPhase=0;g.atkTargetSh=null;g.state='wander';g.awareness=0;g.seesNow=false;g.lureUntil=0;
+ }
+ clearChallengeGear();clearHealDrops();
+ prepareRunRoster();
  await loadDestination(i);
  hunt.lastHit=null;challenge.invulnT=Math.max(2,challenge.invulnT||0);challenge.killStreak=0;
  challenge.bossKilledNow=false;challenge.mainGhost=null;
- assignChallengeRender(true);updateKillTally();resumeGame();showAreaBanner(i);
+ assignChallengeRender(true);updateKillTally();runSavePhase="entry";resumeGame();showAreaBanner(i);saveRun(true);
  notifyHunt(i===6?'修行中　本編へは中央の帰還地点を踏む':progress>0?'修行の成果　Lv ＋'+fmtNum(progress):'',3)
- }catch(err){issue(err);game.mode='paused';showScreen('pauseScreen');}
+ }catch(err){runSaveReady=false;issue(err);game.mode='paused';showScreen('pauseScreen');}
  finally{booting=false;$('loading').classList.remove('on');}
 }
 function stageNo(){return 10*(challenge.bossCycle-1)+hunt.chapter+1}
@@ -21566,7 +21666,7 @@ function setTrainingRank(delta){
    respecArenaGhosts();
    if(delta>0)for(const g of challenge.ghosts)if(!g.dead)g.hp=g.maxHp;
  }
- routeMenu();
+ routeMenu();saveRun();
 }
 const jobNames={samurai:'侍',gun:'レンジャー',ninja:'忍者',onmyo:'陰陽師'};
 function showRoster(open){
@@ -21618,7 +21718,7 @@ function switchHero(next){
  const picker=$('selHero');
  picker.value=next;picker.textContent=jobNames[next];
  picker.setAttribute('aria-label','主人公　'+jobNames[next]);picker.dispatchEvent(new Event('change'));
- updateLifeUI();updateWeaponUI();routeMenu();
+ updateLifeUI();updateWeaponUI();routeMenu();saveRun();
 }
 $('swapHero').onclick=()=>showRoster($('heroRoster').hidden);
 $('heroRoster').onclick=e=>{const b=e.target.closest('button[data-job]');if(b)switchHero(b.dataset.job)};
@@ -21647,6 +21747,7 @@ function routeMenu(){
  $('runInfo').textContent='第'+(hunt.chapter+1)+'面　'+routeName();
 }
 function crossroads(){
+ runSavePhase="crossroads";saveRun();
  let box=$('blessing');box.hidden=false;
  $('districtWin').textContent=challenge.bossCycle+'周目　／　第'+(hunt.chapter+1)+'面　　 現在 Lv '+fmtNum(hero.level);
  box.querySelector('h2').textContent=routeName();
@@ -21669,7 +21770,7 @@ function notifyHunt(text,duration=2){
 }
 function offerBlessing(){
  if(!hunt.pending.length||game.mode!=='playing')return;
- pauseGame();$('pauseScreen').classList.remove('on');
+ runSavePhase="blessing";pauseGame();$('pauseScreen').classList.remove('on');
  const box=$('blessing');box.hidden=false;
  box.querySelector('h2').textContent='加護を一つ選べ';
  box.querySelector('footer').textContent='選択後に体力全快　／　累積値は取得済み加護を含む選択前の効果';
