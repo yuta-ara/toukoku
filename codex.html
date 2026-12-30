@@ -47,9 +47,9 @@ iframe{display:block;width:100%;aspect-ratio:1.65;min-height:210px;border:0;back
 }
 </style></head><body><main><header><h1>逃刻　図鑑</h1><a href="index.html">タイトルへ戻る</a></header><nav><button data-tab="enemies" aria-selected="true">怪異図鑑</button><button data-tab="heroes" aria-selected="false">主人公</button><button data-tab="records" aria-selected="false">討伐・進行記録</button></nav>
 <section id="enemies"><div class="families" id="families"></div><div class="ranks" id="ranks"></div><div class="layout"><div class="viewer"><iframe title="怪異の3D鑑賞" id="model" style="visibility:hidden" allow="autoplay"></iframe><p>実際の戦闘用3Dモデル。照明・距離・向き・動作を変更できます。種族とランクは上のボタンから選択してください。</p><p id="modelStatus" role="status">3Dモデルを読み込み中… <a href="index.html?study=1" target="_blank" rel="noopener">鑑賞画面を直接開く</a></p></div><article class="sheet" id="enemyInfo"></article></div></section>
-<section id="heroes" hidden><div id="heroInfo" class="hero-grid"></div><p class="note">生命力と基本攻撃力はレベルに応じて上昇します。弓は矢の本数、式神は召喚数なども成長します。式神・影分身・浮遊砲台は最大999体（基）。烈火は3種すべてに適用され、式神には金剛・疾風も適用されます。隕石・引きずり込みは金剛を無効にします。基礎数値は加護などの補正を含みません。</p></section>
+<section id="heroes" hidden><div id="heroInfo" class="hero-grid"></div><p class="note">遠・近は独立した自動攻撃。1撃の威力は表の係数×Lv。近距離は攻撃間隔による補正を含む。召喚はタップ、命令は上下左右にスワイプ。全職999体まで、満員時は生存者を再集結。烈火・金剛・疾風は全召喚体に適用。隕石・引きずり込みは金剛無効。本編は面ごとに2倍、N周目の開始は前周最終面の10^(N−1)倍。修羅界は従来どおり。</p></section>
 <section id="records" hidden><h2>これまでの戦い</h2><div class="record-grid" id="recordStats"></div><p class="note">最高到達・最高レベル・討伐数をこの端末のブラウザに保存します。途中の戦闘状態を復元する機能ではありません。サイトデータの削除・シークレットモード・別端末には引き継がれません。デバッグ中の戦績は対象外です。</p><h3>主人公別最高レベル</h3><table class="table" id="jobRecords"></table><h3>怪異別累計討伐数</h3><table class="table" id="killRecords"></table></section></main>
-<script src="rules.js?v=ally999"></script><script>
+<script src="rules.js?v=jobs4"></script><script>
 'use strict';
 const F=[['normal','幽霊'],['swift','呪霊'],['brute','鬼族'],['tough','妖怪'],['screamer','妖蟲'],['still','死神'],['god','神族']];
 const order=['normal','swift','brute','tough','screamer','still','god'];
@@ -64,7 +64,12 @@ const lore={
 '名もなき神':'名も由来も知られない神格。','ティタン':'巨大な力を体現する神格。','オリンポスの神々':'複数の神威を思わせる存在。','創造神':'天変地異を操る神格。','始源神':'始まりの光を携えた最上位の神。'};
 const arts={kanashibari:'金縛り系の拘束。予兆の範囲から離れる。',bind:'拘束の術。進路を変えて逃れる。',boost:'自身を強化する（疾走・硬化）。',wave:'衝撃波。横方向へ退避する。',spikes:'地面から棘が出現する。赤い予兆から離れる。',gather:'周囲の怪異を呼び集め、一斉に追跡させる。',gravehand:'地面から手が出現する攻撃。金剛・一騎討ちによる軽減が効かない。円の外へ出る。',call:'別の怪異を援軍として召喚する。本街道で発動。',meteor:'隕石による攻撃。金剛・一騎討ちによる軽減が効かない。予兆の円から出る。'};
 const pattern={single:'単発',speed:'速度強化',armor:'防御強化',repeat:'連続',pair:'二方向',fork:'二股',fan:'扇状',row:'列状',cross:'十字',ring:'環状',giant:'拡大範囲',tough:'肉壁系を召喚',still:'死神系を召喚'};
-const H=[['samurai','侍',100,3.05,4.44,'刀：28×Lv／弓：64×Lv（直射）','次元斬','接近戦なら刀の広い攻撃範囲、離れた敵には弓の連射。高い生命力を生かして押し切る。'],['gun','レンジャー',90,2.9,4.2,'銃：8×Lv／榴弾：108×Lv（単発・範囲攻撃）','浮遊砲台','距離を取りながら銃撃し、敵が固まったところを榴弾で攻撃。砲台を活用して継続火力を確保。'],['ninja','忍者',70,4.25,6.25,'手裏剣：9×Lv／鎖鎌：22×Lv','影分身','足の速さを使って包囲を回避し、手裏剣で削る。複数の敵が近づけば鎖鎌で一掃。'],['onmyo','陰陽師',60,2.8,4,'御札：6×Lv／式神：20×Lv','式神召喚','照準に御札を飛ばす。式神ボタンはタップで召喚、999体なら再集結。上へスワイプすると照準の敵に集中し、敵の間を狙うと周囲を分担する。再度上で指示変更。下は全周防御（背後が壁なら前方）、左は通常、右は散策。加護は怪異を倒した時点で自動で得られるが、疾風だけは落ちず、本編の主を倒した時の選択でのみ得られる。修羅界の主を倒すと疾風以外の加護がランダムで1つ得られ、階級固定中は得られない。']];
+const H=[
+ ['samurai','侍',100,3.05,4.44,'武者','上 騎兵・下 盾兵・左 刀兵・右 弓兵。全軍一斉に兵種転換。騎兵180／1.5秒、盾兵60／1秒、刀兵96／0.8秒、弓兵105／1秒。'],
+ ['gun','レンジャー',90,2.9,4.2,'空挺支援隊','上 集中・下 防衛・左 自由・右 支援。隊員HP80、射程42m。移動8／0.2秒、停止20／0.2秒。支援は人数×200、10秒ごと。'],
+ ['ninja','忍者',70,4.25,6.25,'影分身','本人と同じHPと遠近能力を持つ。上 集中・下 護衛・左 自律・右 散策。'],
+ ['onmyo','陰陽師',60,2.8,4,'式神','上 集中・下 護衛・左 型別自律・右 散策。8種均等。'+Object.entries(HuntRules.allyStats).map(([k,v],i)=>['黒騎士','犬神','龍神','白狐','烏','虎','大蛇','鬼'][i]+' HP'+v[0]+'／攻撃'+v[1]).join('、')]
+].map(([k,n,hp,walk,dash,special,desc])=>[k,n,hp,walk,dash,['far','near'].map(slot=>{const w=HuntRules.jobs[k][slot];return w.name+' '+Number(HuntRules.weaponPower(k,slot).toFixed(2))+'×Lv／'+w.t+'秒／'+w.range+'m'}).join('　'),special,desc]);
 const $=id=>document.getElementById(id),familyName=k=>F.find(x=>x[0]===k)[1];
 let family='normal',rank=1,tab='enemies',loaded=false;
 const model=$('model');
@@ -97,7 +102,7 @@ function records(){
  $('jobRecords').innerHTML=H.map(([k,n])=>'<tr><td>'+n+'</td><td>'+num(r.jobs?.[k]||0)+'</td></tr>').join('');
  $('killRecords').innerHTML=HuntRules.enemies.map(e=>'<tr><td>'+familyName(e.family)+'　'+e.name+'</td><td>'+num(Number(r.kills?.[e.name]||0))+'</td></tr>').join('');
 }
-function selectTab(next){tab=next;for(const n of ['enemies','heroes','records'])$(n).hidden=n!==next;for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',String(b.dataset.tab===next));if(next==='enemies'){if(!loaded){model.src='index.html?study=1&v=codex2';loaded=true}enemyRender()}else if(next==='records')records();}
+function selectTab(next){tab=next;for(const n of ['enemies','heroes','records'])$(n).hidden=n!==next;for(const b of document.querySelectorAll('nav button'))b.setAttribute('aria-selected',String(b.dataset.tab===next));if(next==='enemies'){if(!loaded){model.src='index.html?study=1&v=jobs4';loaded=true}enemyRender()}else if(next==='records')records();}
 document.querySelector('nav').onclick=e=>{const b=e.target.closest('button');if(b)selectTab(b.dataset.tab)};
 model.addEventListener('load',syncModel);setInterval(syncModel,500);
 selectTab(location.hash==='#records'?'records':location.hash==='#heroes'?'heroes':'enemies');
