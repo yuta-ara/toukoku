@@ -7,7 +7,7 @@
 #weaponLv{font:18px Georgia;letter-spacing:.1em;color:white}
 #reviveNum{align-self:center;border:none;background:none;padding:0;text-align:right;color:#ede7d8}
 #hpBar,#xpBar{background:#071013e0;border-radius:0;box-shadow:0 0 0 1px #d6e2e34d}
-#hpBar{height:12px}#xpBar{height:3px}
+#hpBar{height:6px}#xpBar{height:3px}
 #hpFill{background:linear-gradient(90deg,#a31516,#fa6751)}
 #xpFill{background:#f2d396}
 #hpNum{text-align:left}#xpNum{text-align:right}
@@ -34,9 +34,8 @@
 #huntTip{top:62%;color:#fff9ed;text-shadow:0 2px 5px black;letter-spacing:.09em;background:linear-gradient(90deg,transparent,#090b0ec9 18% 82%,transparent);font:clamp(12px,calc(var(--v)*2.5),17px) ink,serif;white-space:nowrap;padding:5px 32px}
 #huntTip:empty{display:none}
 #enemyHealth{top:34%;width:clamp(180px,28%,300px);text-align:center;font-size:14px;font-weight:600;letter-spacing:.07em;color:#fff3e6;text-shadow:0 2px 3px #000;background:linear-gradient(90deg,transparent,#02080bcc,transparent);padding:4px 10px 6px}
-#enemyHealth i{display:block;height:8px;background:#01050898;box-shadow:0 0 0 1px #111a;margin-top:5px}
+#enemyHealth i{display:block;height:6px;background:#01050898;box-shadow:0 0 0 1px #111a;margin-top:5px}
 #enemyBar{display:block;height:100%;background:#f2e2c4;transition:width .12s}
-#enemyHealth.boss #enemyBar{background:#fd5637}
 #controls #actBtns{gap:14px;right:calc(20px + var(--pad-r));bottom:calc(20px + var(--pad-b));align-items:center}
 #controls .actBtn{width:74px;height:74px;background:radial-gradient(circle at 40% 15%,#243335b8,#050b0fc9);border:1px solid #c6d2cd99;box-shadow:inset 0 0 0 4px #060c0f77,0 4px 18px #0006;font-size:14px;gap:4px}
 #controls #btnAttack{width:94px;height:94px;background:radial-gradient(circle at 30% 10%,#a72e22ea,#4e0909db);border-color:#f1a283;box-shadow:inset 0 0 0 4px #320d0b88,0 3px 24px #460200aa}

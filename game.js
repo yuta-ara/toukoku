@@ -1615,8 +1615,6 @@ function updateLifeUI(){
   var fill=$("hpFill"),num=$("hpNum");
   if(fill)fill.style.width=(cur/max*100).toFixed(1)+"%";
   if(num)num.textContent="体力 "+fmtNum(cur)+"/"+fmtNum(max);
-  var hudNum=$("hpNumHud");
-  if(hudNum)hudNum.textContent="体力 "+fmtNum(cur)+"/"+fmtNum(max);
   var rv=$("reviveNum");
   if(rv){
     var left=(typeof challenge!=="undefined"&&
@@ -2225,7 +2223,7 @@ function drawEnemyHealth(c,w,h){
   c.textAlign='center';c.textBaseline='bottom';c.lineJoin='round';c.lineWidth=3;c.strokeStyle='#07070bef';
   for(const g of challenge.ghosts){
     if(g.dead||!g.obj?.visible||!(g.maxHp>0)||(softwareGL&&g.distNow>=41))continue;
-    if(!g.isBoss&&(g.hp>=g.maxHp||g.distNow>28))continue;
+    if(g.hp>=g.maxHp||g.distNow>28)continue;
     const face=apparitions.focus.get(g)||g.obj.faceRig?.face;
     if(face){
       v.setFromMatrixPosition(face.matrixWorld);
@@ -2237,12 +2235,12 @@ function drawEnemyHealth(c,w,h){
       g.barVisible=hasLOS(player.x,player.z,g.x,g.z);g.barAt=now;g.barUntil=now+.1;
     }
     if(!g.barVisible)continue;
-    const width=g.isBoss?84:Math.round(clamp(560/Math.max(1,g.distNow),28,56)),height=g.isBoss?7:5;
+    const width=Math.round(clamp(560/Math.max(1,g.distNow),28,56)),height=3;
     const x=Math.round((1+v.x)*w/2-width/2),y=Math.round((1-v.y)*h/2)-height;
     c.fillStyle='#080608de';c.fillRect(x-1,y-1,width+2,height+2);
-    c.fillStyle=g.isBoss?'#ff4134':'#ff8870';
+    c.fillStyle='#ff8870';
     c.fillRect(x,y,Math.max(1,Math.round(width*clamp(g.hp/g.maxHp,0,1))),height);
-    if(g.isBoss||(typeof hunt!=='undefined'&&hunt&&hunt.lastHit===g)){
+    if(typeof hunt!=='undefined'&&hunt&&hunt.lastHit===g){
       c.font='700 13px system-ui,sans-serif';c.fillStyle='#fff3e6';
       c.strokeText(kindOf(g).name+' Lv '+fmtNum(g.monsterLevel||1),x+width/2,y-3);
       c.fillText(kindOf(g).name+' Lv '+fmtNum(g.monsterLevel||1),x+width/2,y-3);
@@ -22183,14 +22181,12 @@ function syncHunt(){
    arrow.style.transform='rotate('+angle+'rad)';
    if(target.lastChild.nodeValue!==dist)target.lastChild.nodeValue=dist;
  }
- let focus=active?b:hunt.lastHit&&!hunt.lastHit.dead&&t-hunt.hitAt<4?hunt.lastHit:null;
- if(!focus){let best=20;for(let g of challenge.ghosts)if(!g.dead&&g.distNow<best){best=g.distNow;focus=g}}
+ let focus=hunt.lastHit&&!hunt.lastHit.dead&&t-hunt.hitAt<2.5?hunt.lastHit:null;
  let hp=$('enemyHealth');hp.hidden=!focus;
  if(focus){
    const label=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+fmtNum(focus.monsterLevel||1)+'　体力 '+fmtNum(Math.max(0,Math.round(focus.hp)))+'/'+fmtNum(Math.round(focus.maxHp));
    if($('enemyName').textContent!==label)$('enemyName').textContent=label;
    $('enemyBar').style.width=(focus.hp/focus.maxHp*100)+'%';
-   hp.classList.toggle('boss',focus.isBoss)
  }
  let danger=null;
  for(let g of challenge.ghosts)if(!g.dead&&g.atkPhase===1&&!g.atkTargetSh&&g.distNow<27&&(!g.atkDef?.area||insideStrike(g,g.atkDef,player))&&(!danger||g.atkT<danger.atkT))danger=g;
