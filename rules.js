@@ -229,27 +229,32 @@ const HuntRules=(()=>{
      atk:Math.max(1,Math.round(profile.atk*mul))};
  }
  // XP is species weight times enemy level squared over
- // eight. The square is not decoration: the level-up cost
- // grows roughly with the square of the level (digit
- // segments), so XP proportional to enemy level alone
- // falls further behind every stage and the player can
- // never catch the doubling enemy level. The divisor is
- // the growth coefficient: it was four, which let a full
- // clear end each stage well above the enemy level and
- // let a shikigami army farming far stronger enemies
- // jump levels at once. At eight, a normal-density full
- // clear of the story ends stage 10 at about Lv522
- // against enemy Lv512, and arena full clears end rank 5
- // at about Lv97 against Lv41 and rank 10 at about
- // Lv2346 against Lv1668. The coefficient sits on the XP
- // side, not the cost side, so an existing save keeps
- // its level and stored XP exactly. The same formula
- // serves the arena at its displayed level, so there is
- // no separate arena XP base. Boss weight is 50.
+ // four hundred. The square is not decoration: the
+ // level-up cost grows roughly with the square of the
+ // level (digit segments), so XP proportional to enemy
+ // level alone falls further behind every stage. The
+ // divisor is the growth coefficient, and it is set
+ // strict on purpose: it was four originally, then
+ // eight, and both let a shikigami army farming far
+ // stronger enemies jump levels at once and let the
+ // story be cleared in order. At four hundred (one
+ // hundred times the original coefficient), a
+ // normal-density full clear of the story enters stage
+ // 5 at about Lv6 against enemy Lv16 and stage 10 at
+ // about Lv52 against enemy Lv512, ending near Lv99:
+ // the story alone cannot be cleared. Levelling is
+ // arena work. Arena waves at a held rank still catch
+ // up by repetition (about eleven full waves at rank 5,
+ // about thirty-four at rank 10, to reach the enemy
+ // level from a straight run). The coefficient sits on
+ // the XP side, not the cost side, so an existing save
+ // keeps its level and stored XP exactly. The same
+ // formula serves the arena at its displayed level, so
+ // there is no separate arena XP base. Boss weight 50.
  function yieldXp(n,rank,arena,boss,weight){
    const level=arena?arenaFactor(rank):enemyLevel(n,rank,false);
    const value=boss?50:weight;
-   return Math.max(1,Math.round(value*level*level/8));
+   return Math.max(1,Math.round(value*level*level/400));
  }
  // Technique counts grow on a straight line, +1 per 100
  // levels, capped at 9999 for performance. Hit damage is
