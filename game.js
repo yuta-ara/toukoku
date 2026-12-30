@@ -2636,8 +2636,15 @@ function updateWeaponUI(){
     btn.setAttribute('aria-pressed',String(on));btn.setAttribute('aria-label',job[slot].name+' '+(on?'ON':'OFF'));
   }
   const cd=shikiCdLeft();const summonLabel=(shikiAliveCount()>=SHIKI_MAX?'再集結':'召喚')+(cd>0?' '+Math.ceil(cd):'');if(nameEl.textContent!==summonLabel)nameEl.textContent=summonLabel;
-  sub.classList.toggle('cooling',cd>0);sub.setAttribute('aria-label',armyName()+'を召喚、上下左右で命令');
-  const mode=$('shikiMode');mode.classList.remove('on');mode.textContent='';
+  sub.classList.toggle('cooling',cd>0);
+  const mode=$('shikiMode'),orderName=armyOrderName();
+  const orderLabel=SHIKI_ORDER_ARROWS[_shikiOrder]+' '+orderName;
+  if(mode.textContent!==orderLabel){
+    mode.textContent=orderLabel;
+    mode.className=_shikiOrder;
+  }
+  const spoken=armyName()+'を召喚、現在は'+orderName+'、上下左右で命令';
+  if(sub.getAttribute('aria-label')!==spoken)sub.setAttribute('aria-label',spoken);
   syncArmyCount();updateHeroUI();
 }
 /* ---- town navigation: she comes around the building ----
@@ -8882,6 +8889,7 @@ var SHIKI_ORDERS={
   wander:{seekR:0,leashR:Infinity,returnR:Infinity},
   attack:{seekR:Infinity,leashR:Infinity,
     returnR:Infinity}};
+const SHIKI_ORDER_ARROWS={attack:'↑',guard:'↓',normal:'←',wander:'→'};
 var SHIKI_ORDER_LABELS={guard:"守れ",normal:"通常",
   wander:"散策",attack:"攻撃"};
 var _shikiOrder="normal";
