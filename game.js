@@ -19750,7 +19750,7 @@ function saveRun(force=false,destination=challenge.areaIndex){
   if(challenge.life<=0&&!challenge.revivesLeft&&runSavePhase!=="backFall")return;
   let phase=hunt.pending.length?"blessing":runSavePhase;
   const rank=challenge.arenaRank||0;
-  const tools=FieldTools.snapshot();if(phase!=="entry"&&phase!=="playing"&&phase!=="battle"||destination!==challenge.areaIndex){if(["blessing","crossroads","backFall"].includes(phase)||destination!==challenge.areaIndex){tools.malletMs=0;tools.freezeMs=0}}
+  const tools=FieldTools.snapshot();if(phase!=="entry"||destination!==challenge.areaIndex){tools.malletMs=0;tools.freezeMs=0}
   const state={tools,ultimate:Ultimate.snapshot(),v:2,mode:runMode,back:hunt.back||null,life:Math.max(0,challenge.life),job:selectedHero,density:selectedChallengeDensity,chapter:hunt.chapter,
     cycle:challenge.bossCycle,area:phase==="crossroads"?"road":runMode==="arena"?"arena":hunt.backActive?"back":"road",
     phase,level:hero.exact?.level??String(hero.level),xp:hero.exact?.xp??String(hero.xp),
@@ -23231,7 +23231,7 @@ const apparitions=(()=>{
        if(!st||st.k!==k||now<st.last||st.generation!==g.respawnCount){
          st={k,generation:g.respawnCount,last:now,time:g.index*1.73,step:0,yaw:target,ry:g.ry,wind:0,walk:0};pose.set(g,st)
        }
-       const dt=clamp(now-st.last,0,.15);st.last=now;
+       const dt=FieldTools.active()&&!g.dead?0:clamp(now-st.last,0,.15);st.last=now;
        if(!(k==='still'&&g.watched&&!(g.lureUntil>now)&&!g.isBoss)){
          let wind=g.atkPhase===1?clamp(1-g.atkT/Math.max(.01,g.atkDef?.windup||.6),0,1):0;
          if(g.casting){for(const a of hunt.arts||[])if(a.g===g&&!a.fired)wind=Math.max(wind,clamp((now-a.start)/Math.max(.01,a.def.delay),0,1));}
