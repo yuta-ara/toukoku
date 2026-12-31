@@ -5638,15 +5638,16 @@ function strikeCrowd(g,def){
  const inside=p=>insideStrike(g,def,p)&&hasLOS(g.x,g.z,p.x,p.z);
  let hit=!player.hiddenEffective&&inside(player);
  if(hit)hurtGhostAttackTarget(g,def,null);
- for(let i=_shikiList.length-1;i>=0;i--){
-   const sh=_shikiList[i];
-   if(!sh.gone&&sh.hp>0&&inside(sh)){hit=true;hurtGhostAttackTarget(g,def,sh);}
+ for(let i=_shikiList.length-1;i>=-1;i--){
+   const sh=i<0?Ultimate.god():_shikiList[i];
+   if(sh&&!sh.gone&&sh.hp>0&&inside(sh)){hit=true;hurtGhostAttackTarget(g,def,sh);}
  }
  return hit;
 }
 function nearestShikigamiTo(g,maxR){
-  if(!_shikiList.length)return null;
-  var best=null,bd=maxR,bs=maxR,scanned=0;
+  const ug=Ultimate.god(),ud=ug?Math.hypot(g.x-ug.x,g.z-ug.z):Infinity;
+  if(!_shikiList.length)return ud<maxR?{sh:ug,d:ud}:null;
+  var best=ud<maxR?ug:null,bd=Math.min(maxR,ud),bs=bd,scanned=0;
   const tauntR=g.isBoss?-1:(shikiCfg("knight").tauntR||0);
   var cx=Math.floor(g.x/8),cz=Math.floor(g.z/8);
   var cellR=Math.ceil(maxR/8);
@@ -5748,9 +5749,9 @@ function updateGhostAttack(g,stepDt,d,sees){
             hasLOS(g.x,g.z,px,pz);};
         if(!player.hiddenEffective&&inLine(player.x,player.z)){
           launchOrb(g,null,def);threw=true;}
-        for(var li=_shikiList.length-1;li>=0;li--){
-          var lsh=_shikiList[li];
-          if(lsh.gone||lsh.hp<=0)continue;
+        for(var li=_shikiList.length-1;li>=-1;li--){
+          var lsh=li<0?Ultimate.god():_shikiList[li];
+          if(!lsh||lsh.gone||lsh.hp<=0)continue;
           if(inLine(lsh.x,lsh.z)){
             launchOrb(g,lsh,def);threw=true;}}
         if(!threw)launchOrb(g,tp.sh,def);
@@ -5942,7 +5943,7 @@ let combatFeedbackWorld=null, combatVoiceAt=-1,combatVoices=0;
 function resetCombatFeedback(){for(const h of combatHits)h.g=null;combatFeedbackWorld=W;combatVoiceAt=-1;combatVoices=0;}
 function recordCombatHit(g,style,id,x,y,z){
  if(combatFeedbackWorld!==W)resetCombatFeedback();
- const ally=style==='shiki'||style==='clone'||style==='support';
+ const ally=style==='shiki'||style==='clone'||style==='support'||style==='ultGod'||style==='ultClone';
  if(ally&&Math.hypot(g.x-player.x,g.z-player.z)>23)return;
  const base=((g.index||0)*13+(id||0)*7)&63;
  let slot=null;for(let j=0;j<4;j++){const h=combatHits[(base+j)&63];if(h.g===g&&h.style===style&&h.id===id){slot=h;break;}if(!h.g&&!slot)slot=h;}
@@ -5959,7 +5960,7 @@ function flushCombatFeedback(){
  let count=0,allyVoice=false;
  for(let priority=0;priority<3;priority++)for(const h of combatHits){
   if(!h.g)continue;
-  const ally=h.style==='shiki'||h.style==='clone'||h.style==='support';
+  const ally=h.style==='shiki'||h.style==='clone'||h.style==='support'||h.style==='ultGod'||h.style==='ultClone';
   if((h.dead&&!ally?0:ally?2:1)!==priority)continue;
   const dist=Math.hypot(h.x-player.x,h.z-player.z);
   if(count++<limit&&dist<38){
@@ -5983,7 +5984,7 @@ function flushCombatFeedback(){
  }
 }
 function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee",style=source,attackId=weapon.shots||0,hitX=g.x,hitY=null,hitZ=g.z){
-  if(g.dead||hunt.pending.length||hunt.backCleared||g.areaIdx!==challenge.areaIndex)return false;
+  if(g.dead||(!Ultimate.u.batch&&(hunt.pending.length||hunt.backCleared))||g.areaIdx!==challenge.areaIndex)return false;
   if(W.mapRuntime&&source==="melee"&&Math.abs(groundHeightAt(player.x,player.z)-groundHeightAt(g.x,g.z))>2.5)return false;
   campPressure(0.06);
   /* taken from behind while she does not know you are there:
@@ -6003,7 +6004,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   if(g.armorUntil>game.elapsed)dmg*=.1; /* 硬化: 10分の1 */
   // Ferocity also buffs shikigami, shadow clones and support turrets, once per hit.
   dmg=HuntRules.damage(dmg,challenge.killStreak||0,hunt.ferocity);
-  const allySource=source==='shiki'||source==='clone'||source==='support';
+  const allySource=source==='shiki'||source==='clone'||source==='support'||source==='ultClone'||source==='ultGod';
   if(temporaryActive(allySource?'temp_army':'temp_power'))dmg=Math.min(Number.MAX_VALUE,dmg*2);
   /* no under-level damage reduction anywhere: the level
      gap is the HP and attack gap itself. The one boss
@@ -6013,12 +6014,12 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     if(g.exposed>game.elapsed)dmg=Math.min(Number.MAX_VALUE,dmg*1.65);
     if(source==="melee"&&!hasLOS(player.x,player.z,g.x,g.z))return false;
   }
-  const allied=source==="shiki"||source==="clone"||source==="support";
+  const allied=allySource;
   if(!allied||((g.isBoss||g.distNow<=18)&&(!hunt.lastHit||game.elapsed-(hunt.heroHitAt??-9)>.6))){
     hunt.lastHit=g;hunt.hitAt=game.elapsed;
   }
   if(!allied)hunt.heroHitAt=game.elapsed;
-  g.hp=Math.max(0,g.hp-dmg/(g.statScale||1));weapon.hits++;
+  const oldHp=g.hp;g.hp=Math.max(0,g.hp-dmg/(g.statScale||1));if(g.hp<oldHp)Ultimate.hit(source);weapon.hits++;
   recordCombatHit(g,style,attackId,hitX,hitY??hitAimY(g),hitZ);
   /* the boss at half life turns: a roar, fire gathering
      sooner and oftener, harder hits. The warning itself
@@ -9477,11 +9478,12 @@ function trimShikigamiToCap(){
    Damage never scales with the target spirit’s HP. */
 function damageShikigami(sh,dmg,reason){
   if(!sh||sh.hp<=0)return false;
+  if(sh===Ultimate.god())return Ultimate.hurt(sh,dmg,reason);
   // Keep the existing armour-piercing exception shared with the player.
   const armorMul=reason==='meteor'||reason==='gravehand'?1:Math.pow(.97,hunt?.armor||0);
   if(sh.gone||game.elapsed<(sh.damageAt||0))return false;
   sh.damageAt=game.elapsed+.35;
-  sh.hp-=Math.max(1,Math.round(Math.min(Number.MAX_VALUE,dmg)*armorMul));
+  sh.hp-=Math.max(1,Math.round(Math.min(Number.MAX_VALUE,dmg)*armorMul*(Ultimate.boosted(sh)?.1:1)));
   sh.hurtFlash=1;
   if(sh.body)spawnHitBurst(sh.x,1.2,sh.z,4);
   if(sh.hp>0)return false;
@@ -11727,7 +11729,8 @@ function queueShikiDamage(g,amount,sh){
   var sq=_shikiStrikeQueue.get(g);
   if(!sq){sq={g:g,dmg:0,x:sh?sh.x:g.x,z:sh?sh.z:g.z};
     _shikiStrikeQueue.set(g,sq);}
-  sq.dmg=Math.min(Number.MAX_VALUE,sq.dmg+amount);
+  const boost=Ultimate.boosted(sh);if(!boost)sq.normal=true;
+  sq.dmg=Math.min(Number.MAX_VALUE,sq.dmg+amount*(boost?10:1));
 }
 /* ghosts near a point, read from the shared 20m hash;
    the scan is capped so a dense map stays bounded */
@@ -13109,7 +13112,7 @@ function updateShikigami(dt){
         if(sq.g.isBoss&&(attacking||selectedHero==="samurai"&&_shikiOrder==="wander"&&dist2d(sq.g.x,sq.g.z,player.x,player.z)<45))sq.g.bossSeen=true;
         if(sq.g.isBoss&&!sq.g.bossSeen)return;
         damageChallengeGhost(sq.g,sq.dmg,false,0.8,
-          sq.x,sq.z,"shiki");
+          sq.x,sq.z,sq.normal?"shiki":"ultClone");
       }
     });
     _shikiStrikeQueue.clear();
@@ -13885,6 +13888,7 @@ function clearOrbs(){
   if(challengeGear.orbs)challengeGear.orbs.length=0;
 }
 function clearChallengeGear(){
+  Ultimate.detach();
   resetCombatFeedback();weapon.hitT=0;weapon.contactT=0;weapon._contactAttack=null;
   weapon.supportPending=null;clearRain();if(bladeEchoes)bladeEchoes.length=0;
   clearRetinue();
@@ -19597,12 +19601,12 @@ function refreshRunTitle(){
   }else label.textContent=saved.status==="empty"?"セーブデータなし":"セーブデータを読み込めません";
 }
 function saveRun(force=false,destination=challenge.areaIndex){
-  if(!runSaveReady||runSaveTainted||DEBUG_MODE||!hunt||!challenge.active||(!force&&booting))return;
+  if(Ultimate.u.batch||!runSaveReady||runSaveTainted||DEBUG_MODE||!hunt||!challenge.active||(!force&&booting))return;
   if(!["playing","paused","countdown"].includes(game.mode))return;
   if(challenge.life<=0&&!challenge.revivesLeft&&runSavePhase!=="backFall")return;
   let phase=hunt.pending.length?"blessing":runSavePhase;
   const rank=challenge.arenaRank||0;
-  const state={v:2,mode:runMode,back:hunt.back||null,life:Math.max(0,challenge.life),job:selectedHero,density:selectedChallengeDensity,chapter:hunt.chapter,
+  const state={ultimate:Ultimate.snapshot(),v:2,mode:runMode,back:hunt.back||null,life:Math.max(0,challenge.life),job:selectedHero,density:selectedChallengeDensity,chapter:hunt.chapter,
     cycle:challenge.bossCycle,area:phase==="crossroads"?"road":runMode==="arena"?"arena":hunt.backActive?"back":"road",
     phase,level:hero.exact?.level??String(hero.level),xp:hero.exact?.xp??String(hero.xp),
     rank,rankBest:Math.max(rank,challenge.rankBest||0),rankHold:!!challenge.rankHold,
@@ -19616,12 +19620,14 @@ function saveRun(force=false,destination=challenge.areaIndex){
   else if(!runSaveFailure){runSaveFailure=true;notifyHunt("自動保存できませんでした",3);}
 }
 function clearRun(){
+  Ultimate.reset();
   if(runSaveReady&&!runSaveTainted&&!DEBUG_MODE){
     RunSave.clear(runStorage(),runMode);
   }
   runSaveReady=false;runSaveLast="";
 }
 function restoreRun(r){
+  Ultimate.restore(r.ultimate);
   selectedHero=r.job;selectedChallengeDensity=r.density;
   const names={samurai:"侍",gun:"レンジャー",ninja:"忍者",onmyo:"陰陽師"};
   for(const [id,value,label,prefix] of [
@@ -19820,6 +19826,7 @@ function clearHeldInput(){
    BGM decks pause, and the audio context suspends so
    ambience and scheduled effects hold where they are */
 function pauseGame(){
+  Ultimate.closeMap();
   resetCombatFeedback();
   if(game.mode!=="playing")return;
   clearHeldInput();
@@ -20568,6 +20575,7 @@ function frame(ts){
       for(var subI=0;subI<subSteps&&game.mode==="playing";subI++){
       dt=subDt;
       game.elapsed+=dt;
+      Ultimate.step(dt);
       updateTemporary(dt);
       if(game.chaseWarnT>0)game.chaseWarnT-=dt;
       if(game.grace>0)game.grace-=dt;
@@ -21209,6 +21217,7 @@ function godArtSpec(g){
    problem. playerD is the boss-to-hero distance. */
 function bossArtSituation(g){
  let near=0,nearest=null,nd=16;
+ const god=Ultimate.god();if(god){const d=Math.hypot(god.x-g.x,god.z-g.z);if(d<=12)near++;if(d<nd){nd=d;nearest=god}}
  for(const sh of _shikiList){
    if(sh.gone||sh.hp<=0)continue;
    const d=Math.hypot(sh.x-g.x,sh.z-g.z);
@@ -21219,7 +21228,7 @@ function bossArtSituation(g){
  return {near,nearest,nd,playerD:g.distNow};
 }
 function countShikiNear(g,r,cap){
- let n=0;
+ const god=Ultimate.god();let n=god&&Math.hypot(god.x-g.x,god.z-g.z)<=r?1:0;if(n>=cap)return n;
  for(const sh of _shikiList){
    if(sh.gone||sh.hp<=0)continue;
    if(Math.hypot(sh.x-g.x,sh.z-g.z)<=r&&++n>=cap)break;
@@ -21590,9 +21599,9 @@ function resolveArt(a){
        hunt.rootUntil=Math.max(hunt.rootUntil||0,game.elapsed+2);
        rooted=true;
      }
-     for(let i=_shikiList.length-1;i>=0;i--){
-       const sh=_shikiList[i];
-       if(!sh.gone&&sh.hp>0&&within(sh)){
+     for(let i=_shikiList.length-1;i>=-1;i--){
+       const sh=i<0?Ultimate.god():_shikiList[i];
+       if(sh&&!sh.gone&&sh.hp>0&&within(sh)){
          a.touched.add(sh);
          sh.rootUntil=Math.max(sh.rootUntil||0,game.elapsed+2);
          rooted=true;
@@ -21615,9 +21624,9 @@ function resolveArt(a){
      }
    }else challengeDamagePlayer(g,key,a.def.mul||(key==='meteor'?1.55:1),a.spec.skill);
  }
- if(key!=='bind')for(let i=_shikiList.length-1;i>=0;i--){
-   const sh=_shikiList[i];
-   if(!sh.gone&&sh.hp>0&&within(sh)){
+ if(key!=='bind')for(let i=_shikiList.length-1;i>=-1;i--){
+   const sh=i<0?Ultimate.god():_shikiList[i];
+   if(sh&&!sh.gone&&sh.hp>0&&within(sh)){
      a.touched.add(sh);damageShikigami(sh,g.atkValue*(a.def.mul||(key==='meteor'?1.55:1)),key);
    }
  }
@@ -22381,7 +22390,7 @@ function switchHero(next){
  for(const w of bladeWaves){w.live=w.root.visible=false;w.hit.clear()}
  challengeGear.projectiles.length=0;hidePaper();
  if(_arrowShaftInst){_arrowShaftInst.count=_arrowTipInst.count=0;if(_arrowTrailInst)_arrowTrailInst.count=0}
- player.castT=0;selectedHero=next;resetWeapon(true);
+ Ultimate.detach();player.castT=0;selectedHero=next;resetWeapon(true);
  const r=reserves[next];
  if(r){
    _shikiList=r.list;_shikiOrder=r.order;_shikiInit=r.init;_shikiPendingQueue=r.queue;_shikiPending=r.pending;_shikiSummonCd=r.cd;_shikiCastT=r.cast;player.castT=r.cast;_recallOnCast=r.recall;
@@ -22441,6 +22450,7 @@ function crossroads(){
 
 var hunt;
 function newHunt(){
+ Ultimate.reset();
  eraseArt();
  clearRoadScene();
  for(let kind of ["normal","brute","swift","tough","screamer","still"])faceAsset(kind,false);
@@ -23157,10 +23167,12 @@ const apparitions=(()=>{
    }
    requestAnimationFrame(show)
  }
- return {draw,focus,study,inspect:query.get('study')==='1'}
+ return {draw,focus,study,allyRig:rank=>rig('god',false,rank,2),releaseAlly:releaseVisualRig,inspect:query.get('study')==='1'}
 })();
 
 startup=(apparitions.inspect?apparitions.study():titleSetup()).catch(e=>{bootError=e;issue(e)});
 if(!apparitions.inspect)frame();
 
 function population(n,area){return area===ARENA_INDEX?ARENA_GHOSTS:n}
+
+Ultimate.bind();
