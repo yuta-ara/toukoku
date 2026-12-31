@@ -6,7 +6,7 @@ const Ultimate=(()=>{
  const finite=(n)=>Math.min(Number.MAX_VALUE,Math.max(0,n||0));
  const live=g=>g&&!g.dead&&g.areaIdx===challenge.areaIndex;
  const allowed=()=>challenge.active&&game.mode==='playing'&&challenge.life>0&&!booting&&!hunt.pending.length&&!hunt.backCleared&&!document.hidden;
- const ready=()=>allowed()&&u.charge>=U().seconds;
+ const ready=()=>allowed()&&!jumping()&&u.charge>=U().seconds;
  const boosted=sh=>selectedHero==='ninja'&&sh&&sh.ultimateUntil>u.clock;
  function hit(source){if(!source.startsWith('ult')&&u.charge<U().seconds)u.activeLeft=U().combatWindow;}
  function clearFx(){clearCloud();for(const f of u.fx){f.mesh.removeFromParent();f.mesh.geometry.dispose();f.mesh.material.dispose()}u.fx=[];if(el("ultimateBanner"))el("ultimateBanner").hidden=true;}
@@ -43,8 +43,8 @@ const Ultimate=(()=>{
      o.material=Array.isArray(o.material)?o.material.map(mat):mat(o.material);
    });
    model.root.scale.setScalar(1.8);scene.add(model.root);
-   u.god={model,materials,form:'ultimateGod',x:player.x,z:player.z,layer:player.layer,hp:Math.max(1,s.hp*(u.ratio??1)),maxHp:s.hp,atk:s.atk,rank:r,level:hero.level,wave:2,beam:5,gone:false};
-   placeGod();u.ratio=null;u.world=W;
+   u.god={model,materials,form:'ultimateGod',id:++_shikiSeq,x:player.x,z:player.z,layer:player.layer,hp:Math.max(1,s.hp*(u.ratio??1)),maxHp:s.hp,atk:s.atk,rank:r,level:hero.level,wave:2,beam:5,gone:false};
+   placeGod();resetShikiRoute(u.god);u.ratio=null;u.world=W;
  }
  function hurt(g,dmg,reason){
    if(g!==u.god||g.gone||game.elapsed<(g.damageAt||0))return false;
@@ -134,16 +134,8 @@ const Ultimate=(()=>{
    if(u.world!==W){disposeGod();u.world=W}
    if(!u.god&&u.ratio>0)summon();
    const g=god();if(!g)return;refreshGod(g);
+   const t=moveCommandedGod(g,dt);
    const d=Math.hypot(player.x-g.x,player.z-g.z);
-   if((g.scanAt||0)<=u.clock){g.scanAt=u.clock+.5;let best=Infinity;g.target=null;for(const e of challenge.ghosts){if(!live(e)||e.isBoss&&!e.bossSeen||Math.hypot(e.x-player.x,e.z-player.z)>32)continue;const q=Math.hypot(e.x-g.x,e.z-g.z);if(q<best){best=q;g.target=e}}}
-   const t=live(g.target)?g.target:player,td=Math.hypot(t.x-g.x,t.z-g.z),stand=t===player?4:3;
-   if(d>38||g.layer!==player.layer){g.x=player.x;g.z=player.z;placeGod()}
-   else if(td>stand+1&&game.elapsed>=(g.rootUntil||0)){
-     const h=Math.min(td-stand,dt*5),dx=(t.x-g.x)/td*h,dz=(t.z-g.z)/td*h;
-     if(!pointBlocked(g.x+dx,g.z+dz,.65,true,g.layer)){g.x+=dx;g.z+=dz}
-     else if(!pointBlocked(g.x+dx,g.z,.65,true,g.layer))g.x+=dx;
-     else if(!pointBlocked(g.x,g.z+dz,.65,true,g.layer))g.z+=dz;
-   }
    g.model.root.position.set(g.x,groundHeightAt(g.x,g.z,g.layer)+.15+Math.sin(u.clock*2)*.12,g.z);
    g.model.root.visible=d<65;
    if(g.model.root.visible){g.model.root.rotation.y=Math.atan2(t.x-g.x,t.z-g.z);g.model.animate(u.clock,0,0,u.clock*4,0,g.rank,false);}
