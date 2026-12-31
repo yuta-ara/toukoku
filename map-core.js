@@ -53,9 +53,28 @@ const ToukokuMaps=(()=>{
     // footprints, spawn points and fog distances grow, while heights,
     // actor sizes and every combat distance stay as authored.
     const S=scale;
+    // Only visually walkable terrain gets the more generous grade. The
+    // sides of decks, trenches, tunnels and platforms keep the old grade.
+    const rampAt=(x,z)=>{
+      const X=x/S+50,Z=z/S+50,box=(a,b,c,e)=>X>=a&&X<=b&&Z>=c&&Z<=e;
+      const corridor=(ax,az,bx,bz,r)=>{const dx=bx-ax,dz=bz-az,t=clamp(((X-ax)*dx+(Z-az)*dz)/(dx*dx+dz*dz),0,1);return Math.hypot(X-ax-t*dx,Z-az-t*dz)<=r;};
+      switch(id){
+        case 'inunaki': return box(55,70,0,100)&&!box(60,84,51,57)||corridor(66,86,74,59,2)||corridor(74,59,74,41,2)||corridor(74,41,63,21,2); // ridge shoulder
+        case 'stalingrad': return box(19,25,42,65)||box(78.5,83.5,30,49)||box(58,63,30,42)||box(40,45,12,24);
+        case 'iwojima': return corridor(20,71,20,79,1.3)||corridor(57,75,57,83,1.3)||corridor(49,35,49,27,1.3)||corridor(20,60,36,60,1)||corridor(36,60,48,54,1)||corridor(48,54,73,54,1); // trench sides remain hard banks
+        case 'jukai': return box(8,36,32,58); // natural basin, not cave walls
+        case 'sekigahara': return box(12,29,43,59)||box(71,90,43,59)||box(44,56,43,59)||box(77,85,60,88);
+        case 'chernobyl': return corridor(27,76,43,76,2)||corridor(69,76,78,63,2)||corridor(48,76,48,91,2); // steep trench sides
+        case 'tiananmen': return [22,50,78].some(c=>Math.abs(Z-c)<=3.5)&&(box(18,28,0,100)||box(72,82,0,100));
+        case 'railway-memory': return box(71,83,17,23)||box(71,83,57,63)||box(26,68,19,21);
+        case 'hill203': return true; // broad mountain slope
+        case 'yomi': return box(76,82,17,83)||box(53,79,47,53)||corridor(22,69,14,55,2)||corridor(14,55,29,43,2)||corridor(29,43,21,31,2); // crossings already have gentle ramps
+        default: return false;
+      }
+    };
     const scaleSurface=orig=>new Surface(d.size,
       (x,z)=>orig.heightAt(x/S,z/S),
-      {step:orig.step*S,mask:(x,z,pad)=>orig.mask(x/S,z/S,pad/S)});
+      {step:orig.step*S,mask:(x,z,pad)=>orig.mask(x/S,z/S,pad/S),rampAt});
     const scalePoint=p=>({...p,x:p.x*S,z:p.z*S,
       ...(p.r?{r:p.r*S}:{})});
     const scaledLayers=layers.map(l=>({...l,surface:scaleSurface(l.surface),
@@ -100,11 +119,11 @@ const ToukokuMaps=(()=>{
   // A regular, triangulated heightfield. The same interpolation supplies the
   // ground mesh, actors' feet, projectiles, slopes and navigation.
   class Surface {
-    constructor(size,height=()=>0,{step=1,mask=()=>true}={}){
+    constructor(size,height=()=>0,{step=1,mask=()=>true,rampAt=()=>false}={}){
       if(!(size>0&&step>0))throw new Error('Invalid surface dimensions');
       this.half=size/2;this.n=Math.ceil(size/step);this.step=size/this.n;
       this.heights=new Float32Array((this.n+1)**2);
-      this.mask=mask;
+      this.mask=mask;this.rampAt=rampAt;
       for(let z=0;z<=this.n;z++)for(let x=0;x<=this.n;x++){
         const h=height(x*this.step-this.half,z*this.step-this.half);
         if(!Number.isFinite(h))throw new Error('Invalid terrain height');
@@ -130,7 +149,11 @@ const ToukokuMaps=(()=>{
         const x=x1+(x2-x1)*i/n,z=z1+(z2-z1)*i/n;
         if(!this.contains(x,z,pad))return false;
         const h=this.heightAt(x,z);
-        if(Math.abs(h-previous)>(maxSlope+.025)*distance/n+1e-6)return false;
+        const rise=Math.abs(h-previous),run=distance/n;
+        if(rise>(maxSlope+.025)*run+1e-6){
+          const px=x1+(x2-x1)*(i-1)/n,pz=z1+(z2-z1)*(i-1)/n;
+          if(rise>(Math.max(maxSlope,.95)+.025)*run+1e-6||!this.rampAt(x,z)||!this.rampAt(px,pz))return false;
+        }
         previous=h;
       }
       return true;
