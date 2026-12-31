@@ -12027,9 +12027,15 @@ function updateShikigami(dt){
       var batch=_shikiPendingQueue[0];
       var batchI=batch.total-batch.left;
       batch.left--;_shikiPending--;spawned++;
-      if(batch.left<=0)_shikiPendingQueue
-... 288 bytes omitted ...
-her, so a thousand bodies do
+      if(batch.left<=0)_shikiPendingQueue.shift();
+      if(batch.returning){
+        returnShiki(batch,batchI);
+        if(sliceStart&&performance.now()-sliceStart>3)break;
+        continue;
+      }
+      /* a small batch arcs behind and beside her; a
+         large one spirals out over a disc centred a
+         little behind her, so a thousand bodies do
          not arrive stacked on one ring or across her
          face (the ones that land in front are fully
          transparent under the view fade) */
