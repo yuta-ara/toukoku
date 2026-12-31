@@ -1380,6 +1380,7 @@ var W=null;
 function newWorld(){
   if(W)resetStageCues();
   if(W){
+    W.terrainWallMesh?.dispose?.();
     scene.remove(W.group);
     var seenGeo=new Set(),seenMat=new Set(),seenTex=new Set();
     W.group.traverse(function(o){
@@ -1437,7 +1438,7 @@ function addCollider(x,z,w,d,o){
     circleR:o.circleR||0,
     tall:o.low?false:(o.tall!==false),
     ghostBlock:o.low?false:(o.ghostBlock!==false),
-    low:!!o.low,step:!!o.step,topY:o.topY??Infinity,bottomY:o.bottomY??-Infinity,occlude:!!o.occlude});
+    low:!!o.low,step:!!o.step,terrainWall:!!o.terrainWall,topY:o.topY??Infinity,bottomY:o.bottomY??-Infinity,occlude:!!o.occlude});
 }
 function B(w,h,d,x,z,material,o){
   o=o||{};
@@ -1920,6 +1921,7 @@ function terrainWalkable(x,z,r=0,layer){
   const f=layerSurface(layer);
   if(!f)return true;
   if(!f.contains(x,z,r))return false;
+  if(f.wallFaces)return !f.wallBlocked(x,z);
   // A path along the edge of a slope is not itself a wall.
   // Validate the actual direction of travel in terrainStep.
   const d=Math.max(.35,r);
@@ -17899,7 +17901,7 @@ function playerTerrainStep(x,z,nx,nz,r=PLAYER_R){
   if(!jumping())return terrainStep(x,z,nx,nz,r,player.layer);
   const f=layerSurface(player.layer),j=player.jump;
   if(!f)return terrainStep(x,z,nx,nz,r);
-  if(!f.contains(nx,nz,r)||jumpSolidAt(nx,nz,j.y))return false;
+  if(!f.contains(nx,nz,r)||f.wallBlocked(nx,nz)||jumpSolidAt(nx,nz,j.y))return false;
   const h=f.heightAt(nx,nz);
   if(h>j.y+.015)return false;
   if(f.canWalk(x,z,nx,nz,r))return true;
@@ -18626,7 +18628,7 @@ function drawMinimapInner(cv){
     (W.colliders||[]).forEach(function(col){
       if(col.low||col.occlude)return;
       var w=(col.x2-col.x1)*scale,d=(col.z2-col.z1)*scale;
-      if(w<1&&d<1)return;
+      if(w<1&&d<1&&!col.terrainWall)return;
       if(col.circleR){
         c.beginPath();
         c.arc(mx(col.cx),mz(col.cz),
@@ -18637,13 +18639,13 @@ function drawMinimapInner(cv){
         c.save();
         c.translate(mx(col.cx),mz(col.cz));
         c.rotate(-col.rot);
-        c.fillRect(-col.hw*scale,-col.hd*scale,
-          Math.max(1,col.hw*2*scale),
-          Math.max(1,col.hd*2*scale));
+        const dw=Math.max(col.terrainWall?1.5:1,col.hw*2*scale),
+          dd=Math.max(col.terrainWall?1.5:1,col.hd*2*scale);
+        c.fillRect(-dw/2,-dd/2,dw,dd);
         c.restore();return;
       }
-      c.fillRect(mx(col.x1),mz(col.z1),
-        Math.max(1,w),Math.max(1,d));
+      const dw=Math.max(col.terrainWall?1.5:1,w),dd=Math.max(col.terrainWall?1.5:1,d);
+      c.fillRect(mx(col.cx??(col.x1+col.x2)/2)-dw/2,mz(col.cz??(col.z1+col.z2)/2)-dd/2,dw,dd);
     });
     /* hide spots */
     c.fillStyle="rgba(210,226,240,0.9)";
@@ -19581,6 +19583,30 @@ async function buildWorld(){
 /* ---- the linked challenge ground: all six places joined
    into one walkable map, so the scenery and the way of
    escaping change as you move, without the old town sprawl */
+function buildTerrainWalls(runtime,material){
+  const walls=runtime.surface.terrainWalls||[];
+  if(!walls.length)return;
+  const texture=Object.keys(runtime.textures||{}).find(k=>/wall.*(rock|stone|concrete|lava|earth)/i.test(k))||
+    Object.keys(runtime.textures||{}).find(k=>/wall/i.test(k))||'concrete_wall_008';
+  const tint=runtime.definition.id==='yomi'||runtime.definition.id==='shurakai'?0x77717f:0x93938c;
+  const mat=material(texture,tint,1,1),geo=new THREE.BoxGeometry(1,1,1);
+  const mesh=new THREE.InstancedMesh(geo,mat,walls.length),pose=new THREE.Object3D();
+  const thick=.32;
+  for(let i=0;i<walls.length;i++){
+    const {a,b,low,high}=walls[i],dx=b.x-a.x,dz=b.z-a.z;
+    const x=(a.x+b.x)/2,z=(a.z+b.z)/2,ry=-Math.atan2(dz,dx);
+    // Ground contact at the lower endpoint, tops at least 2m above
+    // the higher endpoint. A slight overlap seals corners.
+    const bottomY=low-.25,topY=high+2.1,len=Math.hypot(dx,dz)+thick;
+    pose.position.set(x,(bottomY+topY)/2,z);pose.rotation.set(0,ry,0);
+    pose.scale.set(len,topY-bottomY,thick);pose.updateMatrix();
+    mesh.setMatrixAt(i,pose.matrix);
+    addCollider(x,z,len,thick,{ry,bottomY,topY,terrainWall:true});
+  }
+  mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();
+  mesh.receiveShadow=true;mesh.castShadow=false;mesh.userData.noMerge=true;
+  W.group.add(mesh);W.terrainWallMesh=mesh;
+}
 async function buildIndependentMap(runtime,areaIndex){
   newWorld();
   W.mapRuntime={...runtime,areaIndex};W.shape="square";W.worldR=runtime.surface.half+2;
@@ -19620,6 +19646,7 @@ async function buildIndependentMap(runtime,areaIndex){
   };
   runtime.dress({box:B,cylinder:CYL,sphere:SPH,plane:PLANE,material,world:W,
     floor:groundHeightAt,collider:addCollider});
+  buildTerrainWalls(runtime,material);
   if(runtime.definition.id==='yomi'){
     const shapes=[[[0,0],[0,3],[2,4],[4,3],[4,0]],[[0,0],[0,3],[1,4],[3,2],[3,0]],[[0,0],[0,4],[1,4],[1,0],[.5,0]],
       [[0,0],[0,5],[.7,5],[1,3],[1,0]],[[0,0],[0,4],[2,4],[2,2],[.5,2]],[[0,0],[1.5,4],[3,0],[1.5,1],[1.5,0]],
@@ -19660,7 +19687,10 @@ async function loadMap(key,size,areaIndex){
     await buildIndependentMap(runtime,areaIndex);
     MAPS[key]={...MAPS.world,...runtime.env,name:runtime.definition.name};
     game.mapKey=key;
-    NAV_STEP=2;NAV_O=-runtime.surface.half;NAV_NX=NAV_NZ=Math.floor(runtime.definition.size/NAV_STEP)+1;
+    // Narrow diagonal tunnel corridors need the original terrain-grid
+    // resolution after their banks acquire real collision walls.
+    NAV_STEP=(key==='iwojima'||key==='jukai')?1.5:2;
+    NAV_O=-runtime.surface.half;NAV_NX=NAV_NZ=Math.floor(runtime.definition.size/NAV_STEP)+1;
   }else{
     await buildWorld();game.mapKey="world";
     NAV_O=-176;NAV_STEP=2.2;NAV_NX=161;NAV_NZ=161;

@@ -191,7 +191,14 @@ const Ultimate=(()=>{
    const c=el('ultimateMapCanvas');mapBase=document.createElement('canvas');mapBase.width=c.width;mapBase.height=c.height;
    const ctx=mapBase.getContext('2d'),h=mapHalf(),s=c.width/(2*h),m=v=>(v+h)*s;
    ctx.fillStyle='#14202c';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#7190a366';
-   for(const col of W.colliders||[]){if(!col.low&&!col.occlude)ctx.fillRect(m(col.x1),m(col.z1),Math.max(1,(col.x2-col.x1)*s),Math.max(1,(col.z2-col.z1)*s))}
+   for(const col of W.colliders||[]){
+     if(col.low||col.occlude)continue;
+     if(col.terrainWall){
+       ctx.save();ctx.translate(m(col.cx),m(col.cz));ctx.rotate(-col.rot);
+       const w=Math.max(1.5,col.hw*2*s),h=Math.max(1.5,col.hd*2*s);
+       ctx.fillRect(-w/2,-h/2,w,h);ctx.restore();
+     }else ctx.fillRect(m(col.x1),m(col.z1),Math.max(1,(col.x2-col.x1)*s),Math.max(1,(col.z2-col.z1)*s));
+   }
    for(const g of challenge.ghosts){if(!live(g)||g.isBoss&&!g.bossSeen)continue;ctx.fillStyle=g.isBoss?'#ffd57f':'#d76565';ctx.beginPath();ctx.arc(m(g.x),m(g.z),g.isBoss?4:2,0,Math.PI*2);ctx.fill()}
    ctx.fillStyle='#89ffcd';ctx.beginPath();ctx.arc(m(player.x),m(player.z),5,0,Math.PI*2);ctx.fill();
    point=null;ptr=null;el('ultimateTarget').hidden=false;paint();
