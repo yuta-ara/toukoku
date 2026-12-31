@@ -187,3 +187,7 @@ body.minimapZoom #battleLocation{display:none}
 .ultimatePanel{display:flex;flex-direction:column;align-items:center;gap:5px;color:#ffd9a0;font-size:14px}
 #ultimateMapCanvas{width:min(65vh,65vw,400px);height:min(65vh,65vw,400px);max-width:100%;border:1px solid #b99157;touch-action:none}
 #ultimateCancel{min-height:44px;min-width:100px;background:#24252d;color:#fff;border:1px solid #b9a980;border-radius:6px}
+
+/* Independent jump button above melee; no extra horizontal HUD width. */
+#controls #btnJump{position:absolute;right:4px;bottom:calc(100% + 8px);width:54px;height:54px;font-size:20px;touch-action:none;border:1px solid #aabaca66;background:#111923b3}
+#controls #btnJump.held{opacity:.48}
