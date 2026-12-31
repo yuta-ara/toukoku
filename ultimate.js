@@ -76,15 +76,18 @@ const Ultimate=(()=>{
    if(!u.god&&u.ratio>0)summon();
    const g=god();if(!g)return;refreshGod(g);
    const d=Math.hypot(player.x-g.x,player.z-g.z);
-   if(d>28||g.layer!==player.layer){g.x=player.x;g.z=player.z;placeGod()}
-   else if(d>5&&game.elapsed>=(g.rootUntil||0)){
-     const h=Math.min(d-4,dt*5),dx=(player.x-g.x)/d*h,dz=(player.z-g.z)/d*h;
+   if((g.scanAt||0)<=u.clock){g.scanAt=u.clock+.5;let best=Infinity;g.target=null;for(const e of challenge.ghosts){if(!live(e)||e.isBoss&&!e.bossSeen||Math.hypot(e.x-player.x,e.z-player.z)>32)continue;const q=Math.hypot(e.x-g.x,e.z-g.z);if(q<best){best=q;g.target=e}}}
+   const t=live(g.target)?g.target:player,td=Math.hypot(t.x-g.x,t.z-g.z),stand=t===player?4:3;
+   if(d>38||g.layer!==player.layer){g.x=player.x;g.z=player.z;placeGod()}
+   else if(td>stand+1&&game.elapsed>=(g.rootUntil||0)){
+     const h=Math.min(td-stand,dt*5),dx=(t.x-g.x)/td*h,dz=(t.z-g.z)/td*h;
      if(!pointBlocked(g.x+dx,g.z+dz,.65,true,g.layer)){g.x+=dx;g.z+=dz}
      else if(!pointBlocked(g.x+dx,g.z,.65,true,g.layer))g.x+=dx;
      else if(!pointBlocked(g.x,g.z+dz,.65,true,g.layer))g.z+=dz;
    }
    g.model.root.position.set(g.x,groundHeightAt(g.x,g.z,g.layer)+.15+Math.sin(u.clock*2)*.12,g.z);
    g.model.root.visible=d<65;
+   if(g.model.root.visible){g.model.root.rotation.y=Math.atan2(t.x-g.x,t.z-g.z);g.model.animate(u.clock,0,0,u.clock*4,0,g.rank,false);}
    g.wave-=dt;g.beam-=dt;
    if(g.wave<=0){g.wave=2;const a=targets(g.x,g.z,20,true);if(a.length){batch(a,g.atk,'ultGod',g.x,g.z);if(d<55)ring(g.x,g.z,20,0x839fc9,.65)}}
    if(g.beam<=0){g.beam=5;const a=targets(g.x,g.z,40,true).filter(e=>hasLOS(g.x,g.z,e.x,e.z)).sort((a,b)=>Math.hypot(a.x-g.x,a.z-g.z)-Math.hypot(b.x-g.x,b.z-g.z));
@@ -124,6 +127,7 @@ const Ultimate=(()=>{
    if(!g){toast('照準内に敵がいない',1.4);return}
    spend();const t=g._projectileT;beam(x,y,z,x+dx*t,y+dy*t,z+dz*t,0xf7faff,.08,.35);
    beam(g.x-1,hitAimY(g)-1,g.z,g.x+1,hitAimY(g)+1,g.z,0xf6faff,.16,.35);
+   beam(g.x-1,hitAimY(g)-1,g.z+.02,g.x+1,hitAimY(g)+1,g.z+.02,0x15091f,.09,.35);
    batch([g],finite(hero.level*U().slashPower),'ultSlash',x,z,true);
  }
  let mapBase=null,point=null,ptr=null,mapRot=false;
