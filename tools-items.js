@@ -5,14 +5,14 @@ const FieldTools=(()=>{
  function validate(s){const counts=Object.fromEntries(ids.map(k=>[k,int(s?.counts?.[k],cap)]));return {counts,selected:ids.includes(s?.selected)&&counts[s.selected]>0?s.selected:ids.find(k=>counts[k]>0)||null,malletMs:int(s?.malletMs,30000),freezeMs:int(s?.freezeMs,5000)}}
  function odds(god,depth=0,mallet=false){const p=Math.min(1,(god?.05:.001)*2**depth*(mallet?10:1)),heal=(1-p)*(god?.30/.95:.599/.999),each=(1-p-heal)/2;return {p,heal,each}}
  function roll(god,depth,mallet,u){const {p,heal,each}=odds(god,depth,mallet);return u<p?'permanent':u<p+heal?'heal':u<p+heal+each?'temporary':'tool'}
- let state=validate(),mode=null,ptr=null,gesture=null,renderKey='',mapWorld=null,point=null;
- const reset=()=>{state=validate();renderKey='';};
+ let lastGainToast=-100,state=validate(),mode=null,ptr=null,gesture=null,renderKey='',mapWorld=null,point=null;
+ const reset=()=>{state=validate();renderKey='';lastGainToast=-100;};
  const restore=s=>{state=validate(s);renderKey='';};
  const snapshot=()=>validate({...state,malletMs:Math.ceil(state.malletMs),freezeMs:Math.ceil(state.freezeMs)});
  const active=()=>state.freezeMs>0,mallet=()=>state.malletMs>0;
  const clearEffects=()=>{state.freezeMs=state.malletMs=0};
  function tick(dt){state.malletMs=Math.max(0,state.malletMs-dt*1000);state.freezeMs=Math.max(0,state.freezeMs-dt*1000)}
- function gain(id){if(!ids.includes(id)||state.counts[id]>=cap)return false;state.counts[id]++;if(!state.selected)state.selected=id;ui();return true}
+ function gain(id){if(!ids.includes(id))return false;const full=state.counts[id]>=cap;if(!full){state.counts[id]++;if(!state.selected)state.selected=id;ui()}if(game.elapsed-lastGainToast>=1.2){lastGainToast=game.elapsed;notifyHunt(names[id]+(full?'　所持上限':' ＋1'),1.2)}return !full}
  function consume(id){if(!state.counts[id])return false;state.counts[id]--;if(!state.counts[id])state.selected=ids.find(k=>state.counts[k])||null;ui();saveRun();return true}
  function allowed(){return game.mode==='playing'&&challenge.active&&challenge.life>0&&!booting&&!jumping()&&!player.hiddenMode&&!player.castT&&!_shikiCastT&&!hunt.pending.length&&!hunt.backCleared&&!(hunt.rootUntil>game.elapsed)}
  function ui(){
@@ -61,7 +61,7 @@ const FieldTools=(()=>{
    for(const a of [...(hunt.arts||[])]){if(a.g.dead)eraseOneArt(a);else for(const p of a.parts)p.start+=dt}
    for(const k of ['nextArt','bindReady','gatherReady'])if(hunt[k]>now-dt)hunt[k]+=dt;
  }
- function mapPoint(e){const c=$('fieldCanvas'),r=c.getBoundingClientRect(),p=toLogical(e),u=view.rotated?(p.x-r.top)/r.height:(p.x-r.left)/r.width,v=view.rotated?(p.y-(window.innerWidth-r.right))/r.width:(p.y-r.top)/r.height;const s=(c.width/2-6)/mapHalf();return warpPoint((u*c.width-c.width/2)/s,(v*c.height-c.height/2)/s)}
+ function mapPoint(e){const c=$('fieldCanvas'),r=c.getBoundingClientRect(),p=toLogical(e),u=view.rotated?(p.x-r.top)/r.height:(p.x-r.left)/r.width,v=view.rotated?(p.y-(window.innerWidth-r.right))/r.width:(p.y-r.top)/r.height;if(u<0||u>1||v<0||v>1)return null;const s=(c.width/2-6)/mapHalf();return warpPoint((u*c.width-c.width/2)/s,(v*c.height-c.height/2)/s)}
  function bind(){
    const b=$('fieldTool'),c=$('fieldCanvas'),panel=$('fieldMap');
    b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(gesture||e.button>0)return;gesture={id:e.pointerId,...toLogical(e)};b.setPointerCapture(e.pointerId)});
