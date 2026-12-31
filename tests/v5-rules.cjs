@@ -35,3 +35,24 @@ assert(incline.canWalk(0,0,2,0));assert(!bank.canWalk(0,0,2,0));
 const cliff=new maps.Surface(10,x=>2*x,{rampAt:()=>true});
 assert(!cliff.canWalk(0,0,2,0));assert(!incline.canWalk(0,0,5.2,0,.34));
 console.log('All ten story ramp centerlines and cliff protection PASS');
+
+// Wall geometry and forbidden ground come from the same triangle mask.
+const bankWall=new maps.Surface(10,x=>x<0?0:x<1?x*2:2);
+const boundary=bankWall.enableTerrainWalls();
+assert(boundary.length>0);
+assert(bankWall.wallBlocked(.5,0));
+assert(!bankWall.wallBlocked(-2,0));
+assert(!bankWall.canWalk(-2,0,2,0));
+assert(bankWall.canWalk(-2,-2,-2,2));
+assert(boundary.every(w=>Number.isFinite(w.low)&&w.high>=w.low&&Math.hypot(w.a.x-w.b.x,w.a.z-w.b.z)>0));
+const noWall=new maps.Surface(10,x=>.8*x,{rampAt:()=>true});
+assert.equal(noWall.enableTerrainWalls().length,0);
+assert(noWall.canWalk(-2,0,2,0));
+for(const d of maps.catalog){
+ const rt=maps.create(d.id),f=rt.surface;
+ assert.equal(f.wallFaces.length,f.n*f.n*2);
+ assert(!f.wallBlocked(rt.player.x,rt.player.z),d.id+' start');
+ assert(!f.wallBlocked(rt.boss.x,rt.boss.z),d.id+' boss');
+ for(const w of f.terrainWalls)assert(f.contains(w.a.x,w.a.z)&&f.contains(w.b.x,w.b.z),d.id+' wall outside map');
+}
+console.log('Terrain wall mask, open ramp, spawn points and geometry PASS');
