@@ -6250,21 +6250,14 @@ function challengeDamagePlayer(g,reason,dmgMul,skill){
      carries its own increase and is not counted twice */
   if(g.isBoss&&bossEnraged(g)&&reason!=="orb")
     dmgTaken=Math.round(dmgTaken*1.3);
-  /* No per-hit cap as a share of maximum life: what lands
-     is the enemy's own attack (atkValue, scaled above by
-     the source multiplier / breath 0.8 / enraged-boss 1.3)
-     times the defence corrections -- Kongou armour
-     x0.97 per stack, then the katana duel x0.4 -- with
-     only the shared 0.35s recovery gate (damageReadyAt,
-     set below) spacing hits from every source. Exception:
-     meteor and gravehand ignore both Kongou and the duel
-     reduction, so their full attack lands. */
-  dmgTaken=Math.min(Number.MAX_VALUE,dmgTaken);
-  dmgTaken=Math.max(1,Math.round(dmgTaken*(reason==="meteor"||reason==="gravehand"?1:Math.pow(.97,hunt.armor))));
+  // Cap the hero's incoming hit before armor, even on piercing attacks.
+  const cap=Math.floor(challenge.lifeMax/4);
+  const armor=reason==="meteor"||reason==="gravehand"?1:Math.pow(.97,hunt.armor);
+  dmgTaken=Math.max(1,Math.round(Math.min(dmgTaken/10,cap)*armor));
   if(temporaryActive('temp_guard'))dmgTaken=Math.max(1,Math.round(dmgTaken*.5));
   if(selectedHero==="samurai"&&game.elapsed-(weapon.lastIai??-Infinity)<=1&&reason!=="meteor"&&reason!=="gravehand"&&HuntRules.duel(g,player,challenge.ghosts))
     dmgTaken=Math.max(1,Math.round(dmgTaken*.8));
-  hunt.damageReadyAt=game.elapsed+.35;
+  hunt.damageReadyAt=game.elapsed+.5;
   if(DEBUG_MODE)dmgTaken=0;
   if(dmgTaken>0)challenge.lastDamageDetail={name:atk.name,lv:g.monsterLevel||1,skill:skill|| (reason==='attack'?'通常攻撃':reason==='orb'?'投射攻撃':reason==='meteor'?'隕石':reason==='gravehand'?'引きずり込み':reason==='breath'?'接触':reason),damage:dmgTaken,hp:challenge.life,pierce:reason==='meteor'||reason==='gravehand'};
   challenge.life=Math.max(0,challenge.life-dmgTaken);
