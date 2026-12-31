@@ -159,3 +159,11 @@
 #boons button[data-choice] b{font-size:clamp(15px,calc(var(--v)*5),22px)}
 #boons button[data-choice] small,#boons button[data-choice] em{font-size:clamp(10px,calc(var(--v)*3.1),13px)}
 #boons strong{font:600 clamp(10px,calc(var(--v)*3.35),15px)/1.25 sans-serif;color:#ffe2ae;overflow-wrap:anywhere}
+
+body.playing #vignetteBase{background:radial-gradient(ellipse at center,transparent 65%,#02090d24 88%,#01050845)}
+#btnAttack{position:relative;--near-ready:100%}
+#btnAttack::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(#f3d7bc var(--near-ready),#382b29 var(--near-ready));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 0);pointer-events:none}
+#btnAttack.nearBlocked::after{opacity:.38}
+.modeChoice{display:flex;align-items:center;justify-content:center;gap:12px;color:#eae0cd;font-size:14px}
+.modeChoice select{background:#142027;color:inherit;border:1px solid #b8ac93;padding:6px 12px;font:inherit}
+#pauseScreen #brightness{width:20vw;max-width:180px}

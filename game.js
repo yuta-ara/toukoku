@@ -2143,8 +2143,7 @@ function showAreaBanner(index){
     el.textContent=W?.mapRuntime?.definition.name||"乱戦場";
   }else{
     var key=STAGE_ORDER[clamp(index,0,STAGE_ORDER.length-1)];
-    el.textContent="第"+(hunt.chapter+1)+"面　"+
-      routeName();
+    el.textContent=hunt.backActive?routeName()+'　裏'+hunt.back.depth:"第"+(hunt.chapter+1)+"面　"+routeName();
   }
   el.style.color=AREA_CSS[index]||"#f2f5f8";
   el.classList.remove("show");void el.offsetWidth;
@@ -2469,7 +2468,7 @@ var SPECIES_VIS={
 function applyKindToGhost(g,kindId,keepTier){
   var k=CHALLENGE_KINDS[kindId]||CHALLENGE_KINDS.normal;
   if(!k.bossKind){
-    const profile=g.profile?.family===kindId&&g.profile.rank===HuntRules.cycleRank(challenge.bossCycle)?g.profile:HuntRules.profileForFamily(kindId,challenge.bossCycle);
+    const profile=g.profile?.family===kindId&&g.profile.rank===HuntRules.cycleRank(battleCycle(g.areaIdx))?g.profile:HuntRules.profileForFamily(kindId,battleCycle(g.areaIdx));
     g.profile=profile;
     const form=HuntRules.enemies.filter(e=>e.family===kindId).indexOf(profile);
     const extras=[{}, {sash:true}, {armor:true}, {pauldron:true}, {hump:true,sash:true}][form];
@@ -2541,12 +2540,12 @@ function applyKindToGhost(g,kindId,keepTier){
   /* one rule for every enemy: strength is the displayed
      enemy level times the species base values, the boss
      ten times its species. No hidden internal level. */
-  const zone=hunt.chapter;
-  const n=((challenge.bossCycle||1)-1)*10+zone;
-  g.monsterLevel=HuntRules.enemyLevel(n,challenge.arenaRank,g.areaIdx===6);
+  const zone=battleChapter();
+  const n=(battleCycle(g.areaIdx)-1)*10+zone;
+  g.monsterLevel=hunt?.backActive&&g.areaIdx!==6?backLevel():HuntRules.enemyLevel(n,challenge.arenaRank,g.areaIdx===6);
   g.powerMul=g.monsterLevel;
   if(k.bossKind)
-    g.profile=HuntRules.profileForFamily(g.bossKindId||"normal",challenge.bossCycle);
+    g.profile=HuntRules.profileForFamily(g.bossKindId||"normal",battleCycle(g.areaIdx));
   const spec=HuntRules.stats(g.profile,g.monsterLevel,k.bossKind);
   g.statScale=g.monsterLevel>=1e300?1e10:1;
   g.maxHp=g.statScale===1?spec.hp:Math.round(g.profile.hp*(g.monsterLevel/g.statScale)*(k.bossKind?10:1));
@@ -2554,7 +2553,7 @@ function applyKindToGhost(g,kindId,keepTier){
   g.variant=(!g.isBoss&&g.areaIdx!==6&&n>=1&&g.index%(n>=5?4:7)===2)?(n>=2&&Math.floor(g.index/4)%2?'echo':'hunter'):'';
   g.exposed=0;
   if(g.variant)g.maxHp=Math.min(Number.MAX_VALUE,Math.round(g.maxHp*1.22));
-  g.xpValue=HuntRules.yieldXp(n,challenge.arenaRank,g.areaIdx===6,g.isBoss,g.isBoss?50:HuntRules.xpWeight(g.profile,n+1,g.areaIdx===6,g.reinforcement));
+  g.xpValue=HuntRules.yieldXp(n,challenge.arenaRank,g.areaIdx===6,g.isBoss,g.isBoss?50:HuntRules.xpWeight(g.profile,n+1,g.areaIdx===6,g.reinforcement),g.monsterLevel);
   g.hp=g.maxHp;
   g.speedBase=g.isBoss?1:HuntRules.speedScale(g.monsterLevel);
   g.bossCd=2.5;g.lungeCd=2;g.lungeT=0;g.flameChargeT=0;
@@ -2627,7 +2626,9 @@ function syncArmyCount(){
   const label=armyName()+' '+shikiAliveCount()+' / '+SHIKI_MAX;
   if(el.textContent!==label)el.textContent=label;
 }
+function updateNearRing(){const b=$('btnAttack');if(!b)return;const w=HuntRules.jobs[selectedHero].near;const progress=Math.round(100*clamp(1-(weapon.nearLeft||0)/w.t,0,1));const value=progress+'%';if(b.style.getPropertyValue('--near-ready')!==value)b.style.setProperty('--near-ready',value);b.classList.toggle('nearBlocked',player.castT>0||_shikiCastT>0||player.hiddenMode||!!hunt?.pending.length);}
 function updateWeaponUI(){
+  updateNearRing();
   const nameEl=$('weaponName');if(!nameEl)return;
   const job=HuntRules.jobs[selectedHero],sub=$('btnWeaponSwitch');
   for(const [slot,id,lab] of [['near','btnAttack','attackLabel'],['far','btnFar','farLabel']]){
@@ -3991,7 +3992,7 @@ function assignChallengeRenderInner(){
       if(g.distNow<90)challenge.near90++;
     }
     if((!g.dead||g.deadT>0)&&
-       (g.distNow<84||g.isBoss))cand.push(g);
+       (g.distNow<84||(g.isBoss&&!hunt.backActive)))cand.push(g);
   });
   function kindBonus(g){
     return g.isBoss?30:(g.kind&&g.kind!=="normal"?14:0);}
@@ -4764,7 +4765,7 @@ async function initChallenge(densityId,opts){
       distNow:dist2d(sp.x,sp.z,player.x,player.z),index:i,
       areaIdx:sp.area!=null?sp.area:-1};
     if(g.areaIdx===ARENA_INDEX&&kinds[i]!=='areaBoss'){
-      g.profile=HuntRules.trainingProfile(g.index,challenge.bossCycle);
+      g.profile=HuntRules.trainingProfile(g.index,battleCycle(6));
       applyKindToGhost(g,g.profile.family);
     }else applyKindToGhost(g,kinds[i]);
     if(g.isBoss){g.bossHomeX=g.x;g.bossHomeZ=g.z;
@@ -4900,8 +4901,8 @@ function temporaryXp(paid){
  if(typeof paid==='bigint')return paid*2n;
  return paid>Number.MAX_VALUE/2?BigInt(Math.round(paid))*2n:paid*2;
 }
-function boonTotal(key){
- const count=hunt[key],reduced=key==='armor'||key==='cooldown';
+function boonTotal(key,count=hunt[key]){
+ const reduced=key==='armor'||key==='cooldown';
  const value=key==='blood'?count:100*(reduced?1-.97**count:1.03**count-1);
  if(reduced&&value>=99.995)return '−99.99%超';
  return (count?(reduced?'−':'＋'):'')+(value>=100000?value.toExponential(2):Number(value.toFixed(2)))+'%';
@@ -4978,7 +4979,8 @@ function spawnSupplyDrop(x,z,type){
 }
 function spawnEnemyDrop(x,z,god){
   // Conditional on the existing species-specific drop roll.
-  const roll=Math.random(),heal=god ? .30 : .599,tempCut=god ? .95 : .999;
+  const roll=Math.random(),p=hunt?.backActive?Math.min(1,(god?.05:.001)*2**hunt.back.depth):(god?.05:.001);
+  const tempCut=1-p,heal=hunt?.backActive?tempCut*(god?.30/.95:.599/.999):(god?.30:.599);
   if(roll<heal){spawnSupplyDrop(x,z,'heal');return;}
   if(roll<tempCut){
     const item=TEMP_BOONS[Math.floor(Math.random()*TEMP_BOONS.length)];
@@ -5364,7 +5366,7 @@ function respecArenaGhosts(){
       hitCd:bg.hitCd,screamCd:bg.screamCd,
       lastX:bg.lastX,lastZ:bg.lastZ,lastAgo:bg.lastAgo,
       clueAgo:bg.clueAgo};
-    applyKindToGhost(bg,bg.kind,true);
+    if(!bg.isBoss&&bg.profile?.rank!==HuntRules.cycleRank(battleCycle(6))){bg.profile=HuntRules.trainingProfile(bg.index,battleCycle(6));applyKindToGhost(bg,bg.profile.family,true)}else applyKindToGhost(bg,bg.kind,true);
     bg.state=keep.state;bg.awareness=keep.awareness;
     bg.seesNow=keep.seesNow;bg.bossSeen=keep.bossSeen;
     bg.enraged=keep.enraged;bg.atkCdT=keep.atkCdT;
@@ -5411,7 +5413,7 @@ function advanceArenaReturn(dt){
   let rankedUp=false;
   if(!challenge.rankHold&&(challenge.arenaRank||0)<ARENA_RANK_MAX){
     challenge.arenaRank=(challenge.arenaRank||0)+1;
-    challenge.rankBest=Math.max(challenge.rankBest||0,challenge.arenaRank);
+    challenge.rankBest=Math.max(challenge.rankBest||0,challenge.arenaRank);storeArenaHistory();
     rankedUp=true;
   }
   respawnChallengeGhost(boss,zone);
@@ -5459,7 +5461,7 @@ function respawnChallengeGhost(g,zone){
   /* applyKindToGhost reads spec from area, cycle and
      respawn rank, each exactly once */
   if(g.areaIdx===ARENA_INDEX&&!g.isBoss){
-    g.profile=HuntRules.trainingProfile(g.index,challenge.bossCycle);
+    g.profile=HuntRules.trainingProfile(g.index,battleCycle(6));
     g.kind=g.profile.family;
   }
   applyKindToGhost(g,g.isBoss||g.areaIdx===ARENA_INDEX?g.kind:
@@ -5945,7 +5947,7 @@ function flushCombatFeedback(){
  }
 }
 function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee",style=source,attackId=weapon.shots||0,hitX=g.x,hitY=null,hitZ=g.z){
-  if(g.dead||hunt.pending.length||g.areaIdx!==challenge.areaIndex)return false;
+  if(g.dead||hunt.pending.length||hunt.backCleared||g.areaIdx!==challenge.areaIndex)return false;
   if(W.mapRuntime&&source==="melee"&&Math.abs(groundHeightAt(player.x,player.z)-groundHeightAt(g.x,g.z))>2.5)return false;
   campPressure(0.06);
   /* taken from behind while she does not know you are there:
@@ -6015,7 +6017,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     recordKill(g);
     const paid=temporaryXp(g.xpValue);
     challenge.lastTargetXp=paid;
-    if(g.isBoss){challenge.lastBossXp=paid;showKillBanner(kd0);}
+    if(g.isBoss){challenge.lastBossXp=paid;if(!hunt.backActive||g===challenge.boss)showKillBanner(kd0);}
     if(kd0.strong)challenge.strongKills=
       (challenge.strongKills||0)+1;
     challenge.bonusSec=(challenge.bonusSec||0)+bonus;
@@ -6034,9 +6036,8 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
       spawnEnemyDrop(g.x,g.z);
       spawnEnemyDrop(g.x+1.6,g.z);
       spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+1.6,g.z,70);
-      game.shock=Math.max(game.shock,0.7);
-      game.fovPulse=Math.max(game.fovPulse||0,0.9);
-      if(g.areaIdx===ARENA_INDEX){
+      if(!hunt.backActive||g===challenge.boss){game.shock=Math.max(game.shock,0.7);game.fovPulse=Math.max(game.fovPulse||0,0.9);}
+      if(hunt.backActive){challenge.bossDown=false;challenge.bossKilledNow=false;}else if(g.areaIdx===ARENA_INDEX){
         g.respawnT=ARENA_RETURN_DELAY;
         /* no choice in the arena: one of the four dropping
            boons (never haste) lands at random on the spot,
@@ -6058,7 +6059,10 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     }
     campPressure(g.isBoss?0.5:0.36);
     gainXp(paid);
-    if(g.isBoss)saveRun();
+    if(hunt.backActive){
+      if(!hunt.back.killed.includes(g.index))hunt.back.killed.push(g.index);
+      if(--hunt.backRemaining===0)hunt.backCleared=true;
+    }else if(g.isBoss)saveRun();
     if(hunt.blood){challenge.life=Math.min(challenge.lifeMax,challenge.life+Math.ceil(.01*hunt.blood*challenge.lifeMax));updateLifeUI()}
     /* the shared centre rank rises when the arena
        boss falls, landing on the returning wave in
@@ -6095,20 +6099,21 @@ function heroRespawn(){
  resetSpecialInput();
  if(game.mode!=='playing'||hunt.pending.length)return false;
  clearTemporary();
+ if(hunt.backActive)return backDeath();
  const drill=challenge.areaIndex===6;
  if(!challenge.revivesLeft)return finishFall();
  runSavePhase="fallen";challenge.life=0;updateLifeUI();pauseGame();$('pauseScreen').classList.remove('on');
  const box=$('fall');box.hidden=false;
  $('fallScene').textContent='第'+(hunt.chapter+1)+'面　'+routeName()+'　／　Lv '+fmtNum(hero.level);
  $('fallTitle').textContent=drill?'修行中に力尽きた':'力尽きた';
- $('fallHelp').textContent=lastDamageSummary()+'　復活は残り'+challenge.revivesLeft+'回。本編・修行のどちらを選んでも1回消費します。';
- $('again').textContent=drill?'本編に戻る':'復活する';
- $('train').textContent=drill?'修行を続ける':'修行する';
+ $('fallHelp').textContent=lastDamageSummary()+'　復活は残り'+challenge.revivesLeft+'回。';
+ $('again').textContent='復活する';
+ $('train').hidden=true;
  box.onclick=e=>{
    let b=e.target.closest('button');if(!b||box.hidden)return;
    box.hidden=true;
    if(b.id==='giveUp'){document.body.classList.remove('paused');finishFall();return}
-   const next=b.id==='train'?6:roadArea();
+   const next=challenge.areaIndex;
    challenge.revivesLeft--;
    resetAfterFall();
    if(next!==challenge.areaIndex)travel(next);else{runSavePhase="entry";resumeGame();saveRun();}
@@ -6120,17 +6125,17 @@ function heroRespawn(){
 function finishFall(){
  const detail=lastDamageSummary();challenge.life=0;challenge.score=game.score=challengeScoreNow();updateLifeUI();endGame(false);if($('deathDetail'))$('deathDetail').textContent=detail;return false
 }
-function resetAfterFall(){
+function resetAfterFall(count=true){
  resetStageCues();
  challenge.lastDamageDetail=null;resetCombatFeedback();
- if(challenge.areaIndex===0&&hunt.chapter===0){
+ if(!hunt.backActive&&challenge.areaIndex===0&&hunt.chapter===0){
    const b=challenge.boss,p=entryPoint(0);
    if(b&&!b.dead&&Math.hypot(b.x-p.x,b.z-p.z)<16){
      b.x=0;b.z=p.z+19;b.distNow=19;b.lungeT=0;b.atkPhase=0;b.atkTargetSh=null;hideTelegraph(b);
    }
  }
 
- challenge.deaths=(challenge.deaths||0)+1;
+ if(count)challenge.deaths=(challenge.deaths||0)+1;
   challenge.killStreak=0;challenge.lastKillClock=-99;
 
   /* the centre halves as one: shared rank minus one,
@@ -6185,7 +6190,7 @@ function resetAfterFall(){
    you again. At zero the hero respawns while revives
    remain; the fourth death ends the run. */
 function challengeDamagePlayer(g,reason,dmgMul,skill){
-  if(!challenge.active||game.mode!=="playing"||hunt.pending.length)return false;
+  if(!challenge.active||game.mode!=="playing"||hunt.pending.length||hunt.backCleared)return false;
   if(game.grace>0||challenge.invulnT>0||temporaryActive('temp_invuln')||playerProtected())
     return false;
   if((g.hitCd||0)>0)return false;
@@ -6409,7 +6414,7 @@ function updateChallenge(dt){
     if(curArea!==challenge.areaIndex){
       let edge=clampToDistrict(challenge.areaIndex,player.x,player.z,.65);
       player.x=edge.x;player.z=edge.z;curArea=challenge.areaIndex;
-      notifyHunt(curArea===6?'中央の帰還地点を踏むと本編へ戻る':'主を倒すと次の土地へ進める',1.3)
+      notifyHunt(curArea===6?'主を倒して階級を上げる':'主を倒すと次の土地へ進める',1.3)
     }
   }
   advanceArenaReturn(dt);
@@ -6420,7 +6425,7 @@ function updateChallenge(dt){
      stage after a fall. The one-second stand keeps a
      boss fight across the centre from ending the
      training by accident. */
-  if(challenge.areaIndex===ARENA_INDEX&&W.mapRuntime&&
+  if(runMode!=="arena"&&challenge.areaIndex===ARENA_INDEX&&W.mapRuntime&&
      game.mode==="playing"&&!hunt.pending.length&&!booting){
     if(Math.hypot(player.x,player.z)<=2.6){
       hunt.returnT=(hunt.returnT||0)+dt;
@@ -7721,9 +7726,9 @@ function toggleCombatSlot(slot){
 function attackNear(){
   if(game.flow!=='challenge'||game.mode!=='playing'||player.hiddenMode)return;
   if(player.castT>0||_shikiCastT>0||hunt.pending.length)return;
-  if(weapon.nearLeft>0)return;
+  if(weapon.nearLeft>0){$('btnAttack').animate?.([{opacity:.7},{opacity:1}],{duration:120});return;}
   const w=HuntRules.jobs[selectedHero].near;
-  if(fireHeroSlot('near',w))weapon.nearLeft=w.t;
+  if(fireHeroSlot('near',w))weapon.nearLeft=w.t;updateNearRing();
 }
 function runAuto(){/* Independent clocks are advanced in updateWeaponTimers. */}
 function beginSpecial(){
@@ -8029,6 +8034,7 @@ function updateWeaponTimers(dt){
   updateRangerSupport(dt);
   if(weapon.nearLeft>0)
     weapon.nearLeft=Math.max(0,weapon.nearLeft-dt*(temporaryActive('temp_rapid')?2:1));
+  updateNearRing();
   for(const slot of ['far']){
     const k=slot+'Left',w=HuntRules.jobs[selectedHero][slot];
     if(!weapon[slot+'On']||player.castT>0||_shikiCastT>0||hunt.pending.length)continue;
@@ -16582,6 +16588,8 @@ var AC=null,masterGain=null,muffleFilter=null,noiseBuf=null,ambGains={};
 var ambBase={wind:0.026,rain:0,hum:0.004,drone:0.011};
 var settings={music:.8,volume:.7,muted:false,quality:"high",sens:.85,shake:0,largeText:false};
 try{settings.sens=clamp(+localStorage.toukokuSense||.85,.4,1.6)}catch{}
+settings.brightness=1;try{const v=Number(localStorage.toukokuBrightness);if(v>=.8&&v<=1.4)settings.brightness=v}catch{}
+$("brightness").value=settings.brightness*100;$("brightness").oninput=e=>{settings.brightness=Number(e.target.value)/100;try{localStorage.toukokuBrightness=settings.brightness}catch{}};
 settings.levelLook=true;
 try{settings.levelLook=localStorage.toukokuHorizon!=='off'}catch{}
 $('horizon').checked=settings.levelLook;
@@ -19535,30 +19543,33 @@ function resetAreaRun(){
   hero.level=1;hero.xp=0;hero.exact=null;
   weapon.kills=0;challenge.kindKills={};
 }
+var runMode="story";
 var runSaveReady=false,runSaveTainted=false,runSavePhase="entry",runSaveLast="",runSaveFailure=false;
 function runStorage(){try{return window.localStorage}catch(_){return null}}
-function readRun(){return RunSave.read(runStorage())}
+function readRun(){return RunSave.read(runStorage(),runMode)}
 function refreshRunTitle(){
+  if($("runMode"))$("runMode").value=runMode;
   const saved=readRun(),btn=$("btnContinueWorld"),label=$("runSaveStatus");
   btn.disabled=saved.status!=="ok";
   if(saved.status==="ok"){
     const r=saved.value, names={samurai:"侍",gun:"レンジャー",ninja:"忍者",onmyo:"陰陽師"};
-    label.textContent=names[r.job]+" ／ Lv "+fmtNum(Number(r.level))+" ／ "+r.cycle+"周目・"+
-      (r.area==="arena"?"修羅界 "+r.rank:"第"+(r.chapter+1)+"面");
+    label.textContent=names[r.job]+" ／ Lv "+fmtNum(Number(r.level))+" ／ "+(r.mode==="arena"?"":r.cycle+"周目・")+
+      (r.area==="arena"?"修羅界 "+r.rank:r.area==="back"?ToukokuMaps.forChapter(r.back.chapter).name+" 裏"+r.back.depth:"第"+(r.chapter+1)+"面");
   }else label.textContent=saved.status==="empty"?"セーブデータなし":"セーブデータを読み込めません";
 }
 function saveRun(force=false,destination=challenge.areaIndex){
   if(!runSaveReady||runSaveTainted||DEBUG_MODE||!hunt||!challenge.active||(!force&&booting))return;
   if(!["playing","paused","countdown"].includes(game.mode))return;
-  if(challenge.life<=0&&!challenge.revivesLeft)return;
+  if(challenge.life<=0&&!challenge.revivesLeft&&runSavePhase!=="backFall")return;
   let phase=hunt.pending.length?"blessing":runSavePhase;
   // A boss paid its reward already; on a fresh arena entry its wave must
   // also advance, even if the three-second return had not yet completed.
   const pendingRank=challenge.areaIndex===ARENA_INDEX&&challenge.boss?.dead&&
     challenge.boss.respawnT>0&&!challenge.rankHold&&phase!=="fallen"?1:0;
   const rank=Math.min(ARENA_RANK_MAX,(challenge.arenaRank||0)+pendingRank);
-  const state={v:1,job:selectedHero,density:selectedChallengeDensity,chapter:hunt.chapter,
-    cycle:challenge.bossCycle,area:phase==="crossroads"?"road":destination===ARENA_INDEX?"arena":"road",
+  if(runMode==="arena"&&!DEBUG_MODE&&!runSaveTainted)try{localStorage.toukokuArenaBest=Math.max(arenaHistory(),rank,challenge.rankBest||0)}catch{}
+  const state={v:2,mode:runMode,back:hunt.back||null,life:Math.max(0,challenge.life),job:selectedHero,density:selectedChallengeDensity,chapter:hunt.chapter,
+    cycle:challenge.bossCycle,area:phase==="crossroads"?"road":runMode==="arena"?"arena":hunt.backActive?"back":"road",
     phase,level:hero.exact?.level??String(hero.level),xp:hero.exact?.xp??String(hero.xp),
     rank,rankBest:Math.max(rank,challenge.rankBest||0),rankHold:!!challenge.rankHold,
     revives:challenge.revivesLeft,deaths:challenge.deaths||0,kills:weapon.kills||0,
@@ -19566,12 +19577,12 @@ function saveRun(force=false,destination=challenge.areaIndex){
     boons:Object.fromEntries(RunSave.boons.map(k=>[k,hunt[k]||0]))};
   const fingerprint=JSON.stringify(state);
   if(fingerprint===runSaveLast)return;
-  if(RunSave.write(runStorage(),state)){runSaveLast=fingerprint;runSaveFailure=false;}
+  if(RunSave.write(runStorage(),state,runMode)){runSaveLast=fingerprint;runSaveFailure=false;}
   else if(!runSaveFailure){runSaveFailure=true;notifyHunt("自動保存できませんでした",3);}
 }
 function clearRun(){
   if(runSaveReady&&!runSaveTainted&&!DEBUG_MODE){
-    RunSave.clear(runStorage());
+    RunSave.clear(runStorage(),runMode);
   }
   runSaveReady=false;runSaveLast="";
 }
@@ -19582,7 +19593,7 @@ function restoreRun(r){
     ["selHero",r.job,names[r.job],"主人公"],["selDensity",r.density,challengeDensity(r.density).label,"敵の数"]]){
     const el=$(id);el.value=value;el.textContent=label;el.setAttribute("aria-label",prefix+"　"+label);
   }
-  hunt.chapter=r.chapter;for(const k of RunSave.boons)hunt[k]=r.boons[k];
+  runMode=r.mode||runMode;hunt.back=r.back||null;hunt.backActive=r.area==="back";for(const k of RunSave.boons)hunt[k]=r.boons[k];
   challenge.bossCycle=r.cycle;challenge.arenaRank=r.rank;challenge.rankBest=r.rankBest;challenge.rankHold=r.rankHold;
   for(let i=0;i<r.chapter;i++)bossesDown[i]=true;
   hero.level=Math.min(Number.MAX_VALUE,Number(r.level));hero.xp=Math.min(Number.MAX_VALUE,Number(r.xp));
@@ -19655,10 +19666,11 @@ function startGame(mapKey,level,opts){
     const saved=opts.runRestore;
     await initChallenge(opts.density,{
       areaMode:true,worldMode:true,areaIndex:0,keepRun:!!saved});
-    const destination=saved?.area==="arena"?ARENA_INDEX:roadArea();
+    const destination=runMode==="arena"?ARENA_INDEX:roadArea();
     for(const g of challenge.ghosts)releaseChallengeRender(g);
-    prepareRunRoster();
+    prepareBattleRoster();
     await loadDestination(destination);assignChallengeRender(true);
+    if(saved?.area==="back"&&Number.isFinite(saved.life)){challenge.life=saved.phase==="backFall"?0:Math.min(challenge.lifeMax,Math.max(1,saved.life));updateLifeUI();}
     if(saved?.phase==="blessing"){hunt.pending=[hunt.chapter];bossesDown[hunt.chapter]=true;}
     if(destination===ARENA_INDEX)hunt.enterLv=hero.level;
     challenge.invulnT=Math.max(challenge.invulnT||0,3);
@@ -19803,7 +19815,7 @@ document.addEventListener("visibilitychange",function(){
   if(document.hidden){if(game.mode==="playing")pauseGame();saveRun();}
 });
 window.addEventListener("pagehide",()=>saveRun());
-window.addEventListener("storage",e=>{if(e.key===RunSave.KEY&&game.mode==="title")refreshRunTitle()});
+window.addEventListener("storage",e=>{if((e.key===RunSave.KEY||e.key?.startsWith('toukoku.run.'))&&game.mode==="title")refreshRunTitle()});
 setInterval(()=>saveRun(),10000);
 
 /* ================= input ================= */
@@ -19928,6 +19940,7 @@ function bindPress(id,fn){
 bindPress("btnPause",function(){pauseGame();});
 $("btnResume").addEventListener("click",resumeGame);
 $("btnPauseTitle").addEventListener("click",toTitle);
+$("leaveBack").onclick=()=>{if(game.mode==="paused"&&hunt.backActive&&challenge.life>0&&!booting)leaveBackForRoad()};
 $("btnRetry").addEventListener("click",function(){
   startWorld();});
 $("btnResultTitle").addEventListener("click",toTitle);
@@ -19952,6 +19965,7 @@ $("btnContinueWorld").addEventListener("click",function(){
 $("btnTitleSettings").addEventListener("click",function(){
   if(booting)return;$("front").hidden=true;showScreen("settingsScreen");
 });
+$("runMode").onchange=e=>{if(booting)return;runMode=e.target.value;refreshRunTitle()};
 refreshRunTitle();
 $("selHero").addEventListener("change",function(){
   selectedHero=this.value;
@@ -20503,11 +20517,12 @@ function frame(ts){
         restOfWorld();showAreaBanner(challenge.areaIndex);sndBeep(true);
         if(runSavePhase==="blessing")offerBlessing();
         else if(runSavePhase==="crossroads"){pauseGame();$("pauseScreen").classList.remove("on");crossroads();}
+        else if(runSavePhase==="backFall")showBackFall();
         else if(runSavePhase==="fallen")heroRespawn();
 
       }
     }else if(game.mode==="playing"){
-      if(challenge.areaIndex!==6)game.liveSeconds+=clockState.liveStep;
+      game.liveSeconds+=clockState.liveStep;
       var subSteps=Math.max(1,Math.ceil(dt/0.05));
       var subDt=dt/subSteps;
       perfCounters.substeps+=subSteps;
@@ -20688,6 +20703,7 @@ function frame(ts){
     renderer.toneMappingExposure=softwareGL?
       (inGameExposure(game.mode)?2.35:2.45):
       (inGameExposure(game.mode)?1.8:2.2);
+    if(inGameExposure(game.mode))renderer.toneMappingExposure*=settings.brightness;
     var menuBoost=game.mode==="title"?1.28:
       (game.mode==="menu"?1.42:1);
     var inGame=(game.mode==="playing"||game.mode==="paused"||
@@ -20747,7 +20763,7 @@ function frame(ts){
       }
     }
     syncSky();
-    apparitions.draw();nightFx();if(hunt&&hunt.pending.length)offerBlessing();
+    apparitions.draw();nightFx();if(hunt?.backCleared&&game.mode==="playing")finishBack();else if(hunt&&hunt.pending.length)offerBlessing();
     /* a slow GPU gets a calmer menu cadence instead of a pegged
        main thread; a fast one keeps the 20fps dolly. Frame
        interval, not a timer around render: see the counter note. */
@@ -21208,7 +21224,7 @@ function weightedPick(list,weightOf){
  return list[list.length-1];
 }
 function artChoices(g,n){
- const list=g.isBoss?HuntRules.enemies.filter(p=>p.rank===HuntRules.cycleRank(challenge.bossCycle)&&!p.arenaOnly):[g.profile];
+ const list=g.isBoss?HuntRules.enemies.filter(p=>p.rank===HuntRules.cycleRank(battleCycle(g.areaIdx))&&!p.arenaOnly):[g.profile];
  let pool=list.filter(p=>p&&p.stage<=n&&p.unlock<=n&&
    ((p.art!=='bind'&&p.art!=='kanashibari')||game.elapsed>=(hunt.bindReady||0))&&
    (p.art!=='gather'||game.elapsed>=(hunt.gatherReady||0))&&
@@ -21234,6 +21250,7 @@ function portalPoint(){
  }
 }
 function callReinforcement(a){
+ if(hunt.backActive)return;
  const {x,z}=a;
  if(Math.hypot(x-player.x,z-player.z)<3||pointBlocked(x,z,.6,true))return;
  const base=hunt.seeds.find(g=>g.areaIdx===challenge.areaIndex&&!g.isBoss);
@@ -21249,6 +21266,7 @@ function callReinforcement(a){
  assignChallengeRender(true);sndScreamCall(e,e.distNow);
 }
 function godSummon(a){
+ if(hunt.backActive)return;
  const g=a.g;
  const base=hunt.seeds.find(e=>e.areaIdx===challenge.areaIndex&&!e.isBoss);
  if(!base)return;
@@ -21648,6 +21666,7 @@ function artParts(g,spec,tgt=player){
  return parts
 }
 function beginArt(g,spec,tgt=player){
+ if(hunt.backActive&&["call","godcall"].includes(spec.art))return false;
  const parts=artParts(g,spec,tgt);if(!parts.length)return false;
  const first=parts[0],key=spec.art;
  for(const a of parts){a.root=artVisual(a);a.root.visible=false}
@@ -21743,12 +21762,13 @@ function tryArt(n,now){
       instead of a fixed signature art, with no stage/unlock
       gate; any other boss that drew a god profile does too */
    const godCaster=g.profile?.family==='god'||g.bossKindId==='god';
-   const choices=godCaster?[]:artChoices(g,n);
+   const choices=godCaster?[]:artChoices(g,n).filter(p=>!hunt.backActive||!['call','godcall'].includes(p.art));
    if(!godCaster&&!choices.length)continue;
    let spec=godCaster?godArtSpec(g):g.isBoss?
      weightedPick(choices,c=>bossArtWeight(g,c,bossCrowd)):
      choices[Math.floor(Math.random()*choices.length)];
    if(!godCaster&&spec.family==='god')spec=godArtSpec(g);
+   if(hunt.backActive&&['call','godcall'].includes(spec.art))continue;
    hunt.artQueue.push({g,spec,tgt:artTargetFor(g,spec)});
  }
 }
@@ -21766,11 +21786,11 @@ function startQueuedArts(n,now){
     its art blocks nobody */
  const busyTgt=new Set(hunt.arts.filter(a=>!a.g.isBoss)
    .map(a=>a.tgt??player));
- let casting=hunt.arts.filter(a=>!a.g.isBoss).length;
+ let casting=hunt.arts.filter(a=>!a.g.isBoss||hunt.backActive).length;
  for(let i=0;i<hunt.artQueue.length;){
    const {g,spec}=hunt.artQueue[i];
    const tgt=hunt.artQueue[i].tgt??player;
-   if(!g.isBoss&&(busyTgt.has(tgt)||casting>=ART_MAX_PARALLEL)){
+   if((hunt.backActive&&casting>=ART_MAX_PARALLEL)||(!g.isBoss&&(busyTgt.has(tgt)||casting>=ART_MAX_PARALLEL))){
      i++;continue}
    hunt.artQueue.splice(i,1);
    /* a target shikigami that fell while waiting drops
@@ -21794,13 +21814,13 @@ function startQueuedArts(n,now){
      /* one 10s cooldown per individual, boss included,
         counted from when the art actually starts */
      g.artReady=now+ART_COOLDOWN;
-     if(!g.isBoss){busyTgt.add(tgt);casting++}
+     if(!g.isBoss)busyTgt.add(tgt);if(!g.isBoss||hunt.backActive)casting++;
    }
  }
 }
 function updateArt(){
  const now=game.elapsed,n=challenge.areaIndex===6?1+challenge.arenaRank:stageNo();
- if(hunt.pending.length||game.mode!=='playing'){eraseArt();return}
+ if(hunt.pending.length||hunt.backCleared||game.mode!=='playing'){eraseArt();return}
  if(n<2&&!challenge.ghosts.some(g=>!g.dead&&
    (g.profile?.family==='god'||g.bossKindId==='god'))){
    eraseArt();return}
@@ -22017,12 +22037,12 @@ function setRoadScene(i){
 function selectRoster(i){
  challenge.ghosts=hunt.world.filter(g=>g.areaIdx===i);
  challenge.bosses=challenge.ghosts.filter(g=>g.isBoss);
- challenge.boss=challenge.bosses[0]||null;
+ challenge.boss=challenge.bosses.find(g=>!g.backExtraBoss)||challenge.bosses[0]||null;
  challenge.areaIndex=i;challenge.bossDown=false;
  game.ghostCount=challenge.ghosts.length
 }
 function entryPoint(i){
- if(W.mapRuntime)return W.playerSpawns[0];
+ if(W.mapRuntime)return hunt.backActive&&hunt.back.entry?hunt.back.entry:W.playerSpawns[0];
  if(!i)return W.playerSpawns[0];
  let boss=challenge.boss,chosen,quality=-Infinity;
  for(let n=0;n<120;n++){
@@ -22044,7 +22064,7 @@ function atEntry(i){
  for(let sh of _shikiList||[]){setShikiTarget(sh,null);sh.x=p.x;sh.z=p.z;sh.layer=player.layer;resetShikiRoute(sh);sh.vx=sh.vz=0;}
 }
 function independentMapId(i){
-  const id=i===ARENA_INDEX?'shurakai':ToukokuMaps.forChapter(hunt.chapter).id;
+  const id=i===ARENA_INDEX?'shurakai':ToukokuMaps.forChapter(battleChapter()).id;
   return ToukokuMaps.has(id)?id:'world';
 }
 function placeIndependentRoster(){
@@ -22113,25 +22133,114 @@ async function loadDestination(i){
   }
   game.areaIndex=i;
   selectRoster(i);setRoadScene(i);
-  if(W.mapRuntime)placeIndependentRoster();
+  if(W.mapRuntime){if(hunt.backActive)placeBackRoster();else placeIndependentRoster();}
   else{navGrid=null;navForColliders=-1;challenge.reachableCells=null;challenge.reachableFor=-1;}
   atEntry(i);challengeReachableCells();
   game._losAt=null;game.threatX=player.x;game.threatZ=player.z;game.ghostWasVisible=false;
   setAmbience(game.mapKey);
 }
+function seededBack(seed,fn){
+ let state=seed>>>0;const original=Math.random;
+ Math.random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296};
+ try{return fn()}finally{Math.random=original}
+}
+function prepareBattleRoster(){
+ if(hunt.backActive)seededBack(hunt.back.seed,prepareRunRoster);else prepareRunRoster();
+}
+function newBackSeed(){return Math.floor(Math.random()*4294967296)>>>0}
+function enterBack(){
+ if(!canBack()||booting)return;
+ hunt.backActive=true;hunt.backCleared=false;hunt.back.seed=newBackSeed();hunt.back.killed=[];
+ hunt.backRemaining=0;hunt.loaded=null;hunt.boonMessage='';
+ travel(roadArea());
+}
+function leaveBackForRoad(){
+ hunt.backActive=false;hunt.backCleared=false;hunt.back=null;hunt.loaded=null;hunt.boonMessage='';
+ travel(roadArea());
+}
+function finishBack(){
+ if(!hunt.backActive||!hunt.backCleared)return;
+ const b=hunt.back;hunt.boonMessage=routeName()+'　裏'+b.depth+' 制圧';
+ hunt.backActive=false;hunt.backCleared=false;
+ b.depth++;b.freeUsed=false;b.seed=0;b.killed=[];
+ runSavePhase="crossroads";eraseArt();pauseGame();$('pauseScreen').classList.remove('on');crossroads();
+}
+function backDeath(){
+ if(hunt.backCleared)return false;
+ const b=hunt.back;
+ if(b.freeUsed&&!challenge.revivesLeft)return finishFall();
+ b.deathFree=!b.freeUsed;
+ if(b.freeUsed)challenge.revivesLeft--;else b.freeUsed=true;
+ challenge.deaths=(challenge.deaths||0)+1;
+ runSavePhase="backFall";challenge.life=0;updateLifeUI();
+ pauseGame();saveRun(true);return showBackFall();
+}
+function showBackFall(){
+ runSavePhase="backFall";challenge.life=0;updateLifeUI();
+ if(game.mode==="playing")pauseGame();
+ $('pauseScreen').classList.remove('on');
+ const box=$('fall');box.hidden=false;
+ $('fallScene').textContent=routeName()+'　裏'+hunt.back.depth+'　／　Lv '+fmtNum(hero.level);
+ $('fallTitle').textContent='力尽きた';
+ $('fallHelp').textContent=(hunt.back.deathFree?'初回無料':'復活を1回使用')+'　残り'+challenge.revivesLeft+'回';
+ $('again').textContent='次の本編へ';$('train').hidden=false;$('train').textContent='同じ裏面に再挑戦';
+ box.onclick=e=>{
+   const btn=e.target.closest('button');if(!btn||box.hidden||booting)return;
+   if(!['again','train','giveUp'].includes(btn.id))return;
+   box.hidden=true;
+   if(btn.id==='giveUp')return finishFall();
+   resetAfterFall(false);
+   if(btn.id==='again')leaveBackForRoad();else enterBack();
+ };
+ return false;
+}
+function placeBackRoster(){
+ const old={x:player.x,z:player.z,layer:player.layer};
+ Object.assign(player,W.playerSpawns[0]);challengeReachableCells();
+ const size=W.mapRuntime.definition.size/2,reachable=challenge.reachableCells;
+ const pool=[];
+ for(let i=0;i<reachable.length;i++)if(reachable[i]){
+   const p=navCellXY(i);if(Math.abs(p.x)<size-4&&Math.abs(p.z)<size-4)pool.push(p);
+ }
+ function corner(list,x,z,r){let best=null,d=Infinity;for(const p of list){
+   if(pointBlocked(p.x,p.z,r,true))continue;
+   const dd=(p.x-x)**2+(p.z-z)**2;if(dd<d){best=p;d=dd}
+ }return best}
+ const start=corner(pool.filter(p=>p.x<-5&&p.z>5),-size*.82,size*.82,.7);
+ if(!start)throw Error('裏面の開始地点がありません');
+ hunt.back.entry={...start,layer:'ground'};Object.assign(player,hunt.back.entry);challengeReachableCells();
+ const candidates=pool.filter(p=>challenge.reachableCells[navIndex(p.x,p.z)]);
+ const boss=challenge.boss,occupied=[];
+ function place(g,p){Object.assign(g,{x:p.x,z:p.z,layer:'ground',homeX:p.x,homeZ:p.z,tx:p.x,tz:p.z,lastX:p.x,lastZ:p.z,stuckX:p.x,stuckZ:p.z,path:null,pathDone:false,atGate:false,_losAt:null,_mapId:W.mapRuntime.definition.id,bossHomeX:p.x,bossHomeZ:p.z,distNow:dist2d(p.x,p.z,start.x,start.z)});occupied.push({p,r:g.hitR||.6});}
+ seededBack(hunt.back.seed^0x9e3779b9,()=>{
+   const r=boss.hitR||3;
+   const bp=corner(candidates.filter(p=>p.x>r&&p.z<-r),size*.82,-size*.82,r);
+   if(!bp)throw Error('裏面の主の地点がありません');place(boss,bp);
+   for(let i=candidates.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[candidates[i],candidates[j]]=[candidates[j],candidates[i]]}
+   for(const g of challenge.ghosts){if(g===boss)continue;const r=g.hitR||.6;
+     const p=candidates.find(p=>(p.x>r||p.z<-r)&& (Math.abs(p.x)>r&&Math.abs(p.z)>r)&&!pointBlocked(p.x,p.z,r,true)&&occupied.every(o=>dist2d(p.x,p.z,o.p.x,o.p.z)>=r+o.r+.25));
+     if(!p)throw Error('裏面の敵を配置できません: '+routeName());place(g,p);
+   }
+ });
+ const dead=new Set(hunt.back.killed);
+ hunt.backRemaining=0;for(const g of challenge.ghosts){if(dead.has(g.index)){g.dead=true;g.hp=0;g.deadT=0;g.respawnT=0;releaseChallengeRender(g)}else{hunt.backRemaining++;pickChallengeWanderTarget(g)}}
+ Object.assign(player,old);
+}
 function prepareRunRoster(){
- if(hunt.loaded!==stageNo()){
-   hunt.loaded=stageNo();hunt.calls=0;
+ const key=runMode+":"+stageNo()+":"+(hunt.backActive?hunt.back.depth+":"+hunt.back.seed:"road");
+ if(hunt.loaded!==key){
+   hunt.loaded=key;hunt.calls=0;
    const previous=hunt.world;
    hunt.world=hunt.seeds.map((seed,i)=>seed.areaIdx===6&&previous?.[i]?.areaIdx===6?previous[i]:{...seed});
-   const deck=HuntRules.enemies.filter(e=>!e.arenaOnly&&e.rank===HuntRules.cycleRank(challenge.bossCycle));
+   const deck=HuntRules.enemies.filter(e=>!e.arenaOnly&&e.rank===HuntRules.cycleRank(battleCycle(roadArea())));
    const pools=[...Array(7)].map(()=>0);
    const featured=extraRoad()?.kind||AREA_KIND[roadArea()];
    for(let g of hunt.world)if(g.areaIdx===roadArea()||g.areaIdx===6){
-     if(g.areaIdx===6&&g.maxHp&&g.monsterLevel&&g.profile?.rank===HuntRules.cycleRank(challenge.bossCycle)&&!(challenge.bossCycle<2&&g.profile.arenaOnly))continue;
+     if(runMode==="arena"&&g.areaIdx!==6)continue;
      if(!g.isBoss){
        const j=pools[g.areaIdx]++;
-       if(g.areaIdx===6)g.profile=HuntRules.trainingProfile(g.index,challenge.bossCycle);
+       if(g.areaIdx===6)g.profile=HuntRules.trainingProfile(g.index,battleCycle(6));
+       else if(hunt.backActive)g.profile=deck[Math.floor(Math.random()*deck.length)];
        else if(j<deck.length)g.profile=deck[(j+deck.length-3)%deck.length];
        else{
          const family=g.areaIdx!==6&&j%3===0?featured:g.kind;
@@ -22139,7 +22248,7 @@ function prepareRunRoster(){
          g.profile=familyPool[Math.floor(Math.random()*familyPool.length)]||deck[0];
        }
      }
-     applyKindToGhost(g,g.isBoss?g.kind:g.profile.family,true);
+     if(hunt.backActive&&g.areaIdx===roadArea()&&battleChapter()===9&&!g.isBoss){g.backExtraBoss=true;applyKindToGhost(g,"areaBoss",true)}else applyKindToGhost(g,g.isBoss?g.kind:g.profile.family,true);
    }
  }
 }
@@ -22155,25 +22264,33 @@ async function travel(i){
  for(const g of challenge.ghosts){
   hideTelegraph(g);releaseChallengeRender(g);g.atkPhase=0;g.atkTargetSh=null;g.state='wander';g.awareness=0;g.seesNow=false;g.lureUntil=0;
  }
- clearChallengeGear();clearHealDrops();shikiFocus=null;
- prepareRunRoster();
+ eraseArt();clearChallengeGear();clearHealDrops();shikiFocus=null;
+ prepareBattleRoster();
  await loadDestination(i);
  hunt.lastHit=null;challenge.invulnT=Math.max(2,challenge.invulnT||0);challenge.killStreak=0;
  challenge.bossKilledNow=false;challenge.mainGhost=null;
  assignChallengeRender(true);runSavePhase="entry";resumeGame();showAreaBanner(i);saveRun(true);
- notifyHunt(i===6?'修行中　本編へは中央の帰還地点を踏む':progress>0?'修行の成果　Lv ＋'+fmtNum(progress):'',3)
- }catch(err){runSaveReady=false;issue(err);game.mode='paused';showScreen('pauseScreen');}
+ notifyHunt(i===6?'主を倒して階級を上げる':'',3)
+ }catch(err){issue(err);game.mode='paused';showScreen('pauseScreen');if(hunt.backActive){hunt.backActive=false;hunt.back.killed=[];hunt.back.entry=null;hunt.loaded=null;crossroads();$('districtWin').textContent='配置できませんでした　進路を選び直してください';}}
  finally{booting=false;$('loading').classList.remove('on');}
 }
-function stageNo(){return 10*(challenge.bossCycle-1)+hunt.chapter+1}
-function roadArea(){return HuntRules.road(hunt.chapter)}
+function battleChapter(){return hunt?.backActive?hunt.back.chapter:hunt?.chapter||0}
+function arenaCycle(){let c=1;const lv=HuntRules.arenaLevel(0,challenge.arenaRank||0);while(c<5&&lv>=HuntRules.enemyLevel(c*10,0,false))c++;return c}
+function battleCycle(area=challenge.areaIndex){return area===ARENA_INDEX&&runMode==="arena"?arenaCycle():hunt?.backActive?hunt.back.cycle:challenge.bossCycle||1}
+function stageNo(){return 10*(battleCycle()-1)+battleChapter()+1}
+function roadArea(){return HuntRules.road(battleChapter())}
+function backLevel(b=hunt.back){return Math.min(1e308,HuntRules.enemyLevel((b.cycle-1)*10+b.chapter,0,false)*10**b.depth)}
+function canBack(b=hunt.back){return !!b&&Number.isFinite(HuntRules.enemyLevel((b.cycle-1)*10+b.chapter,0,false)*10**b.depth)&&backLevel(b)<1e308}
+function arenaHistory(){try{return Math.max(0,Math.min(999,Number(localStorage.toukokuArenaBest)||0))}catch{return 0}}
+function storeArenaHistory(){if(runMode==="arena"&&!DEBUG_MODE&&!runSaveTainted)try{localStorage.toukokuArenaBest=Math.max(arenaHistory(),challenge.rankBest||0)}catch{}}
+
 function extraRoad(){return [
  {name:'無縁墓地',kind:'still',color:0x94bfd8},
  {name:'千本鳥居',kind:'swift',color:0xea3924},
  {name:'首吊り峠',kind:'screamer',color:0xbb94ef},
  {name:'深夜操車場',kind:'brute',color:0xff9b35}
-][hunt.chapter-5]}
-function routeName(){const d=ToukokuMaps.forChapter(hunt.chapter);return ToukokuMaps.has(d.id)?d.name:extraRoad()?.name||MAPS[STAGE_ORDER[roadArea()]].name}
+][battleChapter()-5]}
+function routeName(){const d=ToukokuMaps.forChapter(battleChapter());return ToukokuMaps.has(d.id)?d.name:extraRoad()?.name||MAPS[STAGE_ORDER[roadArea()]].name}
 function setTrainingRank(delta){
  if(game.mode!=='paused'||challenge.areaIndex!==6)return;
  if(!delta)challenge.rankHold=!challenge.rankHold;
@@ -22243,22 +22360,29 @@ function routeMenu(){
  /* no free travel from the pause menu: the arena is
     offered only on a fall or a stage clear, and the
     way back is the marked ring at its centre */
- $('road').textContent=mid?'本編へは中央の帰還地点を踏む':
-   '修羅界へは死亡時・制圧時に移動';
+ $('road').textContent=mid?'最高階級 '+Math.max(challenge.rankBest,arenaHistory()):hunt.backActive?'全敵を倒して制圧':'';
+ $('leaveBack').hidden=!hunt.backActive;
 
  const job=HuntRules.jobs[selectedHero];
  $('techInfo').textContent=job.summon+'　'+armyOrderName()+'　'+shikiAliveCount()+' / '+SHIKI_MAX;
  $('techInfo').hidden=false;
- $('runInfo').textContent=mid?'修羅界':'第'+(hunt.chapter+1)+'面　'+routeName();
+ $('runInfo').textContent=mid?'アリーナ　修羅界':hunt.backActive?routeName()+'　裏'+hunt.back.depth:'第'+(hunt.chapter+1)+'面　'+routeName();
 }
 function crossroads(){
  runSavePhase="crossroads";saveRun();
- let box=$('blessing');box.hidden=false;
- $('districtWin').textContent=challenge.bossCycle+'周目　／　第'+(hunt.chapter+1)+'面　　 現在 Lv '+fmtNum(hero.level);
- box.querySelector('h2').textContent=routeName();
- $('boons').innerHTML='<button data-to="road"><span>進</span><b>本街道</b><small>主の待つ土地</small><em>次の土地へ</em></button><button data-to="side"><span>鍛</span><b>修羅界</b><small>復活は本編と共有</small><em>経験値を稼ぐ</em></button>';
- box.querySelector('footer').textContent='修行の敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　／　本編へは修羅界の中央の帰還地点を踏む';
- $('boons').onclick=e=>{let b=e.target.closest('button');if(!b||box.hidden)return;box.hidden=true;travel(b.dataset.to==='road'?roadArea():6)}
+ const box=$('blessing');box.hidden=false;
+ const next=ToukokuMaps.forChapter(hunt.chapter).name,b=hunt.back,available=canBack(b);
+ $('districtWin').textContent=hunt.boonMessage||challenge.bossCycle+'周目　／　Lv '+fmtNum(hero.level);
+ box.querySelector('h2').textContent='進路を選ぶ';
+ const roadLabel=hunt.chapter===0?'次の周回へ':'本街道へ';
+ $('boons').innerHTML='<button data-to="road"><span>進</span><b>'+roadLabel+'</b><small>第'+(hunt.chapter+1)+'面　'+next+'</small></button>'+
+ (b?'<button data-to="back" '+(available?'':'disabled')+'><span>裏</span><b>'+ToukokuMaps.forChapter(b.chapter).name+'　裏'+b.depth+'</b><small>'+(available?'敵 Lv '+fmtNum(backLevel(b)):'上限')+'</small></button>':'');
+ box.querySelector('footer').textContent=b?'全敵殲滅で次の裏面　／　永久加護の出現率は裏段階ごとに2倍':'';
+ const opened=performance.now();
+ $('boons').onclick=e=>{let btn=e.target.closest('button');if(!btn||box.hidden||btn.disabled||performance.now()-opened<220)return;
+ if(btn.dataset.to==="road"){box.hidden=true;leaveBackForRoad()}
+ else if(btn.dataset.to==="back"&&available){box.hidden=true;enterBack()}
+ };
 }
 
 var hunt;
@@ -22278,17 +22402,20 @@ function offerBlessing(){
  runSavePhase="blessing";pauseGame();$('pauseScreen').classList.remove('on');
  const box=$('blessing');box.hidden=false;
  box.querySelector('h2').textContent='加護を一つ選べ';
- box.querySelector('footer').textContent='選択後に体力全快　／　累積値は取得済み加護を含む選択前の効果';
+ box.querySelector('footer').textContent='選ぶと体力全快';
  $('districtWin').textContent=routeName()+'　制圧';
  $('boons').innerHTML=BOONS.map(({key,name,mark,stat,desc})=>
    '<button data-choice="'+key+'"><span>'+mark+'</span><b>'+name+'</b><small>'+desc+
-   '</small><em>取得 '+hunt[key]+' 回</em><strong>'+stat+' '+boonTotal(key)+'</strong></button>').join('');
+   '</small><em>取得 '+hunt[key]+' 回</em><strong>'+stat+' '+boonTotal(key)+' → '+boonTotal(key,hunt[key]+1)+'</strong></button>').join('');
  $('boons').onclick=e=>{
    let btn=e.target.closest('button');if(!btn||box.hidden)return;
    if(!hunt.pending.length||!btn.dataset.choice)return;
    grantBoon(btn.dataset.choice);
    storyCue('bless',.69,({ferocity:.89,blood:.79,armor:.68,haste:1.18,cooldown:1.02})[btn.dataset.choice]||1);
    const reward=hunt.pending.shift();
+   hunt.back={chapter:reward,cycle:challenge.bossCycle,depth:1,freeUsed:false,seed:0,killed:[]};
+   const chosen=BOONS.find(b=>b.key===btn.dataset.choice);
+   hunt.boonMessage=chosen.name+'を取得　'+chosen.stat+' '+boonTotal(chosen.key);
    hunt.chapter=(reward+1)%10;
    if(!hunt.chapter){challenge.bossCycle++;bossesDown={}}
 
@@ -22300,7 +22427,8 @@ function syncHunt(){
  const t=game.elapsed,b=challenge.boss,area=challenge.areaIndex,mid=area===ARENA_INDEX;
  updateTemporaryHud();
  let target=$('target'),active=b&&!b.dead;
- if(mid&&b?.dead&&b.respawnT>0)target.textContent='主と倒れた敵の復活まで '+Math.ceil(b.respawnT)+'秒';
+ if(hunt.backActive){const label=routeName()+'　裏'+hunt.back.depth+'　残り'+hunt.backRemaining+'体';let near=null;if(hunt.backRemaining<=5)for(const g of challenge.ghosts)if(!g.dead&&(!near||g.distNow<near.distNow))near=g;if(near)guideTo(near,label);else target.textContent=label;}
+ else if(mid&&b?.dead&&b.respawnT>0)target.textContent='主と倒れた敵の復活まで '+Math.ceil(b.respawnT)+'秒';
  else if(mid)target.textContent='修行　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':challenge.arenaRank>=ARENA_RANK_MAX?' MAX':'　主を倒すと昇級');
  else if(!active){
   target.textContent='制圧済み'
@@ -22331,14 +22459,28 @@ function syncHunt(){
  if(area===0&&!danger&&t<5&&t>=hunt.noticeUntil){
    tip=!weapon.autoFire?'近はタップで攻撃　遠はタップで自動攻撃 ON／OFF':t<2.8?'左で移動　右で視点を操作':'赤い予兆をかわして反撃'
  }
- if(mid&&!danger&&t>=hunt.noticeUntil){
+ if(mid&&runMode!=='arena'&&!danger&&t>=hunt.noticeUntil){
    const distance=Math.hypot(player.x,player.z);
    if(distance<40)tip=distance<=2.6?'輪の中に1秒で帰還':'帰還の輪 '+Math.round(distance)+' m';
  }
  if(danger?.atkDef?.area)tip=danger.atkDef.hint;
  let threatArt=null,soon=Infinity;
- for(const a of hunt.arts||[]){const left=a.start+a.def.delay-t;if(left>=0&&left<soon&&inArt(a,player)){soon=left;threatArt=a;}}
- if(threatArt)tip=kindOf(threatArt.g).name+"・"+threatArt.spec.skill+'　'+(threatArt.line?'横へ':'円の外へ');
+ for(const art of hunt.arts||[])for(const a of art.parts||[]){
+   if(a.finished||a.g.dead||t<a.start||a.touched?.has(player)||['call','boost','godcall','gather'].includes(a.key))continue;
+   let left=a.start+a.def.delay-t,inside=false;
+   if(a.line){const x=player.x-a.x,z=player.z-a.z,along=x*a.dx+z*a.dz;
+     inside=along>=Math.max(0,a.last||0)-.35&&along<=a.len+.35&&Math.abs(x*a.dz-z*a.dx)<=a.def.r;
+     if(a.key==='wave'||a.key==='godflame')left+=Math.max(0,along)/(a.speed||14);
+   }else inside=inArt(a,player);
+   if(left>=0&&left<soon&&inside&&hasLOS(a.x,a.z,player.x,player.z)){soon=left;threatArt=a;}
+ }
+ if(threatArt&&(!danger||soon<danger.atkT)){
+   tip=kindOf(threatArt.g).name+"・"+threatArt.spec.skill+'　'+(threatArt.line?'横へ':'円の外へ');
+   signal.hidden=!threatArt.line;
+   if(threatArt.line){const dir=player.yaw-Math.atan2(-threatArt.dx,-threatArt.dz);
+   signal.style.transform='translate(-50%,-50%) rotate('+dir+'rad)';signal.classList.toggle('now',soon<=.31);}
+ }
+ if(hunt.rootUntil>t)signal.hidden=true;
  if(hunt.rootUntil>t)tip='金縛り　攻撃可能　'+(hunt.rootUntil-t).toFixed(1)+'秒';
  if($('huntTip').textContent!==tip)$('huntTip').textContent=tip;
 }

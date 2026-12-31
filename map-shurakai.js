@@ -200,26 +200,6 @@ ToukokuMaps.register('shurakai',d=>{
         box(2,4.6,2,16,z,torii,{});
         box(2.8,.7,3,16,z,torii,{y:4.9,collide:false});
       }
-      // The return point at the very centre: a gold ring
-      // the hero stands in to go back to the story. Four
-      // torii pillars and light beams make it read from
-      // across the great circle, and the ring itself is
-      // flat and open so a boss fight can cross it --
-      // leaving is standing in it, not touching it.
-      cyl(2.6,2.6,.18,125,125,banner,{y:.09,collide:false,seg:24});
-      for(let a=0;a<Math.PI*2;a+=Math.PI/24){
-        const x=125+Math.cos(a)*3.1,z=125+Math.sin(a)*3.1;
-        box(.85,.22,.5,x,z,bannerRed,{y:.11,ry:-a-Math.PI/2,collide:false});
-      }
-      for(const [x,z] of [[121.6,121.6],[128.4,121.6],
-                          [121.6,128.4],[128.4,128.4]]){
-        box(.7,3.4,.7,x,z,torii,{});
-        box(1.1,.35,1.1,x,z,banner,{y:3.55,collide:false});
-      }
-      for(const [x,z] of [[125,122.2],[125,127.8],
-                          [122.2,125],[127.8,125]])
-        box(.22,7,.22,x,z,banner,{y:3.5,collide:false});
-
       // Standing stones marking the circle's cardinal entries.
       for(const [x,z] of [[80,112],[170,112],[80,138],[170,138]])
         cyl(1,1.4,3.6,x,z,standing,{collide:true,seg:8});

@@ -283,8 +283,8 @@ const HuntRules=(()=>{
  // on the cost side, not here: an earlier experiment
  // divided XP by eight and then by four hundred, and
  // both were reverted to the original four.
- function yieldXp(n,rank,arena,boss,weight){
-   const level=arena?arenaFactor(rank):enemyLevel(n,rank,false);
+ function yieldXp(n,rank,arena,boss,weight,levelOverride){
+   const level=levelOverride??(arena?arenaFactor(rank):enemyLevel(n,rank,false));
    const value=boss?50:weight;
    if(level<1e150)return Math.max(1,Math.round(value*level*level/4));
    const e=BigInt(Math.round(level)),w=BigInt(Math.round(value*1000000));
