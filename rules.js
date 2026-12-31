@@ -296,7 +296,8 @@ const HuntRules=(()=>{
    const close=e=>(e.x-player.x)**2+(e.z-player.z)**2<=100;
    return close(g)&&!ghosts.some(e=>e!==g&&!e.dead&&close(e));
  }
- return {jobs,allyStats,samuraiArmy,support,weaponPower,summonCount,duel,arenaMax,awardXp,xpCost,trainingProfile,cycleRank,profileForFamily,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,road,enemyLevel,yieldXp,stats,predict,levelAt,damage,GOD_SCALE,ALLY_CAP}
+ const ultimate={seconds:120,combatWindow:1.5,slashPower:5000,blastPower:1000,names:{samurai:"奥義　次元斬",gun:"テポドン",ninja:"影ノ極み",onmyo:"神降ろし"},godRank:(arena,n)=>Math.min(5,Math.max(1,arena?1+Math.floor(n/5):n))};
+ return {ultimate,jobs,allyStats,samuraiArmy,support,weaponPower,summonCount,duel,arenaMax,awardXp,xpCost,trainingProfile,cycleRank,profileForFamily,technique,arenaFactor,levelCost,xpWeight,enemies,speedScale,castChance,arenaLevel,road,enemyLevel,yieldXp,stats,predict,levelAt,damage,GOD_SCALE,ALLY_CAP}
 })();
 if(typeof module!=='undefined')module.exports=HuntRules;
 
