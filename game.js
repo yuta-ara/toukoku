@@ -8,6 +8,7 @@ for(const el of document.getElementById('mediaPaths').content.querySelectorAll('
  else if(['clang','slice','wail'].includes(id))soundPaths[id]=path;
  else BGM_TRACKS[id]=path;
 }
+Object.assign(soundPaths,UltimateSoundPaths);
 // Key music by authored map, not the six reused combat area indices.
 const mapScores=ToukokuMaps.catalog.filter(d=>d.chapter!==null);
 for(const {id} of mapScores)BGM_TRACKS[id]='audio/score/'+id+'.mp3';
@@ -463,7 +464,9 @@ function renderScene(){
   renderer.info.reset();
   var vm=(typeof weaponGroup!=="undefined"&&weaponGroup.visible);
   camera.layers.set(0);
-  renderer.render(scene,camera);
+  const oldFar=camera.far,cloudFar=Ultimate.cloudFar(camera);
+  if(cloudFar!==oldFar){camera.far=cloudFar;camera.updateProjectionMatrix();}
+  try{renderer.render(scene,camera)}finally{if(cloudFar!==oldFar){camera.far=oldFar;camera.updateProjectionMatrix();}}
   if(vm){
     var ac=renderer.autoClear;renderer.autoClear=false;
     /* scene.background would repaint the whole frame over the
@@ -17097,6 +17100,7 @@ function syncMix(){
  const v=settings.muted?0:settings.volume;
  if(masterGain)masterGain.gain.value=worldSilent?0:v;
  if(foreground)foreground.level.gain.value=v;
+ Ultimate.syncSound(v);
 }
 function stopCue(){
  entryPending=false;
@@ -20142,6 +20146,7 @@ const audition=(()=>{
   '開始・加護':[['ゲーム開始','start',.62],['烈火','bless',.69,.89],['血潮','bless',.69,.79],['金剛','bless',.69,.68],['疾風','bless',.69,1.18],['時縮','bless',.69,1.02],['カウント','knock',.44,.68],['開始の鐘','bell',.35,.72],['アイテム','snap',.28,1.08],['決定','click',.32]],
   '声・断末魔':[['ボス撃破','boss',.86],['神撃破','god',.69],['通常敵撃破','vanish',.48],['主人公被弾','hurt',.73],['怪異の声','wail',.32],['低い唸り','groan',.42],['遠吠え','shade',.36]],
   '命中':[['刀・鎖鎌','cut'],['弓','pierce'],['銃弾','lead'],['御札','seal'],['手裏剣・硬化','iron'],['榴弾・打撃','crush']],
+  '必殺技':[['次元斬','ultimate_samurai',.9],['テポドン','ultimate_gun',.9],['影ノ極み','ultimate_ninja',.9],['神降ろし','ultimate_onmyo',.9]],
   '武器':[['刀を振る','swish'],['抜刀','ring'],['小銃','gun'],['爆発','boom'],['鎖鎌','chain'],['御札','paper'],['召喚','chill'],['叩きつけ','slam']],
   '環境':[['足音','step',.24],['木の床','knock',.24],['扉','door',.36],['呼吸','breath',.32],['息切れ','gasp',.36],['鐘','bell',.42,.86],['雷鳴','boom',.5,.55]]
  };
