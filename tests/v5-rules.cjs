@@ -22,3 +22,16 @@ for(const id of arena.ids)assert.equal(maps.create(id).surface.half,75);assert.e
 const paths={inunaki:[[[57,87],[66,85],[78,81],[84,54],[78,24],[66,21],[57,21]],[[84,54],[64,54],[60,54]]],iwojima:[[[20,79],[20,71],[20,60]],[[57,83],[57,75],[57,61]],[[49,27],[49,35]],[[20,60],[36,60],[48,54],[57,54],[73,54]]],jukai:[[[75,25],[81,48],[71,76]]],chernobyl:[[[27,76],[43,76],[69,76],[78,63]],[[48,76],[48,91]]],'railway-memory':[[[26,40],[41,40],[53,40],[68,40]]]};
 for(const [id,ls]of Object.entries(paths)){const surf=maps.create(id).surface;for(const l of ls){const points=l.map(([x,z])=>[(x-50)*1.5,(z-50)*1.5]);for(let i=1;i<points.length;i++){const a=points[i-1],b=points[i];assert(surf.canWalk(...a,...b)&&surf.canWalk(...b,...a),id+' '+a+' -> '+b)}}}
 console.log('v5 rules, save, terrain PASS');
+
+// All story maps: authored uphill/downhill centerlines and a steep cliff guard.
+const ramps={inunaki:[[57,87],[66,85],[78,81]],stalingrad:[[22,64],[22,50],[22,42]],iwojima:[[20,79],[20,71]],jukai:[[22,34],[22,45]],sekigahara:[[79,88],[79,77],[79,63]],chernobyl:[[27,76],[43,76]],tiananmen:[[28,50],[20,50],[14,50]],'railway-memory':[[77,17],[77,23],[77,40]],hill203:[[48,84],[48,30]],yomi:[[79,83],[79,65],[79,35],[79,17]]};
+for(const [id,points] of Object.entries(ramps)){
+  const f=maps.create(id).surface,pts=points.map(([x,z])=>[(x-50)*1.5,(z-50)*1.5]);
+  for(let i=1;i<pts.length;i++)assert(f.canWalk(...pts[i-1],...pts[i],.34)&&f.canWalk(...pts[i],...pts[i-1],.34),id+' ramp');
+}
+const incline=new maps.Surface(10,x=>x*.8,{rampAt:()=>true});
+const bank=new maps.Surface(10,x=>x*.8);
+assert(incline.canWalk(0,0,2,0));assert(!bank.canWalk(0,0,2,0));
+const cliff=new maps.Surface(10,x=>2*x,{rampAt:()=>true});
+assert(!cliff.canWalk(0,0,2,0));assert(!incline.canWalk(0,0,5.2,0,.34));
+console.log('All ten story ramp centerlines and cliff protection PASS');
