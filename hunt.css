@@ -177,3 +177,13 @@ body.minimapZoom #battleLocation{display:none}
 #pauseScreen #brightness{width:20vw;max-width:180px}
 
 #fallJobs:not([hidden]){display:flex;gap:6px;justify-content:center}#fallJobs button{font-size:12px;min-width:0;padding:6px}#fallJobs button[aria-pressed=true]{border-color:#ef825c;color:#fff2c9;background:#632c29}
+
+#btnUltimate{width:68px;height:68px;--fill:0%;font-size:11px;line-height:1.2;border:2px solid #9b8a6b;background:conic-gradient(#e4a94a var(--fill),#30313a var(--fill));box-shadow:inset 0 0 0 6px #111d;color:#fff;touch-action:none;text-shadow:0 1px 3px #000}
+#btnUltimate.ready{border-color:#ffe8a6;box-shadow:inset 0 0 0 6px #111c,0 0 12px #ffb54a}
+#ultimateMeter{font-size:11px} #ultimateName{max-width:60px;white-space:normal}
+#ultimateBanner{position:absolute;top:30%;left:50%;transform:translateX(-50%);color:#ffeab7;font:bold clamp(24px,5vw,52px) serif;letter-spacing:.16em;text-shadow:0 0 10px #000,0 2px 8px #a32;pointer-events:none;z-index:20;white-space:nowrap}
+#ultimateTarget{position:absolute;inset:0;z-index:180;background:#03080cb8;display:grid;place-items:center;touch-action:none}
+#ultimateTarget[hidden],#ultimateBanner[hidden]{display:none}
+.ultimatePanel{display:flex;flex-direction:column;align-items:center;gap:5px;color:#ffd9a0;font-size:14px}
+#ultimateMapCanvas{width:min(65vh,65vw,400px);height:min(65vh,65vw,400px);max-width:100%;border:1px solid #b99157;touch-action:none}
+#ultimateCancel{min-height:44px;min-width:100px;background:#24252d;color:#fff;border:1px solid #b9a980;border-radius:6px}

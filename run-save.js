@@ -36,7 +36,8 @@
       if(k.length>80||["__proto__","constructor","prototype"].includes(k)||Object.keys(counts).length>=100||!int(v))return null;
       counts[k]=v;
     }
-    return {...s,kindKills:counts,boons:Object.fromEntries(boons.map(k=>[k,s.boons[k]]))};
+    const u=s.ultimate;const ultimate={chargeMs:int(u?.chargeMs,0,120000)?u.chargeMs:0,godHpRatio:s.job==="onmyo"&&Number.isFinite(u?.godHpRatio)&&u.godHpRatio>0&&u.godHpRatio<=1?u.godHpRatio:null};
+    return {...s,ultimate,kindKills:counts,boons:Object.fromEntries(boons.map(k=>[k,s.boons[k]]))};
   }
   const keyFor=mode=>mode==='arena'?'toukoku.run.arena.v3':'toukoku.run.story.v2';
   function readKey(storage,key){
