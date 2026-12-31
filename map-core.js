@@ -41,6 +41,7 @@ const ToukokuMaps=(()=>{
         Number.isFinite(p.x)&&Number.isFinite(p.z)&&layerOf(p).surface.contains(p.x,p.z,1)))
       throw new Error('Invalid map definition: '+id);
     if(scale===1){
+      for(const l of layers)l.surface.enableTerrainWalls();
       let network=null;
       if(layers.length>1||(result.links&&result.links.length)){
         network=new FloorNetwork(d.size,2);
@@ -81,6 +82,7 @@ const ToukokuMaps=(()=>{
       ...(l.blocked?{blocked:(x,z,r)=>l.blocked(x/S,z/S,r/S)}:{})}));
     const scaledSurface=(scaledLayers.find(l=>l.id==='ground')||
       scaledLayers[0]).surface;
+    for(const l of scaledLayers)l.surface.enableTerrainWalls();
     const scaledLinks=(result.links||[]).map(link=>
       ({a:scalePoint(link.a),b:scalePoint(link.b)}));
     let network=null;
@@ -140,10 +142,84 @@ const ToukokuMaps=(()=>{
       // PlaneGeometry's diagonal is between b and c.
       return u+v<=1?a+(b-a)*u+(c-a)*v:d+(c-d)*(1-u)+(b-d)*(1-v);
     }
+    // One authoritative mask for the visible walls and traversability.
+    // Each face is one triangle of the actual rendered heightfield. Its
+    // steepest grade is the magnitude of the planar gradient, not an
+    // arbitrary probe direction. Ramp areas retain their higher limit.
+    enableTerrainWalls(){
+      if(this.wallFaces)return this.terrainWalls;
+      const n=this.n,s=this.step,H=this.heights,stride=n+1;
+      const faces=new Uint8Array(n*n*2),edges=new Map();
+      const xy=k=>({x:k%stride*s-this.half,z:Math.floor(k/stride)*s-this.half,y:H[k]});
+      const addFace=(i,a,b,c,gx,gz)=>{
+        const grade=Math.hypot(gx,gz)/s;
+        if(grade<=.625+1e-6)return;
+        const p=xy(a),q=xy(b),r=xy(c);
+        const ramp=this.rampAt((p.x+q.x+r.x)/3,(p.z+q.z+r.z)/3)||
+          this.rampAt(p.x,p.z)||this.rampAt(q.x,q.z)||this.rampAt(r.x,r.z);
+        if(ramp&&grade<=.975+1e-6)return;
+        faces[i]=1;
+        for(const [j,k] of [[a,b],[b,c],[c,a]]){
+          const key=Math.min(j,k)+','+Math.max(j,k);
+          if(edges.has(key))edges.delete(key);else edges.set(key,[j,k]);
+        }
+      };
+      for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+        const a=z*stride+x,b=a+1,c=a+stride,d=c+1,i=(z*n+x)*2;
+        addFace(i,a,b,c,H[b]-H[a],H[c]-H[a]);
+        addFace(i+1,d,c,b,H[d]-H[c],H[d]-H[b]);
+      }
+      // Shared edges between two forbidden faces are internal and do not
+      // need walls. Only the boundary of the forbidden region is rendered.
+      // Merge straight adjacent segments when the top height stays even.
+      const lines=new Map();
+      for(const [j,k] of edges.values()){
+        const a=xy(j),b=xy(k);
+        if(!this.contains((a.x+b.x)/2,(a.z+b.z)/2))continue;
+        const dx=b.x-a.x,dz=b.z-a.z,len=Math.hypot(dx,dz);
+        let ux=dx/len,uz=dz/len;if(ux<-.001||(Math.abs(ux)<.001&&uz<0)){ux=-ux;uz=-uz;}
+        const offset=a.x*(-uz)+a.z*ux;
+        const key=[Math.round(ux*1000),Math.round(uz*1000),Math.round(offset*1000)].join(':');
+        const u=a.x*ux+a.z*uz,v=b.x*ux+b.z*uz;
+        const seg=u<v?{a,b,u,v}:{a:b,b:a,u:v,v:u};
+        if(!lines.has(key))lines.set(key,[]);lines.get(key).push(seg);
+      }
+      const walls=[];
+      for(const list of lines.values()){
+        list.sort((a,b)=>a.u-b.u);
+        let prev=null;
+        for(const q of list){
+          if(prev&&Math.abs(q.u-prev.v)<1e-5&&q.v-prev.u<=12&&
+            Math.max(prev.high,q.a.y,q.b.y)-Math.min(prev.low,q.a.y,q.b.y)<=.55){
+            prev.b=q.b;prev.v=q.v;prev.high=Math.max(prev.high,q.a.y,q.b.y);prev.low=Math.min(prev.low,q.a.y,q.b.y);
+          }else{prev={...q,low:Math.min(q.a.y,q.b.y),high:Math.max(q.a.y,q.b.y)};walls.push(prev);}
+        }
+      }
+      this.wallFaces=faces;
+      this.terrainWalls=walls.map(({a,b,low,high})=>({a,b,low,high}));
+      return this.terrainWalls;
+    }
+    wallBlocked(x,z){
+      if(!this.wallFaces)return false;
+      const gx=clamp((x+this.half)/this.step,0,this.n),gz=clamp((z+this.half)/this.step,0,this.n);
+      const i=Math.min(this.n-1,Math.floor(gx)),j=Math.min(this.n-1,Math.floor(gz));
+      return !!this.wallFaces[(j*this.n+i)*2+(gx-i+gz-j>1?1:0)];
+    }
     // A steep terrain edge is a wall to the navigation and movement system.
     canWalk(x1,z1,x2,z2,pad=0,maxSlope=.60){
       const distance=Math.hypot(x2-x1,z2-z1);
       const n=Math.max(1,Math.ceil(distance/(this.step*.45)));
+      if(this.wallFaces){
+        // Walk on the same mask used to construct the wall geometry.
+        // No independent invisible slope restriction remains.
+        if(this.wallBlocked(x1,z1))return false;
+        const steps=this.terrainWalls.length?Math.max(1,Math.ceil(distance/Math.min(.25,this.step*.25))):n;
+        for(let i=1;i<=steps;i++){
+          const x=x1+(x2-x1)*i/steps,z=z1+(z2-z1)*i/steps;
+          if(!this.contains(x,z,pad)||this.wallBlocked(x,z))return false;
+        }
+        return true;
+      }
       let previous=this.heightAt(x1,z1);
       for(let i=1;i<=n;i++){
         const x=x1+(x2-x1)*i/n,z=z1+(z2-z1)*i/n;
