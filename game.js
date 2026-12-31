@@ -2948,6 +2948,8 @@ function addMogo(mat){
     return prev?"mogoHair":"mogo1";};
   return mat;
 }
+function visualRank(g){return Math.max(0,(g?.profile?.rank||1)-1)}
+function visualColor(kind){return kind.bossKind?0xff3a26:kind.rankColor??(kind.id==="god"?kind.accent||0xffd76a:0xc5d2dc)}
 function applyKindTint(mats,kind,rank,areaIdx){
   if(!mats)return;
   rank=kind.bossKind?0:Math.max(0,rank||0);
@@ -2958,9 +2960,7 @@ function applyKindTint(mats,kind,rank,areaIdx){
      The kind still shows through as light or dark within
      that hue. The boss stays pure red in every area and
      never takes the area colour. */
-  var rc=new THREE.Color(kind.rankColor!=null?kind.rankColor:
-    kind.id==="god"?(kind.accent||0xffd76a):
-    areaColorHex(areaIdx));
+  var rc=new THREE.Color(visualColor(kind));
   if(rank>0)rc.offsetHSL(0,Math.min(0.18,rank*0.06),
     -Math.min(0.16,rank*0.05));
   /* three readings at once, none drowning the others:
@@ -2980,9 +2980,7 @@ function applyKindTint(mats,kind,rank,areaIdx){
     if(e.role==="rim"){
       e.mat.uniforms.uColor.value.setHex(
         kind.bossKind?0xff1a08:
-        kind.rankColor!=null?kind.rankColor:
-        kind.id==="god"?(kind.accent||0xffd76a):
-        areaColorHex(areaIdx));
+        visualColor(kind));
       if(e.mat.uniforms.uStrength)
         e.mat.uniforms.uStrength.value=kind.bossKind?1.0:
           0.22+Math.min(0.17,rank*0.04);
@@ -3940,9 +3938,9 @@ function setChallengeRender(g,kind,slot){
     slot.ghost=g;slot.obj.visible=true;
     slot.obj.scale.set(g.scaleX,g.scaleY,g.scaleX);
     var kd=kindOf(g);
-    var tintKey=kd.name+"+"+powerRank(g)+"+"+(g.areaIdx==null?-1:g.areaIdx);
+    var tintKey=kd.name+"+"+visualRank(g);
     if(slot.tintKind!==tintKey){
-      applyKindTint(slot.tintMats,kd,powerRank(g),g.areaIdx);
+      applyKindTint(slot.tintMats,kd,visualRank(g));
       slot.tintKind=tintKey;}
     applyKindShape(slot.parts,g.isBoss&&g.bossKindId?
       CHALLENGE_KINDS[g.bossKindId]:kd);
@@ -4038,15 +4036,13 @@ function assignChallengeRenderInner(){
        arm weight and tint, restored when the challenge ends */
     var mk=kindOf(main);
     ghostGroup.scale.set(main.scaleX,main.scaleY,main.scaleX);
-    var mainKey=mk.id+"+"+mk.name+"+"+powerRank(main)+"+"+
-      (main.areaIdx==null?-1:main.areaIdx);
+    var mainKey=mk.id+"+"+mk.name+"+"+visualRank(main);
     if(challenge.mainKind!==mainKey){
       challenge.mainKind=mainKey;
       if(!challenge.mainTintMats)
         challenge.mainTintMats=collectTintMats(ghostGroup);
-      applyKindTint(challenge.mainTintMats,mk,powerRank(main),
-        main.areaIdx);
-      var bossFx=mk.bossKind?0xff3a26:areaColorHex(main.areaIdx);
+      applyKindTint(challenge.mainTintMats,mk,visualRank(main));
+      var bossFx=visualColor(mk);
       if(ghostParts.light)ghostParts.light.color.setHex(bossFx);
       if(ghostParts.aura)ghostParts.aura.material.color.setHex(
         mk.bossKind?0xd83a2a:bossFx);
@@ -4977,19 +4973,19 @@ function spawnSupplyDrop(x,z,type){
     t:rand(0,6),life:30});
   challenge.dropsSpawned++;
 }
-function spawnEnemyDrop(x,z,god){
+function spawnEnemyDrop(x,z,god,visible=false){
   // Conditional on the existing species-specific drop roll.
   const roll=Math.random(),p=hunt?.backActive?Math.min(1,(god?.05:.001)*2**hunt.back.depth):(god?.05:.001);
   const tempCut=1-p,heal=hunt?.backActive?tempCut*(god?.30/.95:.599/.999):(god?.30:.599);
   if(roll<heal){spawnSupplyDrop(x,z,'heal');return;}
   if(roll<tempCut){
     const item=TEMP_BOONS[Math.floor(Math.random()*TEMP_BOONS.length)];
-    spawnSupplyDrop(x,z,item.key);return;
+    takeSupply(item.key);challenge.dropsPicked++;return;
   }
   // Rare permanent blessings retain automatic acquisition.
   const key=DROP_BOONS[Math.floor(Math.random()*DROP_BOONS.length)].key;
-  takeSupply(key);challenge.dropsPicked++;sndChime();
-  spawnHitBurst(x,0.7,z,8);
+  takeSupply(key);challenge.dropsPicked++;
+  if(visible){if(game.elapsed-(hunt.lastDropCue??-10)>.25){hunt.lastDropCue=game.elapsed;sndChime();}spawnHitBurst(x,0.7,z,8);}
 }
 function supplyWanted(type){
   return type!=='heal'||challenge.life<challenge.lifeMax;
@@ -5999,6 +5995,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   showHpGauge(g);
   // Feedback is aggregated once after physics; no remote camera impulses.
   if(g.hp<=0){
+    const paid=temporaryXp(g.xpValue),dropVisible=enemyVisibleInFrame(g);
     deathVoice(g);
     hideTelegraph(g);g.atkPhase=0;g.dead=true;g.deadT=0.8;
     // Only the training boss starts a clock. All other dead enemies wait.
@@ -6009,13 +6006,12 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
        comes apart over most of a second, then is gone */
     // Death debris is emitted by the aggregate feedback slot.
     if(!g.isBoss&&Math.random()<enemyDropChance(g))
-      spawnEnemyDrop(g.x,g.z,kindOf(g).id==="god");
+      spawnEnemyDrop(g.x,g.z,kindOf(g).id==="god",dropVisible);
     assignChallengeRender();
     var bonus=0;
     weapon.kills++;
     challenge.kindKills=challenge.kindKills||{};
     recordKill(g);
-    const paid=temporaryXp(g.xpValue);
     challenge.lastTargetXp=paid;
     if(g.isBoss){challenge.lastBossXp=paid;if(!hunt.backActive||g===challenge.boss)showKillBanner(kd0);}
     if(kd0.strong)challenge.strongKills=
@@ -6033,9 +6029,9 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     challenge.lastStealthMul=challenge.lastStreakMul=1;
     if(g.isBoss&&challenge.areaMode){
       challenge.bossDown=true;challenge.bossKilledNow=true;
-      spawnEnemyDrop(g.x,g.z);
-      spawnEnemyDrop(g.x+1.6,g.z);
-      spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+1.6,g.z,70);
+      spawnEnemyDrop(g.x,g.z,false,dropVisible);
+      spawnEnemyDrop(g.x+1.6,g.z,false,dropVisible);
+      if(dropVisible)spawnHitBurst(g.x,groundHeightAt(g.x,g.z)+1.6,g.z,70);
       if(!hunt.backActive||g===challenge.boss){game.shock=Math.max(game.shock,0.7);game.fovPulse=Math.max(game.fovPulse||0,0.9);}
       if(hunt.backActive){challenge.bossDown=false;challenge.bossKilledNow=false;}else if(g.areaIdx===ARENA_INDEX){
         g.respawnT=ARENA_RETURN_DELAY;
@@ -6061,7 +6057,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     gainXp(paid);
     if(hunt.backActive){
       if(!hunt.back.killed.includes(g.index))hunt.back.killed.push(g.index);
-      if(--hunt.backRemaining===0)hunt.backCleared=true;
+      if(g===challenge.boss)hunt.backCleared=true;
     }else if(g.isBoss)saveRun();
     if(hunt.blood){challenge.life=Math.min(challenge.lifeMax,challenge.life+Math.ceil(.01*hunt.blood*challenge.lifeMax));updateLifeUI()}
     /* the shared centre rank rises when the arena
@@ -16424,7 +16420,7 @@ function updateGhostVisual(dt,time,dist){
      the hair mass and the ground shadow have to say "her"
      before the dress does. Edge light only, never a glow. */
   var farF=clamp((dist-5)/11,0,1);
-  var mainRank=mainKind?powerRank(mainKind):0;
+  var mainRank=mainKind?visualRank(mainKind):0;
   var rankGlow=mainKind?(mainKind.isBoss?0.42:
     Math.min(0.12,0.035+mainRank*0.015)):0;
   ghostParts.bodyMat.emissiveIntensity=mainKind?rankGlow:
@@ -17084,7 +17080,10 @@ function storyCue(id,volume,rate=1){
  src.start(0,cut[0],cut[1]);
 }
 function enemyInView(g){
- if(!AC||settings.muted||!settings.volume||!g?.obj?.visible)return false;
+ return !!AC&&!settings.muted&&!!settings.volume&&enemyVisibleInFrame(g);
+}
+function enemyVisibleInFrame(g){
+ if(!g?.obj?.visible)return false;
  const v=enemyInView.point??=new THREE.Vector3();
  v.set(g.x,hitAimY(g),g.z).project(camera);
  return v.z>=-1&&v.z<=1&&Math.abs(v.x)<=1&&Math.abs(v.y)<=1;
@@ -18528,10 +18527,9 @@ function drawMinimapInner(cv){
       if(!minimapZoom&&g.distNow!=null&&g.distNow>96)return;
       var x=mx(g.x),y=mz(g.z);
       if(x<6||y<6||x>S-6||y>S-6)return;
-      var rk=Math.min(4,powerRank(g));
+      var rk=Math.min(4,visualRank(g));
       var r=3.4+rk*1.0;
-      ctx.fillStyle=(g.areaIdx!=null&&g.areaIdx>=0)?
-        AREA_CSS[g.areaIdx]:"#e6f0ff";
+      ctx.fillStyle="#"+visualColor(kindOf(g)).toString(16).padStart(6,"0");
       ctx.strokeStyle=rk>=2?"rgba(255,240,245,0.95)":
         "rgba(4,8,14,0.85)";
       ctx.lineWidth=rk>=2?1.6:1.2;
@@ -18568,15 +18566,6 @@ function drawMinimapInner(cv){
       ctx.fill();ctx.stroke();
     });
   }
-  /* the arena's way back: a gold ring at the centre */
-  if(typeof challenge!=="undefined"&&challenge.active&&
-     challenge.areaIndex===ARENA_INDEX){
-    var rx=mx(0),ry=mz(0);
-    ctx.strokeStyle="rgba(255,205,80,0.98)";ctx.lineWidth=3;
-    ctx.beginPath();ctx.arc(rx,ry,8,0,Math.PI*2);ctx.stroke();
-    ctx.fillStyle="rgba(255,205,80,0.95)";
-    ctx.beginPath();ctx.arc(rx,ry,2.6,0,Math.PI*2);ctx.fill();
-  }
   /* every district boss as a large red dot, clamped to
      the map edge when off-window: she is never a rumour */
   if(typeof challenge!=="undefined"&&challenge.active){
@@ -18585,12 +18574,14 @@ function drawMinimapInner(cv){
       (challenge.boss?[challenge.boss]:[]);
     bossList.forEach(function(bs){
       if(!bs||bs.dead)return;
-      var bx=clamp(mx(bs.x),13,S-13);
-      var by=clamp(mz(bs.z),13,S-13);
-      var pulse=7.5+Math.sin(
-        ((typeof game!=="undefined"&&game.elapsed)||0)*5)*1.4;
+      const main=bs===challenge.boss,rawX=mx(bs.x),rawY=mz(bs.z);
+      if(!main&&(rawX<6||rawY<6||rawX>S-6||rawY>S-6||(!minimapZoom&&bs.distNow>96)))return;
+      var bx=main?clamp(rawX,13,S-13):rawX;
+      var by=main?clamp(rawY,13,S-13):rawY;
+      var pulse=main?7.5+Math.sin(
+        ((typeof game!=="undefined"&&game.elapsed)||0)*5)*1.4:4.5;
       ctx.fillStyle="rgba(255,32,16,0.32)";
-      ctx.beginPath();ctx.arc(bx,by,pulse+6,0,Math.PI*2);
+      ctx.beginPath();ctx.arc(bx,by,pulse+(main?6:2),0,Math.PI*2);
       ctx.fill();
       ctx.fillStyle="#ff1608";
       ctx.strokeStyle="rgba(255,240,235,0.98)";
@@ -19548,7 +19539,7 @@ var runSaveReady=false,runSaveTainted=false,runSavePhase="entry",runSaveLast="",
 function runStorage(){try{return window.localStorage}catch(_){return null}}
 function readRun(){return RunSave.read(runStorage(),runMode)}
 function refreshRunTitle(){
-  if($("runMode"))$("runMode").value=runMode;
+  for(const btn of document.querySelectorAll("#runMode button")){btn.setAttribute("aria-pressed",String(btn.dataset.mode===runMode));btn.disabled=booting;}
   const saved=readRun(),btn=$("btnContinueWorld"),label=$("runSaveStatus");
   btn.disabled=saved.status!=="ok";
   if(saved.status==="ok"){
@@ -19602,7 +19593,7 @@ function restoreRun(r){
   challenge.kindKills=Object.assign({},r.kindKills);
   runSavePhase=r.phase;
 }
-function startWorld(saved=null){if(booting)return;booting=true;performance.mark("start-tap");
+function startWorld(saved=null){if(booting)return;booting=true;for(const b of document.querySelectorAll("#runMode button"))b.disabled=true;performance.mark("start-tap");
   runSaveReady=false;runSaveTainted=DEBUG_MODE;runSavePhase="entry";runSaveLast="";runSaveFailure=false;
   newHunt();lastImpact=-1;resetAreaRun();
   if(saved){restoreRun(saved);weapon.autoFire=false;}
@@ -19953,9 +19944,12 @@ function enterFromTitle(saved){
 $("btnStartWorld").addEventListener("click",function(){
   if(booting)return;
   const old=readRun();
-  if(!DEBUG_MODE&&["ok","invalid"].includes(old.status)&&!window.confirm("現在のセーブデータを上書きして、はじめから遊びますか？"))return;
+  if(!DEBUG_MODE&&["ok","invalid"].includes(old.status)){ $("overwriteRun").hidden=false;$("menu").inert=true;$("overwriteCancel").focus();return; }
   enterFromTitle(null);
 });
+function closeOverwrite(){ $("overwriteRun").hidden=true;$("menu").inert=false; }
+$("overwriteCancel").onclick=()=>{closeOverwrite();$("btnStartWorld").focus()};
+$("overwriteYes").onclick=()=>{closeOverwrite();enterFromTitle(null)};
 $("btnContinueWorld").addEventListener("click",function(){
   if(booting)return;
   const saved=readRun();if(saved.status!=="ok"){refreshRunTitle();return;}
@@ -19965,7 +19959,7 @@ $("btnContinueWorld").addEventListener("click",function(){
 $("btnTitleSettings").addEventListener("click",function(){
   if(booting)return;$("front").hidden=true;showScreen("settingsScreen");
 });
-$("runMode").onchange=e=>{if(booting)return;runMode=e.target.value;refreshRunTitle()};
+$("runMode").onclick=e=>{const btn=e.target.closest("button[data-mode]");if(booting||!btn)return;runMode=btn.dataset.mode;refreshRunTitle()};
 refreshRunTitle();
 $("selHero").addEventListener("change",function(){
   selectedHero=this.value;
@@ -20515,7 +20509,8 @@ function frame(ts){
         game.mode="playing";beginStageMusic();performance.mark("play-ready");
         console.info("Boot stages",JSON.stringify([53,76,88,97,100].map(x=>Math.round(performance.measure("stage"+x,"start-tap","boot"+x).duration))));console.info("Start ms",performance.measure("input-ready","start-tap","play-ready").duration);
         restOfWorld();showAreaBanner(challenge.areaIndex);sndBeep(true);
-        if(runSavePhase==="blessing")offerBlessing();
+        if(runSavePhase==="entry"&&hunt.backActive&&hunt.backCleared)finishBack();
+        else if(runSavePhase==="blessing")offerBlessing();
         else if(runSavePhase==="crossroads"){pauseGame();$("pauseScreen").classList.remove("on");crossroads();}
         else if(runSavePhase==="backFall")showBackFall();
         else if(runSavePhase==="fallen")heroRespawn();
@@ -22151,7 +22146,7 @@ function newBackSeed(){return Math.floor(Math.random()*4294967296)>>>0}
 function enterBack(){
  if(!canBack()||booting)return;
  hunt.backActive=true;hunt.backCleared=false;hunt.back.seed=newBackSeed();hunt.back.killed=[];
- hunt.backRemaining=0;hunt.loaded=null;hunt.boonMessage='';
+ hunt.loaded=null;hunt.boonMessage='';
  travel(roadArea());
 }
 function leaveBackForRoad(){
@@ -22223,7 +22218,8 @@ function placeBackRoster(){
    }
  });
  const dead=new Set(hunt.back.killed);
- hunt.backRemaining=0;for(const g of challenge.ghosts){if(dead.has(g.index)){g.dead=true;g.hp=0;g.deadT=0;g.respawnT=0;releaseChallengeRender(g)}else{hunt.backRemaining++;pickChallengeWanderTarget(g)}}
+ for(const g of challenge.ghosts){if(dead.has(g.index)){g.dead=true;g.hp=0;g.deadT=0;g.respawnT=0;releaseChallengeRender(g)}else{pickChallengeWanderTarget(g)}}
+ hunt.backCleared=!!challenge.boss?.dead;
  Object.assign(player,old);
 }
 function prepareRunRoster(){
@@ -22360,7 +22356,7 @@ function routeMenu(){
  /* no free travel from the pause menu: the arena is
     offered only on a fall or a stage clear, and the
     way back is the marked ring at its centre */
- $('road').textContent=mid?'最高階級 '+Math.max(challenge.rankBest,arenaHistory()):hunt.backActive?'全敵を倒して制圧':'';
+ $('road').textContent=mid?'最高階級 '+Math.max(challenge.rankBest,arenaHistory()):hunt.backActive?'主を倒して制圧':'';
  $('leaveBack').hidden=!hunt.backActive;
 
  const job=HuntRules.jobs[selectedHero];
@@ -22377,7 +22373,7 @@ function crossroads(){
  const roadLabel=hunt.chapter===0?'次の周回へ':'本街道へ';
  $('boons').innerHTML='<button data-to="road"><span>進</span><b>'+roadLabel+'</b><small>第'+(hunt.chapter+1)+'面　'+next+'</small></button>'+
  (b?'<button data-to="back" '+(available?'':'disabled')+'><span>裏</span><b>'+ToukokuMaps.forChapter(b.chapter).name+'　裏'+b.depth+'</b><small>'+(available?'敵 Lv '+fmtNum(backLevel(b)):'上限')+'</small></button>':'');
- box.querySelector('footer').textContent=b?'全敵殲滅で次の裏面　／　永久加護の出現率は裏段階ごとに2倍':'';
+ box.querySelector('footer').textContent=b?'主を倒すと次の裏面へ　／　永久加護の出現率は裏段階ごとに2倍':'';
  const opened=performance.now();
  $('boons').onclick=e=>{let btn=e.target.closest('button');if(!btn||box.hidden||btn.disabled||performance.now()-opened<220)return;
  if(btn.dataset.to==="road"){box.hidden=true;leaveBackForRoad()}
@@ -22427,18 +22423,18 @@ function syncHunt(){
  const t=game.elapsed,b=challenge.boss,area=challenge.areaIndex,mid=area===ARENA_INDEX;
  updateTemporaryHud();
  let target=$('target'),active=b&&!b.dead;
- if(hunt.backActive){const label=routeName()+'　裏'+hunt.back.depth+'　残り'+hunt.backRemaining+'体';let near=null;if(hunt.backRemaining<=5)for(const g of challenge.ghosts)if(!g.dead&&(!near||g.distNow<near.distNow))near=g;if(near)guideTo(near,label);else target.textContent=label;}
- else if(mid&&b?.dead&&b.respawnT>0)target.textContent='主と倒れた敵の復活まで '+Math.ceil(b.respawnT)+'秒';
- else if(mid)target.textContent='修行　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank))+'　階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':challenge.arenaRank>=ARENA_RANK_MAX?' MAX':'　主を倒すと昇級');
- else if(!active){
-  target.textContent='制圧済み'
- }else guideTo(b,'第'+(hunt.chapter+1)+'面　'+routeName()+'　主');
+ const location=$('battleLocation');
+ const loc=mid?'階級 '+challenge.arenaRank+(challenge.rankHold?' 固定':''):'第'+(battleChapter()+1)+'面 '+routeName()+(hunt.backActive?' 裏'+hunt.back.depth:'');
+ if(location.textContent!==loc)location.textContent=loc;
+ if(mid&&b?.dead&&b.respawnT>0)target.textContent='主と倒れた敵の復活まで '+Math.ceil(b.respawnT)+'秒';
+ else if(!active)target.textContent='制圧済み';
+ else guideTo(b,mid?'主　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank)):'主');
  function guideTo(o,label){
   let x=o.x-player.x,z=o.z-player.z,angle=player.yaw-Math.atan2(-x,-z);
   target.innerHTML='<b style="transform:rotate('+angle+'rad)">▲</b>'+label+'　'+Math.round(Math.hypot(x,z))+' m'
  }
  let focus=hunt.lastHit&&!hunt.lastHit.dead&&t-hunt.hitAt<2.5?hunt.lastHit:null;
- let hp=$('enemyHealth');hp.hidden=!focus;
+ let hp=$('enemyHealth');hp.hidden=!focus;hp.classList.toggle('boss',!!focus?.isBoss);
  if(focus){
    const label=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+fmtNum(focus.monsterLevel||1)+'　'+Math.ceil(focus.hp/focus.maxHp*100)+'%';
    if($('enemyName').textContent!==label)$('enemyName').textContent=label;

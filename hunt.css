@@ -165,5 +165,13 @@ body.playing #vignetteBase{background:radial-gradient(ellipse at center,transpar
 #btnAttack::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(#f3d7bc var(--near-ready),#382b29 var(--near-ready));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 0);pointer-events:none}
 #btnAttack.nearBlocked::after{opacity:.38}
 .modeChoice{display:flex;align-items:center;justify-content:center;gap:12px;color:#eae0cd;font-size:14px}
-.modeChoice select{background:#142027;color:inherit;border:1px solid #b8ac93;padding:6px 12px;font:inherit}
+.modeChoice{width:100%;gap:0}
+.modeChoice button{flex:1;background:#10191dbb;color:#b5b2ad;border:0;border-bottom:2px solid #ffffff26;padding:8px 4px;font:inherit;min-height:36px;white-space:nowrap}
+.modeChoice button[aria-pressed=true]{color:#fff3db;border-bottom-color:#e85240;background:#56232366}
+#overwriteRun:not([hidden]){display:grid;place-items:center;position:absolute;inset:0;z-index:9;background:#020408b8}
+.overwriteActions{display:flex;gap:12px;margin-top:18px}
+.overwriteActions button{flex:1;padding:10px;border:1px solid #b8ac93;background:#142027;color:#fff}
+#battleLocation{position:absolute;left:calc(12px + var(--sa-l));top:calc(134px + var(--sa-t));width:145px;max-width:25%;font-size:12px;line-height:1.25;color:#fff3db;text-shadow:0 2px 5px #000,0 0 3px #000;pointer-events:none;overflow-wrap:anywhere}
+body.compact #battleLocation{top:calc(112px + var(--sa-t));font-size:11px}
+body.minimapZoom #battleLocation{display:none}
 #pauseScreen #brightness{width:20vw;max-width:180px}

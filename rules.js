@@ -92,128 +92,104 @@ const HuntRules=(()=>{
  function speedScale(level){return 1+.22*(1-1/Math.sqrt(Math.max(1,level)))}
  function castChance(n,boss){return boss?Math.min(.74,.52+n*.022):Math.min(.44,.2+n*.024)}
  const arenaMax=999;
- // XP cost follows the player's formula: with n the
- // number of digits of the level,
- //   cost(Lv) = ceil(20 x Lv^(1+0.1n))
- // (Lv1-9: exponent 1.1, Lv10-99: 1.2, Lv100-999: 1.3,
- // and so on). The formula is used as written, so the
- // cost jumps at digit boundaries instead of being
- // smoothed: Lv99 -> 100 is 4964 -> 7963 (x1.60),
- // Lv999 -> 1000 is 158660 -> 316979 (x2.00), and
- // Lv9999 -> 10000 is 7961029 -> 20000000 (x2.51).
- // Costs are exact (ceiling of the formula) up to
- // Lv100000 via a prefix-sum table. Beyond that the
- // cumulative threshold is the exact table value plus
- // an Euler-Maclaurin integral of the same formula per
- // digit segment, evaluated in log space and returned
- // as a BigInt with about fifteen significant digits,
- // so levels far past 1e10 (exponent above 2) neither
- // overflow nor lose the shape of the curve. A single
- // level's cost beyond the table is the formula itself
- // evaluated the same way.
- const XP_EXACT_LIMIT=100000;
+ // Continuous XP curve: ceil(20 * level^(1.35 + .1*log10(level))).
+ // Exact prefix for the ordinary range; high ranges use a bounded
+ // quadrature in log-space and local sums to avoid cancellation.
+ const XP_EXACT_LIMIT=100000, XP_EXACT_BIG=100000n;
+ const LN10=Math.LN10, LOG20=Math.log10(20);
  let xpPrefix=null;
- function xpCostFormula(level){
-   const n=level.toString().length;
-   if(level<BigInt(XP_EXACT_LIMIT)){
-     const l=Number(level);
-     return BigInt(Math.ceil(20*l**(1+.1*n)));
-   }
-   return bigFromLog10(Math.log10(20)+(1+.1*n)*log10Big(level));
- }
- function xpCost(L){
-   const level=BigInt(L);
-   if(level<1n)return 0n;
-   return xpCostFormula(level);
- }
  function log10Big(value){
-   const s=value.toString(),head=s.slice(0,15);
+   const s=value.toString(),head=s.slice(0,16);
    return Math.log10(Number(head))+(s.length-head.length);
  }
  function bigFromLog10(log){
-   if(!(log>0))return 0n;
-   if(log<15)return BigInt(Math.max(1,Math.round(10**log)));
+   if(log<15)return BigInt(Math.max(0,Math.round(10**log)));
    const exp=Math.floor(log),mant=10**(log-exp);
-   return BigInt(String(Math.round(mant*1e14)))*10n**BigInt(exp-14);
+   return BigInt(Math.round(mant*1e14))*10n**BigInt(exp-14);
  }
- // Approximate sum of 20*x^(1+0.1n) for x in [a,b), one
- // digit segment at a time, as a BigInt. Terms are
- // combined in log space so huge ranges stay finite.
- function xpApproxSum(a,b){
-   let total=0n;
-   while(a<b){
-     const n=a.toString().length;
-     const segEnd=10n**BigInt(n);
-     const end=b<segEnd?b:segEnd;
-     const p=1+.1*n,la=log10Big(a),lb=log10Big(end);
-     const count=end-a;
-     if(count<=10000000n){
-       // Narrow range: integrate relative to f(a) so the
-       // huge integral terms do not cancel away precision.
-       const c=Number(count),r=c*10**(-la);
-       let factor=c;
-       if(r>0){
-         const lr=Math.log1p(r);
-         factor=c*Math.expm1((p+1)*lr)/((p+1)*r)
-           -.5*Math.expm1(p*lr);
-       }
-       total+=bigFromLog10(Math.log10(20)+p*la+Math.log10(factor));
-       a=end;continue;
-     }
-     const terms=[
-       [1,Math.log10(20/(p+1))+(p+1)*lb],
-       [-1,Math.log10(20/(p+1))+(p+1)*la],
-       [-1,Math.log10(10)+p*lb],
-       [1,Math.log10(10)+p*la],
-       [1,Math.log10(20*p/12)+(p-1)*lb],
-       [-1,Math.log10(20*p/12)+(p-1)*la]
-     ];
-     const peak=Math.max(...terms.map(t=>t[1]));
-     const scaled=terms.reduce((s,t)=>s+t[0]*10**(t[1]-peak),0);
-     if(scaled>0)total+=bigFromLog10(peak+Math.log10(scaled));
-     a=end;
+ function xpLog(t){return LOG20+1.35*t+.1*t*t}
+ function xpCostFormula(level){
+   const t=log10Big(level),k=Math.trunc(t+.000000000001);
+   if(k<=40&&level===10n**BigInt(k)){
+     // Powers of ten have a rational exponent. Evaluate their
+     // integer ceiling exactly, including the Lv100M reference value.
+     const numerator=k*(135+10*k);
+     let divisor=100,g=numerator;
+     while(g){const r=divisor%g;divisor=g;g=r;}
+     const q=100/divisor,p=numerator/divisor;
+     if(q===1)return 20n*10n**BigInt(p);
+     const v=20n**BigInt(q)*10n**BigInt(p);
+     let lo=0n,hi=10n**BigInt(Math.ceil(1.30103+p/q)+1);
+     while(lo+1n<hi){const mid=(lo+hi)/2n;if(mid**BigInt(q)>=v)hi=mid;else lo=mid}
+     return hi;
    }
-   return total;
+   const log=xpLog(t);
+   if(log<15)return BigInt(Math.ceil(20*Number(level)**(1.35+.1*t)));
+   return bigFromLog10(log);
  }
+ function xpCost(L){const level=BigInt(L);return level<1n?0n:xpCostFormula(level)}
  function xpPrefixBuild(){
    if(xpPrefix)return;
-   xpPrefix=[0n,0n];
-   let total=0n;
-   for(let i=1;i<XP_EXACT_LIMIT;i++){
-     total+=xpCostFormula(BigInt(i));
-     xpPrefix.push(total);
+   xpPrefix=[0n,0n];let total=0n;
+   for(let i=1;i<XP_EXACT_LIMIT;i++){total+=xpCostFormula(BigInt(i));xpPrefix.push(total)}
+ }
+ // 8-point Gauss-Legendre, split into short log intervals. The
+ // omitted tail is < 1e-19 of the dominant integral. End correction
+ // converts the integral to the left-endpoint discrete sum.
+ const GX=[.1834346424956498,.525532409916329,.7966664774136267,.9602898564975363];
+ const GW=[.362683783378362,.3137066458778873,.2223810344533745,.1012285362903763];
+ function xpApproxSum(a,b){
+   const count=b-a;if(count<=0n)return 0n;
+   const lb=log10Big(b),lc=log10Big(count),la=log10Big(a);
+   const ratio=10**(lc-lb);
+   const width=ratio<.5?-Math.log1p(-ratio)/LN10:lb-la;
+   if(width<=0||!Number.isFinite(width))return bigFromLog10(xpLog(lb)+lc);
+   const slope=2.35+.2*lb,span=Math.min(width,24/slope);
+   const parts=Math.max(1,Math.ceil(span*slope*LN10/2));
+   const half=span/(2*parts);
+   const rel=d=>10**(-slope*d+.1*d*d);
+   let sum=0;
+   for(let i=0;i<parts;i++){
+     const mid=(2*i+1)*half;
+     for(let j=0;j<4;j++)sum+=GW[j]*(rel(mid-half*GX[j])+rel(mid+half*GX[j]));
    }
+   const integral=LN10*half*sum;
+   const correction=.5*Math.expm1(LN10*(-(1.35+.2*lb)*width+.1*width*width))*10**(-lb);
+   const factor=integral+correction;
+   return factor>0?bigFromLog10(xpLog(lb)+lb+Math.log10(factor)):bigFromLog10(xpLog(lb)+lc);
  }
- // Cumulative XP needed to reach level L from level 1:
- // sum of xpCost(i) for i=1..L-1.
- function threshold(L){
-   const level=BigInt(L);
-   if(level<=1n)return 0n;
-   xpPrefixBuild();
-   if(level<=BigInt(XP_EXACT_LIMIT))return xpPrefix[Number(level)];
-   return xpPrefix[XP_EXACT_LIMIT]
-     +xpApproxSum(BigInt(XP_EXACT_LIMIT),level);
+ function xpRange(a,b){
+   if(b<=a)return 0n;
+   let sum=0n;
+   if(b-a<=256n){for(let i=a;i<b;i++)sum+=xpCostFormula(i);return sum}
+   if(a<XP_EXACT_BIG){
+     xpPrefixBuild();const end=b<XP_EXACT_BIG?b:XP_EXACT_BIG;
+     sum=xpPrefix[Number(end)]-xpPrefix[Number(a)];a=end;
+   }
+   if(b-a<=256n){for(let i=a;i<b;i++)sum+=xpCostFormula(i);return sum}
+   return sum+xpApproxSum(a,b);
  }
+ function threshold(L){return xpRange(1n,BigInt(L))}
  function levelCost(L,n){
    const level=BigInt(L),count=BigInt(n);
-   if(count<=0n)return 0;
-   if(level>=BigInt(XP_EXACT_LIMIT)&&count<=1000000n)
-     return Number(xpApproxSum(level,level+count));
-   return Number(threshold(level+count)-threshold(level));
+   return count<=0n?0:count===1n?Number(xpCost(level)):Number(xpRange(level,level+count));
  }
  function awardXp(L,amount){
-   const start=BigInt(L),progress=BigInt(amount);
-   if(progress<xpCost(start))return {level:start,xp:progress};
-   const total=threshold(start)+progress;
-   let lo=start,step=1n,hi=start+1n;
-   while(threshold(hi)<=total){
-     lo=hi;step*=2n;hi=start+step;
-   }
+   const start=BigInt(L),progress=BigInt(amount),first=xpCost(start);
+   if(progress<first)return {level:start,xp:progress};
+   let lo=start+1n,step=2n,hi=start+2n;
+   while(xpRange(start,hi)<=progress){lo=hi;step*=2n;hi=start+step}
    while(lo+1n<hi){
      const mid=(lo+hi)/2n;
-     if(threshold(mid)<=total)lo=mid;else hi=mid;
+     if(xpRange(start,mid)<=progress)lo=mid;else hi=mid;
    }
-   return {level:lo,xp:total-threshold(lo)};
+   let xp=progress-xpRange(start,lo);
+   if(xp<0n)xp=0n;
+   // Approximate ranges can differ from the local discrete cost by
+   // rounding. Normalize using the exact same one-level cost as HUD.
+   let cost=xpCost(lo);
+   if(xp>=cost&&cost>0n){const extra=xp/cost;lo+=extra;xp%=cost;}
+   return {level:lo,xp};
  }
  function levelAt(xp){return Number(awardXp(1,Math.floor(xp)).level)}
  // Training uses one visible enemy level. Only the training
