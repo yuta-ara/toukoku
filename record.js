@@ -9,13 +9,13 @@ let pending=Object.create(null),dirty=false;
 function bigMax(a,b){try{return BigInt(a||0)>BigInt(b||0)?String(a):String(b)}catch{return String(a||0)}}
 function flush(){
  const r=Object.assign(defaults(),read());
- if(typeof hunt!=='undefined'&&hunt&&challenge.active&&!DEBUG_MODE){
+ if(typeof hunt!=='undefined'&&hunt&&challenge.active&&!DEBUG_MODE&&!runSaveTainted){
    const stage=stageNo(),lv=hero.exact?.level??hero.level;
-   r.bestStage=Math.max(r.bestStage,stage);
-   r.cleared=Math.max(r.cleared,stage-1);
+   if(runMode==="story"&&!hunt.backActive&&runSavePhase==="entry"&&game.mode==="playing")r.storyBestReached=Math.max(r.storyBestReached||0,stage);
+   if(runMode==="story")r.cleared=Math.max(r.cleared,stage-1);
    if(challenge.boss?.dead&&challenge.areaIndex!==6&&hunt.pending.includes(hunt.chapter))r.cleared=Math.max(r.cleared,stage);
    r.bestLevel=bigMax(r.bestLevel,lv);
-   r.bestRank=Math.max(r.bestRank,challenge.rankBest||challenge.arenaRank||0);
+   if(runMode==="arena")r.arenaBestCleared=Math.max(r.arenaBestCleared||0,hunt.arena?.best||0);
    r.jobs[selectedHero]=bigMax(r.jobs[selectedHero],lv);
    dirty=true;
  }
@@ -26,7 +26,7 @@ function flush(){
 }
 if(typeof recordKill==='function'){
  const previous=recordKill;
- recordKill=function(g){const n=previous.apply(this,arguments);if(!DEBUG_MODE){const k=g.isBoss?'boss':g.profile.name;pending[k]=(pending[k]||0)+1;dirty=true;}return n;};
+ recordKill=function(g){const n=previous.apply(this,arguments);if(!DEBUG_MODE&&!runSaveTainted){const k=g.isBoss?'boss':g.profile.name;pending[k]=(pending[k]||0)+1;dirty=true;}return n;};
 }
 setInterval(flush,1000);
 window.addEventListener('pagehide',flush);

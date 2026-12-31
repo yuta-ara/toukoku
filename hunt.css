@@ -175,3 +175,5 @@ body.playing #vignetteBase{background:radial-gradient(ellipse at center,transpar
 body.compact #battleLocation{top:calc(112px + var(--sa-t));font-size:11px}
 body.minimapZoom #battleLocation{display:none}
 #pauseScreen #brightness{width:20vw;max-width:180px}
+
+#fallJobs:not([hidden]){display:flex;gap:6px;justify-content:center}#fallJobs button{font-size:12px;min-width:0;padding:6px}#fallJobs button[aria-pressed=true]{border-color:#ef825c;color:#fff2c9;background:#632c29}

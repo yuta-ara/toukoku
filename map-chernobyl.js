@@ -18,7 +18,7 @@ ToukokuMaps.register('chernobyl', d => {
   ];
   const surface = new ToukokuMaps.Surface(d.size, (x, z) => {
     const X = x + 50, Z = z + 50;
-    let h = 0;
+    let h = 0, nearest=Infinity;
     for (const [ax, az, bx, bz, da, db] of trench) {
       const dx = bx - ax, dz = bz - az, len2 = dx * dx + dz * dz;
       const t = clamp(((X - ax) * dx + (Z - az) * dz) / len2, 0, 1);
@@ -26,7 +26,7 @@ ToukokuMaps.register('chernobyl', d => {
       // 6m flat floor, steep 2m banks: the trench can only be entered
       // at its three ramp mouths, never from the side.
       const cross = 1 - ramp(dist, 3, 5);
-      h = Math.min(h, -(da + (db - da) * t) * cross);
+      if(dist<nearest){nearest=dist;h=-(da+(db-da)*t)*cross;}
     }
     return h;
   }, { step: 1 });

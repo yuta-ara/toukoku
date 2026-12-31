@@ -25,10 +25,10 @@ ToukokuMaps.register('inunaki', d => {
   const surface = new ToukokuMaps.Surface(d.size, (x, z) => {
     const X = x + 50, Z = z + 50;
     // Ridge plateau +6 in the east, walkable west slope (6 over 12m).
-    let h = 6 * sstep(63, 75, X);
+    let h = 6 * sstep(57, 78, X);
     // Surface old road along the ridge shoulder: 0 at both ends, +6
     // through the middle, ramps of 18m for a 6m rise.
-    const roadH = 6 * Math.min(sstep(82, 64, Z), 1 - sstep(38, 22, Z));
+    const roadH = 6 * Math.min(sstep(86, 63, Z), 1 - sstep(38, 16, Z));
     h = mix(h, roadH, 1 - sstep(3, 6, polyDist(X, Z, OLDROAD)));
     // Carve the tunnel, its west branch and the two mouth valleys to 0.
     // Steep banks (6m over ~2m) are the tunnel walls to navigation.

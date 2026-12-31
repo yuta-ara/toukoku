@@ -7,10 +7,10 @@ const ToukokuMaps=(()=>{
     ['tiananmen','天安門'],['railway-memory','アウシュビッツ収容所'],['hill203','二〇三高地'],
     ['yomi','黄泉'],['shurakai','修羅界']
   // Story chapters are authored on a 100m design grid and stretched
-  // horizontally to 200m in create(); heights stay as authored.
+  // horizontally to 150m in create(); heights stay as authored.
   // The arena is authored and played at 250m.
   ].map(([id,name],i)=>Object.freeze({id,name,chapter:i===10?null:i,
-    size:i===10?250:200,designSize:i===10?250:100}));
+    size:i===10?250:150,designSize:i===10?250:100}));
   const catalog=Object.freeze(definitions);
   const builders=new Map();
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -130,7 +130,7 @@ const ToukokuMaps=(()=>{
         const x=x1+(x2-x1)*i/n,z=z1+(z2-z1)*i/n;
         if(!this.contains(x,z,pad))return false;
         const h=this.heightAt(x,z);
-        if(Math.abs(h-previous)>maxSlope*distance/n+.025)return false;
+        if(Math.abs(h-previous)>(maxSlope+.025)*distance/n+1e-6)return false;
         previous=h;
       }
       return true;

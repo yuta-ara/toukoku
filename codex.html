@@ -108,8 +108,8 @@ function refresh(){
  if(known.length)choose(known.find(e=>e.name===chosen?.name)||known[0]);
  else{chosen=null;$('info').replaceChildren();sync()}
  $('score').textContent='累計討伐 '+num(record.total)+' 体　／　主 '+num(record.kills?.boss)+' 体';
- const n=record.bestStage;
- $('bests').innerHTML=stats([['最高到達',n?Math.ceil(n/10)+'周 '+((n-1)%10+1)+'面':'—'],['制圧面数',num(record.cleared)],['最高Lv',num(record.bestLevel)],['修羅界',num(record.bestRank)+' 階']]);
+ const n=record.storyBestReached;
+ $('bests').innerHTML=stats([['本編 最高到達',n?Math.ceil(n/10)+'周 '+((n-1)%10+1)+'面':'—'],['修羅界 最高クリア',record.arenaBestCleared?'ランク '+num(record.arenaBestCleared):'—']]);
 }
 const tips=['刀で群れを払い、離れた敵は弓で狙う。','小銃で削り、近づいた敵を散弾銃で迎え撃つ。','足の速さを生かし、包囲されたら鎖鎌で道を開く。','式神を前に出し、後方から御札で援護する。'];
 function renderHero(){

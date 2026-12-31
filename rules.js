@@ -204,7 +204,7 @@ const HuntRules=(()=>{
  function arenaFactor(rank=0){
    const r=Math.max(0,Math.floor(rank||0));
    // Rounded so the displayed level is the real level.
-   return Math.min(1e308,Math.round(2**r*1.20**r));
+   return r>=441?1e308:5**r;
  }
  function trainingProfile(index,cycle=1){
    // Arena species rank follows the story loop (周回), not
