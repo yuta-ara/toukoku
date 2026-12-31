@@ -67,16 +67,15 @@ const Ultimate=(()=>{
    src.onended=()=>{src.disconnect();gain.disconnect();if(u.sound?.src===src)u.sound=null};
    src.start();
  }
- // One instanced, self-lit red cloud; the normal scenery fog and camera
- // distances remain unchanged even when the cloud rises beyond the fog.
+ // One instanced, self-lit red cloud. Scenery fog stays unchanged.
  function clearCloud(){const c=u.cloud;if(!c)return;c.mesh.removeFromParent();c.mesh.geometry.dispose();c.mesh.material.dispose();c.mesh.dispose?.();u.cloud=null;}
  function startCloud(x,z){
    clearCloud();
    const parts=[],add=(kind,a,r,y,sx,sy,sz,i)=>parts.push({kind,a,r,y,sx,sy,sz,i});
    // Broad crown with rolling lobes, narrow rising column and ground skirt.
-   add('cap',0,0,31,12,7,12,0);
-   for(let i=0;i<15;i++)add('cap',i*Math.PI*2/15,7+2*Math.sin(i*2.3),29+2*Math.sin(i*1.9),5.8,5.1,5.8,i+1);
-   for(let i=0;i<7;i++)add('top',i*Math.PI*2/7,5,34+Math.sin(i)*1.7,5.9,4.0,5.9,16+i);
+   add('cap',0,0,30,14,4.7,14,0);
+   for(let i=0;i<15;i++)add('cap',i*Math.PI*2/15,10.5+1.8*Math.sin(i*2.3),28.8+1.5*Math.sin(i*1.9),6.1,3.8,6.1,i+1);
+   for(let i=0;i<7;i++)add('top',i*Math.PI*2/7,6.8,32.4+Math.sin(i)*1.2,6.1,3.35,6.1,16+i);
    for(let i=0;i<8;i++)add('stem',i*2.399,1.2+Math.sin(i)*.9,3+i*3.35,3.4+Math.sin(i)*.6,4.2,3.4,i+24);
    for(let i=0;i<10;i++)add('base',i*Math.PI*2/10,7.5,2.4,5.1,2.6,5.1,i+32);
    const geo=new THREE.IcosahedronGeometry(1,2),p=geo.attributes.position,colors=[];
@@ -84,19 +83,16 @@ const Ultimate=(()=>{
      const x=p.getX(i),y=p.getY(i),z=p.getZ(i),noise=Math.sin(x*13+y*17+z*11)*Math.sin(z*19-y*12+x*9);
      const f=1+noise*.105+Math.sin(x*6+y*7+z*8)*.075;
      p.setXYZ(i,x*f,y*f,z*f);
-     const shade=.65+.27*(y+1)/2+.08*noise;colors.push(shade,shade,shade);
+     const shade=.44+.27*(y+1)/2+.18*(x*.6+z*.7+1)/2+.06*noise;colors.push(shade,shade,shade);
    }
    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
-   const mat=new THREE.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:1,depthWrite:true});
-   // Clamp far-plane depth only for this effect. Near-plane and wall
-   // occlusion remain intact. Avoid making the entire stage render farther.
-   mat.onBeforeCompile=shader=>{shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\nif(gl_Position.w>0.0) gl_Position.z=min(gl_Position.z,gl_Position.w*0.999999);')};
-   mat.customProgramCacheKey=()=> 'ultimate-red-cloud-v1';
+   const mat=new THREE.MeshBasicMaterial({vertexColors:true,fog:false,transparent:true,opacity:1,depthWrite:true,toneMapped:false});
    const mesh=new THREE.InstancedMesh(geo,mat,parts.length);
    mesh.frustumCulled=false;mesh.position.set(x,groundHeightAt(x,z),z);scene.add(mesh);
-   u.cloud={x,z,mesh,parts,age:0,duration:7,pose:new THREE.Object3D(),color:new THREE.Color()};
+   u.cloud={x,z,mesh,parts,age:0,duration:7,pose:new THREE.Object3D(),color:new THREE.Color(),ember:new THREE.Color(0xff3820)};
    updateCloud(0);
  }
+ function cloudFar(cam){const c=u.cloud;return c?.mesh.visible?Math.max(cam.far,155):cam.far;}
  function updateCloud(dt){
    const c=u.cloud;if(!c)return;
    c.age+=dt;if(c.age>=c.duration){clearCloud();return;}
@@ -110,8 +106,8 @@ const Ultimate=(()=>{
      c.pose.position.set(Math.cos(a)*r*(stem?.45:1),p.y*(base?1:rise)+wobble,Math.sin(a)*r*(stem?.45:1));
      c.pose.scale.set(p.sx*scale,p.sy*scale,p.sz*scale);c.pose.rotation.set(t*.12+p.i*.33,t*.15+p.i*.7,Math.sin(p.i)*.22);c.pose.updateMatrix();
      c.mesh.setMatrixAt(n,c.pose.matrix);
-     const hue=base?.012:stem?.018:.012+(p.i%4)*.012;
-     c.color.setHSL(hue,.94,(base?.26:stem?.32:.38)+hot*.17+(p.i%3)*.045);
+     c.color.setHex(base?0x751614:stem?0xad1e1a:[0xb9161b,0xe02822,0xc61e19][p.i%3]);
+     c.color.lerp(c.ember,hot*(base?.25:.58));
      c.mesh.setColorAt(n,c.color);
    }
    c.mesh.instanceMatrix.needsUpdate=true;if(c.mesh.instanceColor)c.mesh.instanceColor.needsUpdate=true;
@@ -243,5 +239,5 @@ const Ultimate=(()=>{
    window.addEventListener('resize',()=>{if(u.map)closeMap()});document.addEventListener('visibilitychange',()=>{if(u.map){closeMap();if(document.hidden)pauseGame()}});
    window.addEventListener('keydown',e=>{if(u.map&&(e.key==='Escape'||e.key.toLowerCase()==='p')){e.stopImmediatePropagation();closeMap()}else if(DEBUG_MODE&&e.key==='u'&&allowed()){u.charge=U().seconds;ui()}},true);
  }
- return {u,hit,step,ui,syncSound,boosted,reset,detach,snapshot,restore,god,hurt,bind,closeMap,activate};
+ return {u,hit,step,ui,syncSound,cloudFar,boosted,reset,detach,snapshot,restore,god,hurt,bind,closeMap,activate};
 })();
