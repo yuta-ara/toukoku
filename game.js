@@ -464,7 +464,9 @@ function renderScene(){
   renderer.info.reset();
   var vm=(typeof weaponGroup!=="undefined"&&weaponGroup.visible);
   camera.layers.set(0);
-  renderer.render(scene,camera);
+  const oldFar=camera.far,cloudFar=Ultimate.cloudFar(camera);
+  if(cloudFar!==oldFar){camera.far=cloudFar;camera.updateProjectionMatrix();}
+  try{renderer.render(scene,camera)}finally{if(cloudFar!==oldFar){camera.far=oldFar;camera.updateProjectionMatrix();}}
   if(vm){
     var ac=renderer.autoClear;renderer.autoClear=false;
     /* scene.background would repaint the whole frame over the
