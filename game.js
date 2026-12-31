@@ -19584,7 +19584,7 @@ function restoreRun(r){
     ["selHero",r.job,names[r.job],"主人公"],["selDensity",r.density,challengeDensity(r.density).label,"敵の数"]]){
     const el=$(id);el.value=value;el.textContent=label;el.setAttribute("aria-label",prefix+"　"+label);
   }
-  runMode=r.mode||runMode;hunt.back=r.back||null;hunt.backActive=r.area==="back";for(const k of RunSave.boons)hunt[k]=r.boons[k];
+  runMode=r.mode||runMode;hunt.chapter=r.chapter;hunt.back=r.back||null;hunt.backActive=r.area==="back";for(const k of RunSave.boons)hunt[k]=r.boons[k];
   challenge.bossCycle=r.cycle;challenge.arenaRank=r.rank;challenge.rankBest=r.rankBest;challenge.rankHold=r.rankHold;
   for(let i=0;i<r.chapter;i++)bossesDown[i]=true;
   hero.level=Math.min(Number.MAX_VALUE,Number(r.level));hero.xp=Math.min(Number.MAX_VALUE,Number(r.xp));
