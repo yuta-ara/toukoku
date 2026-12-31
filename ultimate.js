@@ -170,6 +170,7 @@ const Ultimate=(()=>{
    el('ultimateName').textContent=g&&u.charge>=U().seconds?'全快':name;el('ultimateMeter').textContent=label;
    b.setAttribute('aria-label',name+' '+label);
  }
+ function refill(){if(u.charge>=U().seconds)return false;u.charge=U().seconds;u.activeLeft=0;ui();playSfx("bless",.35,0,1);return true}
  function spend(){u.charge=u.activeLeft=0;u.banner=.8;el('ultimateBanner').textContent=U().names[selectedHero];el('ultimateBanner').hidden=false;playUltimateSound(selectedHero);ui();}
  function slash(){
    const yaw=camYawNow(),pitch=settings.levelLook?levelAim(yaw,groundHeightAt(player.x,player.z)+player.camH):player.pitch;
@@ -238,5 +239,5 @@ const Ultimate=(()=>{
    window.addEventListener('resize',()=>{if(u.map)closeMap()});document.addEventListener('visibilitychange',()=>{if(u.map){closeMap();if(document.hidden)pauseGame()}});
    window.addEventListener('keydown',e=>{if(u.map&&(e.key==='Escape'||e.key.toLowerCase()==='p')){e.stopImmediatePropagation();closeMap()}else if(DEBUG_MODE&&e.key==='u'&&allowed()){u.charge=U().seconds;ui()}},true);
  }
- return {u,hit,step,ui,syncSound,cloudFar,boosted,reset,detach,snapshot,restore,god,hurt,bind,closeMap,activate};
+ return {u,hit,step,ui,refill,syncSound,cloudFar,boosted,reset,detach,snapshot,restore,god,hurt,bind,closeMap,activate};
 })();
