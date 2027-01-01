@@ -64,7 +64,7 @@ async function prepare(){
    const res=await fetch(path);if(!res.ok)throw Error('HTTP '+res.status);
    return decoder.decodeAudioData(await res.arrayBuffer())
  })(),path);
- const jobs=apparitions.inspect?names.filter(n=>n.startsWith('enemy_')||['fusion','silk','shroud'].includes(n)).map(n=>()=>loadSurface(n)):[async()=>{
+ const jobs=apparitions.inspect?names.filter(n=>n.startsWith('enemy_')||['fusion','silk','shroud','normal','swift','brute'].includes(n)).map(n=>()=>loadSurface(n)):[async()=>{
    _sfxBufs.ritual=await audio('audio/ritual.mp3?v=1');
    if(entryPending){entryPending=false;storyCue('start',.62)}
  },async()=>{_sfxBufs.vanish=await audio('audio/vanish.mp3')},async()=>{firstMusic=await audio(BGM_TRACKS.inunaki)},...names.map(n=>()=>loadSurface(n)),
