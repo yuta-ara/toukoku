@@ -18499,10 +18499,28 @@ var minimapZoom=false;
 (function(){
   var cv=document.getElementById("minimap");
   if(!cv)return;
-  cv.addEventListener("pointerdown",function(e){
+  let tap=null;
+  cv.addEventListener("pointerdown",e=>{
     e.preventDefault();e.stopPropagation();
-    FieldTools.open('select');
+    if(tap||e.button>0||game.mode!=="playing")return;
+    tap={id:e.pointerId,x:e.clientX,y:e.clientY};
+    cv.setPointerCapture(e.pointerId);
   });
+  const moved=e=>Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>=12;
+  cv.addEventListener("pointermove",e=>{if(tap?.id===e.pointerId&&moved(e))tap=null});
+  cv.addEventListener("pointerup",e=>{
+    e.stopPropagation();
+    if(tap?.id!==e.pointerId)return;
+    const valid=!moved(e)&&game.mode==="playing";tap=null;
+    if(!valid)return;
+    minimapZoom=!minimapZoom;
+    cv.classList.toggle("zoom",minimapZoom);
+    document.body.classList.toggle("minimapZoom",minimapZoom);
+    cv.setAttribute("aria-expanded",String(minimapZoom));
+    cv.width=cv.height=minimapZoom?400:168;
+    drawMinimap();
+  });
+  for(const type of ["pointercancel","lostpointercapture"])cv.addEventListener(type,e=>{if(tap?.id===e.pointerId)tap=null});
 })();
 /* the HUD is not left to whichever transition last touched
    it: while a run is on screen (playing, countdown, pause,

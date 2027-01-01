@@ -5,9 +5,9 @@ const FieldTools=(()=>{
  function validate(s){const counts=Object.fromEntries(ids.map(k=>[k,int(s?.counts?.[k],cap)]));return {counts,selected:ids.includes(s?.selected)&&counts[s.selected]>0?s.selected:ids.find(k=>counts[k]>0)||null,malletMs:int(s?.malletMs,30000),freezeMs:int(s?.freezeMs,5000)}}
  function odds(god,depth=0,mallet=false){const p=Math.min(1,(god?.05:.001)*2**depth*(mallet?10:1)),heal=(1-p)*(god?.30/.95:.599/.999),each=(1-p-heal)/2;return {p,heal,each}}
  function roll(god,depth,mallet,u){const {p,heal,each}=odds(god,depth,mallet);return u<p?'permanent':u<p+heal?'heal':u<p+heal+each?'temporary':'tool'}
- let lastGainToast=-100,state=validate(),mode=null,ptr=null,gesture=null,renderKey='',mapWorld=null,point=null;
- const reset=()=>{state=validate();renderKey='';lastGainToast=-100;};
- const restore=s=>{state=validate(s);renderKey='';};
+ let lastGainToast=-100,state=validate(),mode=null,ptr=null,gesture=null,mapWorld=null,point=null;
+ const reset=()=>{state=validate();lastGainToast=-100;};
+ const restore=s=>{state=validate(s);};
  const snapshot=()=>validate({...state,malletMs:Math.ceil(state.malletMs),freezeMs:Math.ceil(state.freezeMs)});
  const active=()=>state.freezeMs>0,mallet=()=>state.malletMs>0;
  const clearEffects=()=>{state.freezeMs=state.malletMs=0};
@@ -17,17 +17,22 @@ const FieldTools=(()=>{
  function allowed(){return game.mode==='playing'&&challenge.active&&challenge.life>0&&!booting&&!jumping()&&!player.hiddenMode&&!player.castT&&!_shikiCastT&&!hunt.pending.length&&!hunt.backCleared&&!(hunt.rootUntil>game.elapsed)}
  function ui(){
    const b=$('fieldTool'),i=state.selected;
-   const text=i?names[i]+' ×'+state.counts[i]+' ↑':'道具なし';
+   const text=i?names[i]+'\n×'+state.counts[i]+' ↑':'道具なし';
    const msg=[state.malletMs>0?'小槌 '+Math.ceil(state.malletMs/1000)+'s':'',state.freezeMs>0?'時止 '+Math.ceil(state.freezeMs/1000)+'s':''].filter(Boolean).join('　');
    if(b.textContent!==text)b.textContent=text;b.classList.toggle('unavailable',!i||!allowed());
    if($('fieldEffect').textContent!==msg)$('fieldEffect').textContent=msg;
-   if(mode==='select'){
-     const key=JSON.stringify([state.counts,state.selected]);if(renderKey!==key){renderKey=key;$('fieldChoices').replaceChildren(...ids.map(k=>{const b=document.createElement('button');b.type='button';b.textContent=names[k]+' ×'+state.counts[k];b.disabled=!state.counts[k];b.classList.toggle('chosen',state.selected===k);b.onclick=()=>{state.selected=k;close();saveRun();};return b}))}
+ }
+ function cycle(){
+   if(game.mode!=='playing'||!challenge.active||mode||!state.selected)return;
+   const start=ids.indexOf(state.selected);
+   for(let step=1;step<ids.length;step++){
+     const next=ids[(start+step)%ids.length];
+     if(state.counts[next]){state.selected=next;ui();saveRun();return}
    }
  }
  function close(resume=true){if(!mode)return false;mode=null;ptr=null;point=null;mapWorld=null;$('fieldMap').hidden=true;clearHeldInput();if(resume&&game.mode==='paused'){game.mode='playing';clockState.last=0;}return true}
  function paint(){const c=$('fieldCanvas'),old=minimapZoom;minimapZoom=true;try{drawMinimapInner(c)}finally{minimapZoom=old}if(point){const ctx=c.getContext('2d'),s=(c.width/2-6)/mapHalf();ctx.strokeStyle='#a6f4d7';ctx.lineWidth=3;ctx.beginPath();ctx.arc(c.width/2+point.x*s,c.height/2+point.z*s,6,0,Math.PI*2);ctx.stroke()}}
- function open(which){if(game.mode!=='playing'||Ultimate.u.map||mode)return;clearHeldInput();mode=which;mapWorld=W;point=null;renderKey='';game.mode='paused';clockState.last=0;$('fieldMap').hidden=false;$('fieldTitle').textContent=which==='warp'?'転移地点を指定':'道具を選択';$('fieldChoices').hidden=which==='warp';paint();ui()}
+ function open(which){if(which!=='warp'||game.mode!=='playing'||Ultimate.u.map||mode)return;clearHeldInput();mode=which;mapWorld=W;point=null;game.mode='paused';clockState.last=0;$('fieldMap').hidden=false;paint();ui()}
  function radius(g){return Math.max(.55,g.hitR|| (g.isBoss||g.kind==='god'?1.4:g.kind==='tough'?1:.55))}
  function free(x,z,r=.34,ignore=null){
    if(pointBlocked(x,z,r,false,player.layer)||pointBlocked(x,z,r,true,player.layer))return false;
@@ -64,9 +69,25 @@ const FieldTools=(()=>{
  function mapPoint(e){const c=$('fieldCanvas'),r=c.getBoundingClientRect(),p=toLogical(e),u=view.rotated?(p.x-r.top)/r.height:(p.x-r.left)/r.width,v=view.rotated?(p.y-(window.innerWidth-r.right))/r.width:(p.y-r.top)/r.height;if(u<0||u>1||v<0||v>1)return null;const s=(c.width/2-6)/mapHalf();return warpPoint((u*c.width-c.width/2)/s,(v*c.height-c.height/2)/s)}
  function bind(){
    const b=$('fieldTool'),c=$('fieldCanvas'),panel=$('fieldMap');
-   b.addEventListener('pointerdown',e=>{e.preventDefault();e.stopPropagation();if(gesture||e.button>0)return;gesture={id:e.pointerId,...toLogical(e)};b.setPointerCapture(e.pointerId)});
-   b.addEventListener('pointerup',e=>{e.stopPropagation();const g=gesture;if(!g||g.id!==e.pointerId)return;gesture=null;const p=toLogical(e),dx=p.x-g.x,dy=p.y-g.y;if(dy<=-32&&-dy>=Math.abs(dx)*1.25)use()});
-   for(const ev of ['pointercancel','lostpointercapture'])b.addEventListener(ev,()=>gesture=null);
+   b.addEventListener('pointerdown',e=>{
+     e.preventDefault();e.stopPropagation();
+     if(gesture||e.button>0||game.mode!=='playing')return;
+     gesture={id:e.pointerId,...toLogical(e),max:0,item:state.selected};
+     b.setPointerCapture(e.pointerId);
+   });
+   b.addEventListener('pointermove',e=>{
+     const g=gesture;if(!g||g.id!==e.pointerId)return;
+     const p=toLogical(e);g.max=Math.max(g.max,Math.hypot(p.x-g.x,p.y-g.y));
+   });
+   b.addEventListener('pointerup',e=>{
+     e.stopPropagation();const g=gesture;if(!g||g.id!==e.pointerId)return;
+     gesture=null;
+     const p=toLogical(e),dx=p.x-g.x,dy=p.y-g.y;
+     if(g.item!==state.selected)return;
+     if(dy<=-32&&-dy>=Math.abs(dx)*1.25)use(g.item);
+     else if(Math.max(g.max,Math.hypot(dx,dy))<12)cycle();
+   });
+   for(const ev of ['pointercancel','lostpointercapture'])b.addEventListener(ev,e=>{if(gesture?.id===e.pointerId)gesture=null});
    panel.addEventListener('pointerdown',e=>e.stopPropagation());panel.addEventListener('pointerup',e=>e.stopPropagation());
    c.addEventListener('pointerdown',e=>{if(mode!=='warp'||ptr!==null)return;e.preventDefault();ptr=e.pointerId;c.setPointerCapture(ptr);point=mapPoint(e);paint()});
    c.addEventListener('pointermove',e=>{if(e.pointerId===ptr){point=mapPoint(e);paint()}});
