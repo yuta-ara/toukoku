@@ -14,7 +14,8 @@
       typeof s.rankHold!=='boolean'||!int(s.revives,0,3)||!int(s.deaths)||!int(s.kills)||
       !s.boons||!boons.every(k=>int(s.boons[k]))||!s.kindKills||typeof s.kindKills!=='object'||
       Array.isArray(s.kindKills)||!Number.isFinite(s.seconds)||s.seconds<0||
-      (s.phase==='fallen'&&s.revives===0)||(['blessing','crossroads'].includes(s.phase)&&s.area!=='road'))return null;
+      (s.phase==='fallen'&&s.revives===0)||(s.phase==='crossroads'&&s.area!=='road')||
+      (s.phase==='blessing'&&s.area!=='road'&&!(s.v===3&&s.area==='arena'&&s.arena?.cleared===true)))return null;
     if(s.v>=2){
       if(!['story','arena'].includes(s.mode)||!Number.isFinite(s.life)||s.life<0||
          (s.mode==='arena')!==(s.area==='arena')||

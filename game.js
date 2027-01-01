@@ -4862,7 +4862,7 @@ const BOONS=[
 ];
 const SUPPLY_STYLE={heal:{glow:0x9fe8b4,ring:0xa8e6bc}};
 for(const b of BOONS)SUPPLY_STYLE[b.key]={glow:b.color,ring:b.color};
-/* Permanent haste is still exclusive to the story boss reward. */
+/* Haste is only available from boss reward choices. */
 const DROP_BOONS=BOONS.filter(b=>b.key!=='haste');
 const TEMP_BOONS=[
  {key:'temp_power',name:'鬼神',desc:'攻撃力2倍',seconds:30,color:0xff725c},
@@ -5450,13 +5450,13 @@ function arenaDeath(g){
  if(g===challenge.boss&&!a.cleared){
    a.cleared=true;a.slots[g.arenaSlot][2]=-2;
    for(const e of challenge.ghosts)if(e!==g&&e.dead){e.respawnT=10;a.slots[e.arenaSlot][2]=10000}
-   if(a.best<challenge.arenaRank+1)takeSupply(DROP_BOONS[Math.floor(Math.random()*DROP_BOONS.length)].key);
+   hunt.pending.push('arena');
    a.best=Math.max(a.best,challenge.arenaRank+1);storeArenaHistory();makeArenaGate(g);notifyHunt('主を討伐　門が開いた',3);
  }else if(g!==challenge.boss){g.respawnT=a.cleared?10:0;a.slots[g.arenaSlot][2]=a.cleared?10000:-2}
 }
 function advanceArenaReturn(dt){
  if(runMode!=='arena'||game.mode!=='playing'||booting||challenge.areaIndex!==6)return;
- const a=hunt.arena;if(!a?.cleared)return;
+ const a=hunt.arena;if(!a?.cleared||hunt.pending.length)return;
  if(!a.gate&&a.plan.rank<ARENA_RANK_MAX)makeArenaGate(challenge.boss);
  if(a.gate){const dist=dist2d(a.gate.x,a.gate.z,player.x,player.z);if(dist>2.5)a.armed=true;if(a.armed&&dist<2){arenaTravel(challenge.arenaRank+1);return}}
  if(FieldTools.active())return;
@@ -19859,7 +19859,10 @@ function startGame(mapKey,level,opts){
     prepareBattleRoster();
     await loadDestination(destination);assignChallengeRender(true);
     if((saved?.area==="back"||saved?.area==="arena")&&Number.isFinite(saved.life)){challenge.life=saved.phase==="backFall"?0:Math.min(challenge.lifeMax,Math.max(1,saved.life));updateLifeUI();}
-    if(saved?.phase==="blessing"){hunt.pending=[hunt.chapter];bossesDown[hunt.chapter]=true;}
+    if(saved?.phase==="blessing"){
+      if(runMode==="arena")hunt.pending=['arena'];
+      else{hunt.pending=[hunt.chapter];bossesDown[hunt.chapter]=true;}
+    }
     if(destination===ARENA_INDEX)hunt.enterLv=hero.level;
     challenge.invulnT=Math.max(challenge.invulnT||0,3);
     ghost.stateTimer=rand(8,12);
@@ -22505,13 +22508,34 @@ function setTrainingRank(delta){
  routeMenu();saveRun();
 }
 const jobNames={samurai:'侍',gun:'レンジャー',ninja:'忍者',onmyo:'陰陽師'};
+function showPauseStats(open){
+ $('pauseStats').hidden=!open;$('pauseOptions').hidden=open;
+ $('statsTab').setAttribute('aria-pressed',String(open));
+ $('optionsTab').setAttribute('aria-pressed',String(!open));
+ if(!open)return;
+ const power=slot=>{
+   const base=DEBUG_MODE?DEBUG_STAT:HuntRules.weaponPower(selectedHero,slot)*hero.level;
+   return fmtNum(Math.min(Number.MAX_VALUE,HuntRules.damage(base,0,hunt.ferocity)*(temporaryActive('temp_power')?2:1)));
+ };
+ const temp=TEMP_BOONS.find(b=>temporaryActive(b.key));
+ const speed=heroDash()*1.5,sec=abilityCooldown(SHIKI_CD);
+ const stats=[['体力',fmtNum(challenge.life)+' / '+fmtNum(challenge.lifeMax)],['全力疾走',(speed<10000?speed.toFixed(2):fmtNum(speed))+' m/s'],
+ ['近接威力',power('near')],[selectedHero==='onmyo'?'御札一斉射':'遠距離威力',power('far')]];
+ const rows=BOONS.map(({key,name,stat,color})=>
+   '<div class="boonRow"><b style="color:#'+color.toString(16)+'">'+name+'</b><span>'+stat+'</span><span>'+hunt[key]+'回</span><strong>'+boonTotal(key)+'</strong></div>').join('');
+ $('pauseStats').innerHTML='<header>'+jobNames[selectedHero]+'　Lv '+fmtNum(hero.level)+'<span>召喚間隔　'+(sec<.01?'0.01秒未満':sec.toFixed(2)+'秒')+'</span></header>'+
+ '<div class="statGrid">'+stats.map(([k,v])=>'<div>'+k+'<strong>'+v+'</strong></div>').join('')+'</div>'+
+ rows+'<footer>'+(temp?temp.name+'　'+temp.desc+'　残り'+Math.ceil(hunt.temporary[temp.key]-game.elapsed)+'秒':'威力は連撃・敵の補正を除く')+'</footer>';
+}
+$('statsTab').onclick=()=>showPauseStats(true);
+$('optionsTab').onclick=()=>showPauseStats(false);
 function showRoster(open){
  const trigger=$('swapHero');
- trigger.textContent=open?'設定に戻る':jobNames[selectedHero]+'　変更';
- trigger.setAttribute('aria-label',open?'設定に戻る':'主人公変更　'+jobNames[selectedHero]);
+ trigger.textContent=open?'戻る':jobNames[selectedHero]+'　変更';
+ trigger.setAttribute('aria-label',open?'戻る':'主人公変更　'+jobNames[selectedHero]);
  trigger.setAttribute('aria-expanded',String(open));
  $('heroRoster').hidden=!open;
- $('pauseOptions').hidden=open;
+ $('pauseDetails').hidden=open;
  for(const btn of $('heroRoster').querySelectorAll('button'))
    btn.setAttribute('aria-pressed',String(btn.dataset.job===selectedHero));
 }
@@ -22545,7 +22569,7 @@ function switchHero(next){
 $('swapHero').onclick=()=>showRoster($('heroRoster').hidden);
 $('heroRoster').onclick=e=>{const b=e.target.closest('button[data-job]');if(b)switchHero(b.dataset.job)};
 function routeMenu(){
- showRoster(false);
+ showRoster(false);showPauseStats(true);
  let mid=challenge.areaIndex===6;
  $('rankControls').hidden=true;$('swapHero').hidden=mid;
  if(mid){
@@ -22566,7 +22590,7 @@ function routeMenu(){
  const job=HuntRules.jobs[selectedHero];
  $('techInfo').textContent=job.summon+'　'+armyOrderName()+'　'+shikiAliveCount()+' / '+SHIKI_MAX;
  $('techInfo').hidden=false;
- $('runInfo').textContent=mid?'アリーナ　修羅界':hunt.backActive?routeName()+'　裏'+hunt.back.depth:'第'+(hunt.chapter+1)+'面　'+routeName();
+ $('runInfo').textContent=mid?'修羅界　ランク '+(challenge.arenaRank+1):hunt.backActive?routeName()+'　裏'+hunt.back.depth:'第'+(hunt.chapter+1)+'面　'+routeName();
 }
 function crossroads(){
  runSavePhase="crossroads";saveRun();
@@ -22603,8 +22627,9 @@ function offerBlessing(){
  runSavePhase="blessing";pauseGame();$('pauseScreen').classList.remove('on');
  const box=$('blessing');box.hidden=false;
  box.querySelector('h2').textContent='加護を一つ選べ';
- box.querySelector('footer').textContent='選ぶと体力全快';
- $('districtWin').textContent=routeName()+'　制圧';
+ const arena=hunt.pending[0]==='arena';
+ box.querySelector('footer').textContent=arena?'選ぶと修羅界に戻ります':'選ぶと体力全快';
+ $('districtWin').textContent=arena?'修羅界　ランク '+(challenge.arenaRank+1)+' クリア':routeName()+'　制圧';
  $('boons').innerHTML=BOONS.map(({key,name,mark,stat,desc})=>
    '<button data-choice="'+key+'"><span>'+mark+'</span><b>'+name+'</b><small>'+desc+
    '</small><em>取得 '+hunt[key]+' 回</em><strong>'+stat+' '+boonTotal(key)+' → '+boonTotal(key,hunt[key]+1)+'</strong></button>').join('');
@@ -22614,6 +22639,12 @@ function offerBlessing(){
    grantBoon(btn.dataset.choice);
    storyCue('bless',.69,({ferocity:.89,blood:.79,armor:.68,haste:1.18,cooldown:1.02})[btn.dataset.choice]||1);
    const reward=hunt.pending.shift();
+   if(reward==='arena'){
+     box.hidden=true;runSavePhase='entry';
+     const chosen=BOONS.find(b=>b.key===btn.dataset.choice);
+     notifyHunt(chosen.name+'　'+chosen.stat+' '+boonTotal(chosen.key),3);
+     saveRun();resumeGame();return;
+   }
    hunt.back={chapter:reward,cycle:challenge.bossCycle,depth:1,freeUsed:false,seed:0,killed:[]};
    const chosen=BOONS.find(b=>b.key===btn.dataset.choice);
    hunt.boonMessage=chosen.name+'を取得　'+chosen.stat+' '+boonTotal(chosen.key);

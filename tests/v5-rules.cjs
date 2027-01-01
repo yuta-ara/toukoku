@@ -56,3 +56,15 @@ for(const d of maps.catalog){
  for(const w of f.terrainWalls)assert(f.contains(w.a.x,w.a.z)&&f.contains(w.b.x,w.b.z),d.id+' wall outside map');
 }
 console.log('Terrain wall mask, open ramp, spawn points and geometry PASS');
+const waiting={...state,phase:'blessing'};
+assert(save.write(storage,waiting,'arena'));
+assert.equal(save.read(storage,'arena').value.phase,'blessing');
+const unfinished=structuredClone(waiting);
+unfinished.arena.cleared=false;unfinished.arena.gate=null;unfinished.arena.slots[p.count][2]=-1;
+assert.equal(save.validate(unfinished),null);
+assert.equal(save.validate({...waiting,phase:'crossroads'}),null);
+const claimed={...waiting,phase:'entry',boons:{...state.boons,haste:1}};
+assert(save.write(storage,claimed,'arena'));
+assert.equal(save.read(storage,'arena').value.phase,'entry');
+assert.equal(save.read(storage,'arena').value.boons.haste,1);
+console.log('Arena blessing checkpoints PASS');

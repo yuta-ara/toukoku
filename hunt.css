@@ -206,3 +206,16 @@ body.compact #fieldEffect{top:calc(178px + var(--sa-t))}
 #fieldMap .ultimatePanel{max-height:98%;width:min(94%,540px);display:flex;align-items:center;gap:5px;flex-direction:column}
 #fieldCanvas{width:min(calc(var(--v)*50),calc(var(--u)*53),250px);height:auto;aspect-ratio:1;touch-action:none;border:1px solid #92a5ad}
 #fieldClose{color:#f3e7d3;background:#17262d;border:1px solid #849b9e;border-radius:7px;padding:6px;min-height:38px;font-size:12px}
+#pauseDetails{min-width:0;max-height:calc(92 * var(--v));overflow:auto;touch-action:pan-y;background:#061012ed;border-block:1px solid #b9a38366;color:#d4d8d7;font:clamp(11px,calc(3.6 * var(--v)),16px)/1.2 sans-serif;font-variant-numeric:tabular-nums}
+#pauseScreen [hidden]{display:none!important}
+#pauseDetails nav{display:flex}
+#pauseDetails nav button{flex:1;min-height:38px;font:inherit;color:#c2caca;background:#101a1d;border:0;border-bottom:2px solid transparent;touch-action:manipulation}
+#pauseDetails nav button[aria-pressed=true]{background:#372720;color:#ffe1ae;border-color:#cf9666}
+#pauseStats{padding:1.5% 4%;text-align:left}
+#pauseStats header,.statGrid>div{display:flex;justify-content:space-between;align-items:center;gap:4px}
+#pauseStats header{color:#ffdcac;font-weight:700}
+.statGrid{display:grid;grid-template-columns:1fr 1fr;gap:5px 6%;padding:2% 0}
+#pauseStats strong{color:#fff;font-weight:600;text-align:right;overflow-wrap:anywhere}
+.boonRow{display:grid;grid-template-columns:16% 38% 16% 30%;align-items:center;border-top:1px solid #a8bab826;min-height:clamp(21px,calc(7 * var(--v)),36px)}
+.boonRow span:nth-child(3){color:#bdcaca;text-align:right}
+#pauseStats footer{color:#dec499;font-size:.94em;text-align:center;padding-top:1%}
