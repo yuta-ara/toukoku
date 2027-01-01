@@ -1591,7 +1591,7 @@ var ARENA_RETURN_DELAY=3;
    the survivors are re-spec'd at that same moment so
    the label never lies. Kill counts play no part, so
    the enemy-count setting cannot move the timing.
-   Death drops one rank, down to zero. The arena
+   Revival preserves the current rank. The arena
    always fields ARENA_GHOSTS ordinary ghosts plus
    the one boss, whatever the density setting says;
    the setting still governs the story areas. */
@@ -6137,18 +6137,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   if(kd0.id==="screamer")challengeScream(g);
   return false;
 }
-/* death is not the end — three times. The hero comes
-   back at the place's entry, life full, level and
-   experience kept, with three invulnerable seconds to
-   move; the hunt resets around her and the clock (the
-   score, in seconds) keeps running. Dying also buys
-   the centre back: the shared centre rank drops by
-   one (the whole arena halves, never below rank 0),
-   and the kill count toward the next rank resets.
-   Outer areas and their bosses keep their spec.
-   But revives
-   are three per run: the fourth death is game over and
-   the result is the seconds, nothing else. */
+/* Revive at the current entry with full HP and three seconds of immunity. */
 function lastDamageSummary(){const d=challenge.lastDamageDetail;return d?d.name+' Lv '+fmtNum(d.lv)+'　'+d.skill+' ／ 被弾前HP '+fmtNum(d.hp)+'　威力 '+fmtNum(d.damage)+(d.pierce?'（金剛無効）':''):'';}
 function heroRespawn(){
  resetJump();
@@ -6177,7 +6166,6 @@ function heroRespawn(){
    if(drill){
      if(nextJob!==selectedHero){clearChallengeGear();selectedHero=nextJob;$('selHero').value=nextJob;$('selHero').textContent=jobNames[nextJob];resetWeapon(true)}
      challenge.deaths=(challenge.deaths||0)+1;challenge.lifeMax=heroLifeMax();challenge.life=challenge.lifeMax;updateLifeUI();
-     if(challenge.arenaRank>0){arenaTravel(challenge.arenaRank-1);return}
      atEntry(6);challenge.invulnT=3;runSavePhase='entry';resumeGame();saveRun();return
    }
    resetAfterFall();
@@ -6203,13 +6191,6 @@ function resetAfterFall(count=true){
  if(count)challenge.deaths=(challenge.deaths||0)+1;
   challenge.killStreak=0;challenge.lastKillClock=-99;
 
-  /* the centre halves as one: shared rank minus one,
-     living ghosts re-spec'd, the dead returning at
-     the lowered rank when their wait ends */
-  if(challenge.areaIndex===6&&(challenge.arenaRank||0)>0){
-    challenge.arenaRank--;
-    respecArenaGhosts();
-  }
   challenge.lifeMax=heroLifeMax();
   challenge.life=challenge.lifeMax;
   challenge.invulnT=3;
@@ -6237,9 +6218,6 @@ function resetAfterFall(count=true){
   });
   clearChallengeGear();
   weapon.cd=0;weapon.buffered=false;weapon.combo=0;
-  /* smaller, paler bodies for the halved multipliers:
-     every pooled body is re-lent so size and colour
-     match the strength that is actually there now */
   challenge.ghosts.forEach(function(g){
     releaseChallengeRender(g);});
   challenge.mainKind=null;
