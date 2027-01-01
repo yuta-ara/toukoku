@@ -14,7 +14,7 @@ const FieldTools=(()=>{
  function tick(dt){state.malletMs=Math.max(0,state.malletMs-dt*1000);state.freezeMs=Math.max(0,state.freezeMs-dt*1000)}
  function gain(id){if(!ids.includes(id))return false;const full=state.counts[id]>=cap;if(!full){state.counts[id]++;if(!state.selected)state.selected=id;ui()}if(game.elapsed-lastGainToast>=1.2){lastGainToast=game.elapsed;notifyHunt(names[id]+(full?'　所持上限':' ＋1'),1.2)}return !full}
  function consume(id){if(!state.counts[id])return false;state.counts[id]--;if(!state.counts[id])state.selected=ids.find(k=>state.counts[k])||null;ui();saveRun();return true}
- function allowed(){return game.mode==='playing'&&challenge.active&&challenge.life>0&&!booting&&!jumping()&&!player.hiddenMode&&!player.castT&&!_shikiCastT&&!hunt.pending.length&&!hunt.backCleared&&!(hunt.rootUntil>game.elapsed)}
+ function allowed(){return game.mode==='playing'&&challenge.active&&challenge.life>0&&!booting&&!player.hiddenMode&&!hunt.pending.length&&!hunt.backCleared&&!(hunt.rootUntil>game.elapsed)}
  function ui(){
    const b=$('fieldTool'),i=state.selected;
    const text=i?names[i]+'\n×'+state.counts[i]+' ↑':'道具なし';
@@ -52,12 +52,15 @@ const FieldTools=(()=>{
    let moved=0;for(const g of mobs){const r=radius(g);const i=candidates.findIndex(p=>free(p.x,p.z,r,g)&&!pointBlocked(p.x,p.z,r,true));if(i<0)continue;const p=candidates.splice(i,1)[0];g.x=p.x;g.z=p.z;g.distNow=dist2d(g.x,g.z,player.x,player.z);g.path=null;g.pathDone=false;g._losAt=null;g.atkPhase=0;g.atkTargetSh=null;g.atkCdT=Math.max(.6,g.atkCdT||0);g.speedNow=0;g.flameChargeT=0;hideTelegraph(g);for(const a of [...(hunt.arts||[])])if(a.g===g)eraseOneArt(a);hunt.artQueue=(hunt.artQueue||[]).filter(a=>a.g!==g);g.state='chase';g.awareness=1;g.lastX=player.x;g.lastZ=player.z;g.seesNow=true;moved++}
    if(moved){prepareProjectileGrid();assignChallengeRender(true);drawMinimap();notifyHunt('百鬼襲来　'+moved+'体')};return moved>0
  }
+ function rejectUse(message){notifyHunt(message);return false}
  function use(id=state.selected){
+   if(player.castT>0||_shikiCastT>0)return rejectUse('召喚中は使えない');
+   if(jumping())return rejectUse('着地してから使える');
    if(!id||!state.counts[id]||!allowed()){notifyHunt('今は道具を使えない');return false}
    if(id==='warp'){open('warp');return true}
-   if(id==='mallet'){if(mallet()||odds(false,hunt.backActive?hunt.back.depth:0,false).p===1)return false;state.malletMs=30000}
+   if(id==='mallet'){if(mallet())return rejectUse('小槌は効果中');if(odds(false,hunt.backActive?hunt.back.depth:0,false).p===1)return rejectUse('加護の出現率は最大');state.malletMs=30000}
    else if(id==='sake'){if(!Ultimate.refill())return false}
-   else if(id==='hourglass'){if(active()||!challenge.ghosts.some(g=>!g.dead))return false;state.freezeMs=5000}
+   else if(id==='hourglass'){if(active())return rejectUse('時止めは効果中');if(!challenge.ghosts.some(g=>!g.dead))return rejectUse('敵がいない');state.freezeMs=5000}
    else if(id==='horde'){if(!horde())return false}
    else return false;
    notifyHunt(names[id]);return consume(id)

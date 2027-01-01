@@ -22,3 +22,21 @@ assert.equal(state.freezeMs,5000);
 F.restore(state);F.tick(1);assert.equal(F.snapshot().freezeMs,4000);F.tick(4);assert.equal(F.active(),false);
 F.clearEffects();assert.equal(F.mallet(),false);
 console.log('field tools odds, 99 cap, legacy validation and timers PASS');
+
+// A completed summon can leave a negative fractional frame on both timers.
+Object.assign(globalThis,{
+ game:{mode:'playing',elapsed:1},challenge:{active:true,life:100},booting:false,
+ player:{castT:1},_shikiCastT:1,hunt:{pending:[]},jumping:()=>false,
+ notifyHunt:()=>{},saveRun:()=>{},$:()=>({}),Ultimate:{refill:()=>false}
+});
+F.restore({counts:{mallet:2,sake:1},selected:'mallet'});
+assert.equal(F.use(),false);
+assert.equal(F.snapshot().counts.mallet,2);
+while(player.castT>0){player.castT-=1/60;globalThis._shikiCastT-=1/60}
+assert.ok(player.castT<0);
+assert.equal(F.use(),true);
+assert.equal(F.use(),false);
+assert.equal(F.snapshot().counts.mallet,1);
+assert.equal(F.use('sake'),false);
+assert.equal(F.snapshot().counts.sake,1);
+console.log('Item use after summon and non-consuming rejection PASS');
