@@ -2636,7 +2636,13 @@ function syncArmyCount(){
   if(el.textContent!==label)el.textContent=label;
 }
 function updateNearRing(){const b=$('btnAttack');if(!b)return;const w=HuntRules.jobs[selectedHero].near;const progress=Math.round(100*clamp(1-(weapon.nearLeft||0)/w.t,0,1));const value=progress+'%';if(b.style.getPropertyValue('--near-ready')!==value)b.style.setProperty('--near-ready',value);b.classList.toggle('nearBlocked',player.castT>0||_shikiCastT>0||player.hiddenMode||!!hunt?.pending.length);}
+function updateSummonRing(){
+  const b=$('btnWeaponSwitch'),left=shikiCdLeft();
+  const value=(left>0?Math.floor(100*clamp(1-left/abilityCooldown(SHIKI_CD),0,1)):100)+'%';
+  if(b.style.getPropertyValue('--summon-ready')!==value)b.style.setProperty('--summon-ready',value);
+}
 function updateWeaponUI(){
+  updateSummonRing();
   updateNearRing();
   const nameEl=$('weaponName');if(!nameEl)return;
   const job=HuntRules.jobs[selectedHero],sub=$('btnWeaponSwitch');
@@ -11998,7 +12004,7 @@ function updateShikigami(dt){
   updateShikiFx(dt);
   if(player.castT>0)player.castT-=dt;
   if(_shikiSummonCd>0){
-    _shikiSummonCd-=dt;
+    _shikiSummonCd-=dt;updateSummonRing();
     if(_shikiSummonCd<=0){_shikiSummonCd=0;updateWeaponUI();}
     else if((game.frameNo%12)===0)updateWeaponUI();
   }

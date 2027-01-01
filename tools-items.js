@@ -19,7 +19,7 @@ const FieldTools=(()=>{
    const b=$('fieldTool'),i=state.selected;
    const text=i?names[i]+'\n×'+state.counts[i]+' ↑':'道具なし';
    const msg=[state.malletMs>0?'小槌 '+Math.ceil(state.malletMs/1000)+'s':'',state.freezeMs>0?'時止 '+Math.ceil(state.freezeMs/1000)+'s':''].filter(Boolean).join('　');
-   if(b.textContent!==text)b.textContent=text;b.classList.toggle('unavailable',!i||!allowed());
+   if(b.textContent!==text)b.textContent=text;if(b.disabled!==!i)b.disabled=!i;
    if($('fieldEffect').textContent!==msg)$('fieldEffect').textContent=msg;
  }
  function cycle(){

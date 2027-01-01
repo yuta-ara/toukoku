@@ -162,7 +162,9 @@
 
 body.playing #vignetteBase{background:radial-gradient(ellipse at center,transparent 65%,#02090d24 88%,#01050845)}
 #btnAttack{position:relative;--near-ready:100%}
-#btnAttack::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(#f3d7bc var(--near-ready),#382b29 var(--near-ready));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 0);pointer-events:none}
+#btnWeaponSwitch{--summon-ready:100%;--near-ready:var(--summon-ready);--ring-color:#99efdc}
+#btnUltimate{position:relative;--near-ready:var(--fill);--ring-color:#ffcf70}
+#btnAttack::after,#btnWeaponSwitch::after,#btnUltimate::after,#fieldTool:enabled::after{content:"";position:absolute;inset:-4px;border-radius:50%;background:conic-gradient(var(--ring-color,#f3d7bc) var(--near-ready,100%),#382b29 var(--near-ready,100%));mask:radial-gradient(farthest-side,transparent calc(100% - 3px),#000 0);pointer-events:none}
 #btnAttack.nearBlocked::after{opacity:.38}
 .modeChoice{display:flex;align-items:center;justify-content:center;gap:12px;color:#eae0cd;font-size:14px}
 .modeChoice{width:100%;gap:0}
@@ -178,8 +180,8 @@ body.minimapZoom #battleLocation{display:none}
 
 #fallJobs:not([hidden]){display:flex;gap:6px;justify-content:center}#fallJobs button{font-size:12px;min-width:0;padding:6px}#fallJobs button[aria-pressed=true]{border-color:#ef825c;color:#fff2c9;background:#632c29}
 
-#btnUltimate{width:68px;height:68px;--fill:0%;font-size:11px;line-height:1.2;border:2px solid #9b8a6b;background:conic-gradient(#e4a94a var(--fill),#30313a var(--fill));box-shadow:inset 0 0 0 6px #111d;color:#fff;touch-action:none;text-shadow:0 1px 3px #000}
-#btnUltimate.ready{border-color:#ffe8a6;box-shadow:inset 0 0 0 6px #111c,0 0 12px #ffb54a}
+#btnUltimate{width:68px;height:68px;--fill:0%;font-size:11px;line-height:1.2;border:2px solid #9b8a6b;box-shadow:inset 0 0 0 6px #111d;color:#fff;touch-action:none;text-shadow:0 1px 3px #000}
+#controls #btnUltimate.ready{border-color:#ffe8a6;box-shadow:inset 0 0 0 6px #111c,0 0 12px #ffb54a}
 #ultimateMeter{font-size:11px} #ultimateName{max-width:60px;white-space:normal}
 #ultimateBanner{position:absolute;top:30%;left:50%;transform:translateX(-50%);color:#ffeab7;font:bold clamp(24px,5vw,52px) serif;letter-spacing:.16em;text-shadow:0 0 10px #000,0 2px 8px #a32;pointer-events:none;z-index:20;white-space:nowrap}
 #ultimateTarget{position:absolute;inset:0;z-index:180;background:#03080cb8;display:grid;place-items:center;touch-action:none}
@@ -192,9 +194,11 @@ body.minimapZoom #battleLocation{display:none}
 #controls #btnJump{position:absolute;right:4px;bottom:calc(100% + 8px);width:54px;height:54px;font-size:20px;touch-action:none;border:1px solid #aabaca66;background:#111923b3}
 #controls #btnJump.held{opacity:.48}
 
-#controls #fieldTool{position:absolute;right:68px;bottom:calc(100% + 6px);width:62px;height:62px;border-radius:50%;touch-action:none;white-space:pre;line-height:1.4;letter-spacing:0;font-size:10px;font-weight:700;color:#f4e5cc;border-color:#d4bb88;background:radial-gradient(circle at 40% 15%,#494031cf,#101318df)}
+#controls #fieldTool{position:absolute;right:68px;bottom:calc(100% + 6px);width:62px;height:62px;border-radius:50%;touch-action:none;white-space:pre;line-height:1.4;letter-spacing:0;font-size:10px;font-weight:700;color:#fff4df;border-color:#f1a283;background:radial-gradient(circle at 30% 10%,#a72e22,#4e0909);box-shadow:inset 0 0 0 4px #320d0b88,0 3px 24px #460200aa}
 body.minimapZoom #fieldEffect{display:none}
-#fieldTool.unavailable,.airUnavailable{opacity:.44}
+#controls #fieldTool:enabled:active{border-color:#fff7e0;box-shadow:inset 0 0 22px #efcf8599}
+#controls #fieldTool:disabled{color:#97999c;background:#24272b;border-color:#53565a;box-shadow:none;cursor:default}
+.airUnavailable{opacity:.44}
 #fieldEffect{position:absolute;left:calc(12px + var(--sa-l));top:calc(200px + var(--sa-t));color:#b1f4ed;font-size:11px;text-shadow:0 1px 3px black}
 body.compact #fieldEffect{top:calc(178px + var(--sa-t))}
 #fieldMap{position:absolute;inset:0;z-index:300;display:flex;align-items:center;justify-content:center;background:#080e15e8;pointer-events:auto;touch-action:none}

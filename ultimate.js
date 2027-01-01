@@ -163,7 +163,7 @@ const Ultimate=(()=>{
  function ui(){
    const b=el('btnUltimate');if(!b)return;
    const name=U().names[selectedHero]||'必殺技',g=god();
-   b.style.setProperty('--fill',Math.round(u.charge/U().seconds*100)+'%');
+   b.style.setProperty('--fill',Math.floor(u.charge/U().seconds*100)+'%');
    b.classList.toggle('ready',u.charge>=U().seconds);
    let left=0;if(selectedHero==='ninja')for(const s of _shikiList)if(boosted(s))left=Math.max(left,s.ultimateUntil-u.clock);
    const label=g?'黒神 '+Math.ceil(g.hp/g.maxHp*100)+'%':left>0?'強化 '+Math.ceil(left)+'秒':Math.floor(u.charge/U().seconds*100)+'%';
