@@ -1612,7 +1612,7 @@ var challenge={ghosts:[],score:0,bonusSec:0,safeTimer:8,safeLife:0,
    the whole multiplied by the chosen density (0.8, 1 or 1.5).
    Killing never makes her faster; only time does (below). */
 
-function challengeScoreNow(){return Math.floor(game.elapsed)}
+function challengeScoreNow(){return MazeWorld.active()?weapon.kills:Math.floor(game.elapsed)}
 function updateLifeUI(){
   var max=(typeof challenge!=="undefined"&&challenge.active)?
     Math.max(1,challenge.lifeMax||heroLifeMax()):heroLifeMax();
@@ -1827,6 +1827,8 @@ function challengeRawSeconds(){
     (challenge.bonusSec||0);}
 function weaponLevel(){return arrowCount();}
 function updateHeroUI(pulse){
+ const maze=MazeWorld.active();$("xpFill").parentElement.hidden=maze;$("reviveNum").hidden=maze;$("xpNum").hidden=maze;
+ if(maze){$("weaponLv").textContent="Lv 99,999 固定";$("xpNum").textContent="";updateHeroUI._key=null;return;}
   const level=hero.exact?.level??hero.level;
   if(updateHeroUI._costLevel!==level){
     updateHeroUI._need=xpNeed(level);
@@ -1851,13 +1853,14 @@ function updateHeroUI(pulse){
   updateLifeUI();
 }
 function resetHero(){
-  hero.level=1;hero.xp=0;hero.exact=null;
+  hero.level=MazeWorld.active()?MazeRules.LEVEL:1;hero.xp=0;hero.exact=null;
   challenge.lifeMax=heroLifeMax();
   updateHeroUI();
 }
 var _levelSndAt=0;
 function xpCostLevels(L,n){return HuntRules.levelCost(L,n)}
 function gainXp(amount){
+  if(MazeWorld.active())return;
   if(!(amount>0)||(typeof amount!=="bigint"&&!Number.isFinite(amount)))return;
   const before=BigInt(hero.exact?.level??hero.level);
   const total=BigInt(hero.exact?.xp??hero.xp)+(typeof amount==="bigint"?amount:BigInt(Math.floor(amount)));
@@ -1912,8 +1915,8 @@ function mapHalf(){return W?.mapRuntime?.surface.half||WORLD_R;}
 function outsideMap(x,z,pad=0){
   return W?.mapRuntime?!W.mapRuntime.surface.contains(x,z,pad):Math.hypot(x,z)>WORLD_R-pad;
 }
-function clampBoundX(v){return clamp(v,-mapHalf(),mapHalf());}
-function clampBoundZ(v){return clamp(v,-mapHalf(),mapHalf());}
+function clampBoundX(v){if(MazeWorld.active())return MazeWorld.clampX(v);return clamp(v,-mapHalf(),mapHalf());}
+function clampBoundZ(v){if(MazeWorld.active())return MazeWorld.clampZ(v);return clamp(v,-mapHalf(),mapHalf());}
 function terrainStep(x,z,nx,nz,r=0,layer){
   return !W?.mapRuntime||layerSurface(layer).canWalk(x,z,nx,nz,r);
 }
@@ -2146,7 +2149,8 @@ function areaColorHex(idx){
     AREA_COLORS[idx]:0x2f7fff;}
 function showAreaBanner(index){
   var el=$("areaBanner");if(!el)return;
-  if(index===ARENA_INDEX){
+  if(MazeWorld.active())el.textContent="迷宮";
+  else if(index===ARENA_INDEX){
     el.textContent=W?.mapRuntime?.definition.name||"乱戦場";
   }else{
     var key=STAGE_ORDER[clamp(index,0,STAGE_ORDER.length-1)];
@@ -2253,7 +2257,7 @@ function drawEnemyHealth(c,w,h){
     c.fillStyle='#ff8870';
     c.fillRect(x,y,Math.max(1,Math.round(width*clamp(g.hp/g.maxHp,0,1))),height);
     const last=typeof hunt!=='undefined'&&hunt&&hunt.lastHit===g;
-    const label=kindOf(g).name+(last?' Lv '+fmtNum(g.monsterLevel||1):'');
+    const label=kindOf(g).name+(last?' Lv '+(g.mazeLevel?MazeWorld.levelText(g.mazeLevel):fmtNum(g.monsterLevel||1)):'');
     c.font=last?'700 13px system-ui,sans-serif':'700 12px system-ui,sans-serif';
     c.fillStyle='#fff3e6';
     const half=c.measureText(label).width/2+2;
@@ -2380,6 +2384,7 @@ function arenaKindQuota(total){
    in the legacy modes). Outer-area ghosts stay down
    until the next cycle. */
 function ghostRespawns(g){
+  if(MazeWorld.active())return false;
   if(runMode==="arena")return false;
   return !g.isBoss&&(g.areaIdx===ARENA_INDEX||
     g.areaIdx==null||g.areaIdx<0);}
@@ -2551,7 +2556,8 @@ function applyKindToGhost(g,kindId,keepTier){
      ten times its species. No hidden internal level. */
   const zone=battleChapter();
   const n=(battleCycle(g.areaIdx)-1)*10+zone;
-  g.monsterLevel=hunt?.backActive&&g.areaIdx!==6?backLevel():HuntRules.enemyLevel(n,challenge.arenaRank,g.areaIdx===6);
+  g.mazeLevel=MazeWorld.active()?MazeRules.levelFor(g.mazeSpawnSteps||0):null;
+  g.monsterLevel=g.mazeLevel?g.mazeLevel.value:hunt?.backActive&&g.areaIdx!==6?backLevel():HuntRules.enemyLevel(n,challenge.arenaRank,g.areaIdx===6);
   g.powerMul=g.monsterLevel;
   if(k.bossKind&&g.arenaSlot==null)
     g.profile=HuntRules.profileForFamily(g.bossKindId||"normal",battleCycle(g.areaIdx));
@@ -2562,7 +2568,7 @@ function applyKindToGhost(g,kindId,keepTier){
   g.variant=(!g.isBoss&&g.areaIdx!==6&&n>=1&&g.index%(n>=5?4:7)===2)?(n>=2&&Math.floor(g.index/4)%2?'echo':'hunter'):'';
   g.exposed=0;
   if(g.variant)g.maxHp=Math.min(Number.MAX_VALUE,Math.round(g.maxHp*1.22));
-  g.xpValue=HuntRules.yieldXp(n,challenge.arenaRank,g.areaIdx===6,g.isBoss,g.isBoss?50:HuntRules.xpWeight(g.profile,n+1,g.areaIdx===6,g.reinforcement),g.monsterLevel);
+  g.xpValue=MazeWorld.active()?0:HuntRules.yieldXp(n,challenge.arenaRank,g.areaIdx===6,g.isBoss,g.isBoss?50:HuntRules.xpWeight(g.profile,n+1,g.areaIdx===6,g.reinforcement),g.monsterLevel);
   g.hp=g.maxHp;
   g.speedBase=g.isBoss?1:HuntRules.speedScale(g.monsterLevel);
   g.bossCd=2.5;g.lungeCd=2;g.lungeT=0;g.flameChargeT=0;
@@ -2684,12 +2690,12 @@ function updateWeaponUI(){
    at all routes to the nearest reachable ground instead of
    grinding on a wall. No wall-clipping, no teleporting: the
    route is walked, at her speed, the whole way. */
-var NAV_STEP=2,NAV_O=-380,NAV_NX=381,NAV_NZ=381,NAV_PAD=0.38;
+var NAV_STEP=2,NAV_O=-380,NAV_ZO=-380,NAV_NX=381,NAV_NZ=381,NAV_PAD=0.38;
 var navGrid=null,navForColliders=-1;
 function buildNavGrid(){
   var blocked=new Uint8Array(NAV_NX*NAV_NZ);
   for(var gz=0;gz<NAV_NZ;gz++)for(var gx=0;gx<NAV_NX;gx++){
-    var x=NAV_O+gx*NAV_STEP,z=NAV_O+gz*NAV_STEP;
+    var x=NAV_O+gx*NAV_STEP,z=NAV_ZO+gz*NAV_STEP;
     if(W.mapRuntime?!terrainWalkable(x,z,NAV_PAD):x*x+z*z>(WORLD_R+3)*(WORLD_R+3))
       blocked[gz*NAV_NX+gx]=1;
   }
@@ -2697,10 +2703,10 @@ function buildNavGrid(){
     if(!c.ghostBlock||c.occlude)return;
     var gx1=Math.max(0,Math.floor((c.x1-NAV_PAD-NAV_O)/NAV_STEP));
     var gx2=Math.min(NAV_NX-1,Math.ceil((c.x2+NAV_PAD-NAV_O)/NAV_STEP));
-    var gz1=Math.max(0,Math.floor((c.z1-NAV_PAD-NAV_O)/NAV_STEP));
-    var gz2=Math.min(NAV_NZ-1,Math.ceil((c.z2+NAV_PAD-NAV_O)/NAV_STEP));
+    var gz1=Math.max(0,Math.floor((c.z1-NAV_PAD-NAV_ZO)/NAV_STEP));
+    var gz2=Math.min(NAV_NZ-1,Math.ceil((c.z2+NAV_PAD-NAV_ZO)/NAV_STEP));
     for(var gz=gz1;gz<=gz2;gz++)for(var gx=gx1;gx<=gx2;gx++){
-      var x=NAV_O+gx*NAV_STEP,z=NAV_O+gz*NAV_STEP;
+      var x=NAV_O+gx*NAV_STEP,z=NAV_ZO+gz*NAV_STEP;
       if(activeCollider(c,x,z,true)&&colliderDist(x,z,c)<NAV_PAD)
         blocked[gz*NAV_NX+gx]=1;
     }
@@ -2712,12 +2718,12 @@ function buildNavGrid(){
 }
 function navIndex(x,z){
   var gx=clamp(Math.round((x-NAV_O)/NAV_STEP),0,NAV_NX-1);
-  var gz=clamp(Math.round((z-NAV_O)/NAV_STEP),0,NAV_NZ-1);
+  var gz=clamp(Math.round((z-NAV_ZO)/NAV_STEP),0,NAV_NZ-1);
   return gz*NAV_NX+gx;
 }
 function navCellXY(i){
   return {x:NAV_O+(i%NAV_NX)*NAV_STEP,
-          z:NAV_O+((i/NAV_NX)|0)*NAV_STEP};
+          z:NAV_ZO+((i/NAV_NX)|0)*NAV_STEP};
 }
 function navNearestFree(idx){
   if(!navGrid[ idx])return idx;
@@ -2755,7 +2761,7 @@ function shikiNavAnchor(x,z){
     if(ix<0||ix>=NAV_NX||iz<0||iz>=NAV_NZ)continue;
     const i=iz*NAV_NX+ix;
     if(navGrid[i])continue;
-    const px=NAV_O+ix*NAV_STEP,pz=NAV_O+iz*NAV_STEP;
+    const px=NAV_O+ix*NAV_STEP,pz=NAV_ZO+iz*NAV_STEP;
     const d=(px-x)**2+(pz-z)**2;
     if(d<dist&&shikiCanMove(x,z,px,pz)){best=i;dist=d;}
   }
@@ -2834,12 +2840,12 @@ function challengeFindPath(sx,sz,tx,tz,spirit=false){
       var ni=nz*NAV_NX+nx;
       if(closed[ni]===gen||navGrid[ni])continue;
       if(spirit){
-        if(!spiritEdge(cur,ni,di,NAV_O+cx*NAV_STEP,NAV_O+cz*NAV_STEP,NAV_O+nx*NAV_STEP,NAV_O+nz*NAV_STEP))continue;
-      }else if(W.mapRuntime&&!terrainStep(NAV_O+cx*NAV_STEP,NAV_O+cz*NAV_STEP,NAV_O+nx*NAV_STEP,NAV_O+nz*NAV_STEP,NAV_PAD))continue;
+        if(!spiritEdge(cur,ni,di,NAV_O+cx*NAV_STEP,NAV_ZO+cz*NAV_STEP,NAV_O+nx*NAV_STEP,NAV_ZO+nz*NAV_STEP))continue;
+      }else if(W.mapRuntime&&!terrainStep(NAV_O+cx*NAV_STEP,NAV_ZO+cz*NAV_STEP,NAV_O+nx*NAV_STEP,NAV_ZO+nz*NAV_STEP,NAV_PAD))continue;
       if(di>=4&&(navGrid[cz*NAV_NX+nx]||navGrid[nz*NAV_NX+cx]))
         continue;
       if(safe){
-        var wx=NAV_O+nx*NAV_STEP,wz=NAV_O+nz*NAV_STEP;
+        var wx=NAV_O+nx*NAV_STEP,wz=NAV_ZO+nz*NAV_STEP;
         if(dist2d(wx,wz,safe.x,safe.z)<safe.r+0.7&&ni!==goal)
           continue;
       }
@@ -4281,7 +4287,7 @@ function challengeReachableCells(){
       if(nx<0||nz<0||nx>=NAV_NX||nz>=NAV_NZ)continue;
       var ni=nz*NAV_NX+nx;
       if(seen[ni]||navGrid[ni])continue;
-      if(W.mapRuntime&&!terrainStep(NAV_O+cx*NAV_STEP,NAV_O+cz*NAV_STEP,NAV_O+nx*NAV_STEP,NAV_O+nz*NAV_STEP,NAV_PAD))continue;
+      if(W.mapRuntime&&!terrainStep(NAV_O+cx*NAV_STEP,NAV_ZO+cz*NAV_STEP,NAV_O+nx*NAV_STEP,NAV_ZO+nz*NAV_STEP,NAV_PAD))continue;
       seen[ni]=1;q.push(ni);
     }
   }
@@ -4295,7 +4301,7 @@ function isReachableGround(x,z){
      challenge.reachableFor!==W.colliders.length)
     return !pointBlocked(x,z,0.38,true);
   var gx=clamp(Math.round((x-NAV_O)/NAV_STEP),0,NAV_NX-1);
-  var gz=clamp(Math.round((z-NAV_O)/NAV_STEP),0,NAV_NZ-1);
+  var gz=clamp(Math.round((z-NAV_ZO)/NAV_STEP),0,NAV_NZ-1);
   for(var dz=-1;dz<=1;dz++)for(var dx=-1;dx<=1;dx++){
     var nx=gx+dx,nz=gz+dz;
     if(nx<0||nz<0||nx>=NAV_NX||nz>=NAV_NZ)continue;
@@ -4307,7 +4313,7 @@ function nearestReachableGround(x,z){
   var seen=challenge.reachableCells;
   if(!seen)return null;
   var gx=clamp(Math.round((x-NAV_O)/NAV_STEP),0,NAV_NX-1);
-  var gz=clamp(Math.round((z-NAV_O)/NAV_STEP),0,NAV_NZ-1);
+  var gz=clamp(Math.round((z-NAV_ZO)/NAV_STEP),0,NAV_NZ-1);
   for(var r=0;r<18;r++){
     var best=null,bestD=1e18;
     for(var dz=-r;dz<=r;dz++)for(var dx=-r;dx<=r;dx++){
@@ -4616,6 +4622,7 @@ async function initChallenge(densityId,opts){
   await phase(58,"経路");updateLifeUI();
   buildNavGrid();
   var pts,kinds;
+  if(MazeWorld.active()){challenge.revivesLeft=0;MazeWorld.initial();updateLifeUI();ensureHudVisible();return;}
   if(challenge.worldMode){
     /* spawn inside each district on reachable ground,
        spread by separation; the boss holds a short walk
@@ -5031,10 +5038,10 @@ function updateHealDrops(dt){
     dr.obj.rotation.y=dr.t*1.8;
     var rs=1+Math.sin(dr.t*3.4)*0.16;
     dr.ring.scale.set(rs,rs,1);
-    var gone=dr.life<=0;
+    var gone=dr.life<=0||(MazeWorld.active()&&!MazeWorld.contains(dr.x,dr.z));
     if(!gone&&game.mode==="playing"&&
        supplyWanted(dr.type||"heal")&&(!TEMP_BY_KEY[dr.type]||dr===selected)&&
-       (!player.hiddenMode&&
+       (!player.hiddenMode&&(!MazeWorld.active()||hasLOS(player.x,player.z,dr.x,dr.z))&&
          dist2d(player.x,player.z,dr.x,dr.z)<1.8&&
           Math.abs(groundHeightAt(player.x,player.z)-groundHeightAt(dr.x,dr.z))<2.5)){
       takeSupply(dr.type||"heal");
@@ -6009,7 +6016,7 @@ function flushCombatFeedback(){
  }
 }
 function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee",style=source,attackId=weapon.shots||0,hitX=g.x,hitY=null,hitZ=g.z){
-  if(g.dead||(!Ultimate.u.batch&&(hunt.pending.length||hunt.backCleared))||g.areaIdx!==challenge.areaIndex)return false;
+  if((MazeWorld.active()&&hunt.maze.ended)||g.dead||(!Ultimate.u.batch&&(hunt.pending.length||hunt.backCleared))||g.areaIdx!==challenge.areaIndex)return false;
   if(W.mapRuntime&&source==="melee"&&Math.abs(groundHeightAt(player.x,player.z)-groundHeightAt(g.x,g.z))>2.5)return false;
   campPressure(0.06);
   /* taken from behind while she does not know you are there:
@@ -6044,7 +6051,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     hunt.lastHit=g;hunt.hitAt=game.elapsed;
   }
   if(!allied)hunt.heroHitAt=game.elapsed;
-  const oldHp=g.hp;g.hp=Math.max(0,g.hp-dmg/(g.statScale||1));if(g.hp<oldHp)Ultimate.hit(source);weapon.hits++;
+  const oldHp=g.hp;g.hp=Math.max(0,g.hp-dmg/(g.statScale||1)*(g.mazeLevel?.shift?10**(-g.mazeLevel.shift):1));if(g.hp<oldHp)Ultimate.hit(source);weapon.hits++;
   recordCombatHit(g,style,attackId,hitX,hitY??hitAimY(g),hitZ);
   /* the boss at half life turns: a roar, fire gathering
      sooner and oftener, harder hits. The warning itself
@@ -6061,7 +6068,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   showHpGauge(g);
   // Feedback is aggregated once after physics; no remote camera impulses.
   if(g.hp<=0){
-    const paid=temporaryXp(g.xpValue),dropVisible=enemyVisibleInFrame(g);
+    const paid=MazeWorld.active()?0:temporaryXp(g.xpValue),dropVisible=enemyVisibleInFrame(g);
     deathVoice(g);
     hideTelegraph(g);g.atkPhase=0;g.dead=true;g.deadT=0.8;
     // Only the training boss starts a clock. All other dead enemies wait.
@@ -6071,7 +6078,8 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     /* she does not vanish on the hit: she folds, sinks and
        comes apart over most of a second, then is gone */
     // Death debris is emitted by the aggregate feedback slot.
-    if(!g.isBoss&&Math.random()<enemyDropChance(g))
+    if(MazeWorld.active())MazeWorld.killed(g);
+    else if(!g.isBoss&&Math.random()<enemyDropChance(g))
       spawnEnemyDrop(g.x,g.z,kindOf(g).id==="god",dropVisible);
     assignChallengeRender();
     var bonus=0;
@@ -6138,8 +6146,9 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   return false;
 }
 /* Revive at the current entry with full HP and three seconds of immunity. */
-function lastDamageSummary(){const d=challenge.lastDamageDetail;return d?d.name+' Lv '+fmtNum(d.lv)+'　'+d.skill+' ／ 被弾前HP '+fmtNum(d.hp)+'　威力 '+fmtNum(d.damage)+(d.pierce?'（金剛無効）':''):'';}
+function lastDamageSummary(){const d=challenge.lastDamageDetail;return d?d.name+' Lv '+(d.mazeLevel?MazeWorld.levelText(d.mazeLevel):fmtNum(d.lv))+'　'+d.skill+' ／ 被弾前HP '+fmtNum(d.hp)+'　威力 '+fmtNum(d.damage)+(d.pierce?'（金剛無効）':''):'';}
 function heroRespawn(){
+ if(typeof MazeWorld!=="undefined"&&MazeWorld.active())return finishFall();
  resetJump();
  resetSpecialInput();
  if(game.mode!=='playing'||hunt.pending.length)return false;
@@ -6260,7 +6269,7 @@ function challengeDamagePlayer(g,reason,dmgMul,skill){
     dmgTaken=Math.max(1,Math.round(dmgTaken*.8));
   hunt.damageReadyAt=game.elapsed+.5;
   if(DEBUG_MODE)dmgTaken=0;
-  if(dmgTaken>0)challenge.lastDamageDetail={name:atk.name,lv:g.monsterLevel||1,skill:skill|| (reason==='attack'?'通常攻撃':reason==='orb'?'投射攻撃':reason==='meteor'?'隕石':reason==='gravehand'?'引きずり込み':reason==='breath'?'接触':reason),damage:dmgTaken,hp:challenge.life,pierce:reason==='meteor'||reason==='gravehand'};
+  if(dmgTaken>0)challenge.lastDamageDetail={name:atk.name,mazeLevel:g.mazeLevel,lv:g.monsterLevel||1,skill:skill|| (reason==='attack'?'通常攻撃':reason==='orb'?'投射攻撃':reason==='meteor'?'隕石':reason==='gravehand'?'引きずり込み':reason==='breath'?'接触':reason),damage:dmgTaken,hp:challenge.life,pierce:reason==='meteor'||reason==='gravehand'};
   challenge.life=Math.max(0,challenge.life-dmgTaken);
   challenge.hitsTaken++;
   challenge.lastHitKind=atk.id;challenge.lastHitDmg=dmgTaken;
@@ -11840,6 +11849,7 @@ function shikiRoleScore(sh,g,score){
 }
 let shikiSafeWorld=null,shikiSafeCount=-1,shikiSafeCells=new Map();
 function shikiSafeCell(x,z){
+ if(MazeWorld.active())return false;
  if(!W.mapRuntime||W.mapRuntime.layers?.length>1)return false;
  if(shikiSafeWorld!==W||shikiSafeCount!==W.colliders.length){shikiSafeWorld=W;shikiSafeCount=W.colliders.length;shikiSafeCells.clear();}
  const X=Math.floor(x/2),Z=Math.floor(z/2),key=(X+512)*2048+Z+512;
@@ -11901,7 +11911,7 @@ function moveCommandedGod(g,dt){
     if(g.wanderX==null||time>=(g.wanderAt||0)||dist2d(g.x,g.z,g.wanderX,g.wanderZ)<2.5){
       const r=Math.max(10,mapHalf()-6);
       for(let k=0;k<14;k++){
-        const x=rand(-r,r),z=rand(-r,r);
+        const x=(MazeWorld.active()?player.x:0)+rand(-r,r),z=(MazeWorld.active()?player.z:0)+rand(-r,r);
         if(dist2d(x,z,player.x,player.z)<18||pointBlocked(x,z,.6,true))continue;
         g.wanderX=x;g.wanderZ=z;g.wanderAt=time+40;break;
       }
@@ -12443,7 +12453,7 @@ function updateShikigami(dt){
         for(var wt=0;wt<14;wt++){
           var wa=Math.random()*Math.PI*2+sh.id*2.399;
           var wr=bound*Math.sqrt(Math.random());
-          wx=Math.cos(wa)*wr;wz=Math.sin(wa)*wr;
+          wx=(MazeWorld.active()?player.x:0)+Math.cos(wa)*wr;wz=(MazeWorld.active()?player.z:0)+Math.sin(wa)*wr;
           if(!W.mapRuntime){
             wx=clamp(wx,-bound,bound);
             wz=clamp(wz,-bound,bound);
@@ -12779,7 +12789,8 @@ function updateShikigami(dt){
        (sh.rootUntil||0)<=time&&dist<=maxSpeed*sdt){
       sh.x=steerX;sh.z=steerZ;sh.vx=sh.vz=0;
     }else{sh.x+=sh.vx*sdt;sh.z+=sh.vz*sdt;}
-    if(W.mapRuntime){sh.x=clamp(sh.x,-mapHalf()+1,mapHalf()-1);sh.z=clamp(sh.z,-mapHalf()+1,mapHalf()-1);}
+    if(MazeWorld.active()){sh.x=MazeWorld.clampX(sh.x);sh.z=MazeWorld.clampZ(sh.z);}
+    else if(W.mapRuntime){sh.x=clamp(sh.x,-mapHalf()+1,mapHalf()-1);sh.z=clamp(sh.z,-mapHalf()+1,mapHalf()-1);}
     /* Every rank slides along walls, including invisible ranks. */
     {
       if(!shikiCanMove(prevX,prevZ,sh.x,sh.z)){
@@ -13947,7 +13958,7 @@ function updateChallengeGear(dt){
   /* the town drops supplies on its own, somewhere reachable,
      so healing comes back even without kills */
   challengeGear.supplyTimer-=dt;
-  if(challengeGear.supplyTimer<=0){
+  if(challengeGear.supplyTimer<=0&&!MazeWorld.active()){
     challengeGear.supplyTimer=rand(55,82);
     var type="heal";
     for(var st=0;st<24;st++){
@@ -16787,6 +16798,7 @@ function bgmSwitch(key){
 // These soundscapes carry their own battle or memorial ambience throughout.
 const continuousScores=new Set(['stalingrad','iwojima','sekigahara','railway-memory','hill203']);
 function stageScore(){
+  if(MazeWorld.active())return "inunaki";
   return challenge.areaIndex===ARENA_INDEX?(hunt?.arena?.plan.musicId||'drill'):ToukokuMaps.forChapter(battleChapter()).id;
 }
 function bgmDesired(){
@@ -17630,7 +17642,8 @@ function resolveCollisions(ent,r,forGhost){
   perfCounters.resolveCalls++;
   var er=Math.sqrt(ent.x*ent.x+ent.z*ent.z);
   var eMax=WORLD_R+2.2-r;
-  if(W.mapRuntime){const h=mapHalf()-r;ent.x=clamp(ent.x,-h,h);ent.z=clamp(ent.z,-h,h);}
+  if(MazeWorld.active()){ent.x=MazeWorld.clampX(ent.x);ent.z=MazeWorld.clampZ(ent.z);}
+  else if(W.mapRuntime){const h=mapHalf()-r;ent.x=clamp(ent.x,-h,h);ent.z=clamp(ent.z,-h,h);}
   else if(er>eMax&&er>0.01){
     ent.x*=eMax/er;ent.z*=eMax/er;}
   /* margin beyond r: pushOut can move the body into a neighbour
@@ -18046,7 +18059,7 @@ function updatePlayer(dt){
     var subSteps=Math.max(1,Math.min(12,Math.ceil(step/0.16)));
     var subDt=dt/subSteps;
     for(var msi=0;msi<subSteps;msi++){
-      var beforeX=player.x,beforeZ=player.z;
+      var beforeX=player.x,beforeZ=player.z,mazeBeforeX=player.x,mazeBeforeZ=player.z;
       player.x+=player.velX*subDt;
       if(!playerTerrainStep(beforeX,beforeZ,player.x,player.z,PLAYER_R))player.x=beforeX;
       resolveCollisions(player,PLAYER_R,false);
@@ -18058,6 +18071,7 @@ function updatePlayer(dt){
       resolveCollisions(player,PLAYER_R,false);
       if(Math.abs(player.z-beforeZ)<Math.abs(player.velZ*subDt)*0.18&&
          Math.abs(player.velZ)>0.2)player.velZ*=0.35;
+      if(MazeWorld.active())MazeWorld.addTravel(Math.min(actualSpeed*subDt,Math.hypot(player.x-mazeBeforeX,player.z-mazeBeforeZ)));
     }
     stats.distance+=step;
     if(player.moving&&!jumping()){
@@ -18089,8 +18103,8 @@ function updatePlayer(dt){
     if(!challenge.safeStepped){challenge.safeStepped=true;toast("結界",1.4);}
   }
   // route recording
-  stats.routeTimer-=dt;
-  if(stats.routeTimer<=0){
+  if(!MazeWorld.active())stats.routeTimer-=dt;
+  if(!MazeWorld.active()&&stats.routeTimer<=0){
     stats.routeTimer=0.5;
     stats.route.push({x:player.x,z:player.z});
   }
@@ -18562,6 +18576,7 @@ function drawMinimap(){
   }
 }
 function drawMinimapInner(cv){
+  if(MazeWorld.active()&&W.mapRuntime?.definition.id==="maze")return MazeWorld.drawMap(cv);
   if(!cv.width)cv.width=168;
   if(!cv.height)cv.height=168;
   var ctx=cv.getContext("2d");
@@ -18881,6 +18896,7 @@ function stageCueDanger(){
  return false;
 }
 function updateStageCues(dt){
+ if(MazeWorld.active())return;
  const rt=W?.mapRuntime,api=window.ToukokuStageCues;
  if(!rt||!api||game.mode!=='playing'){if(stageCue)resetStageCues();return;}
  if(stageCueWorld!==W||!stageCue){resetStageCues();stageCueWorld=W;stageCue=api.create(rt.definition.id);stageCue.seen=W.cueYomiSeen||0;}
@@ -19143,6 +19159,7 @@ function areaAtPos(x,z){
   return Math.floor((a+Math.PI/6)/(Math.PI/3))%6;}
 function clampToDistrict(i,x,z,pad){
   pad=pad==null?2:pad;
+  if(MazeWorld.active())return {x:MazeWorld.clampX(x),z:MazeWorld.clampZ(z)};
   if(W?.mapRuntime){const h=mapHalf()-pad;return {x:clamp(x,-h,h),z:clamp(z,-h,h)};}
   var r=Math.sqrt(x*x+z*z);
   if(i===ARENA_INDEX){
@@ -19667,7 +19684,7 @@ async function loadMap(key,size,areaIndex){
     NAV_O=-176;NAV_STEP=2.2;NAV_NX=161;NAV_NZ=161;
   }
   game.loadedSize="large";
-  GRID_O=NAV_O;GRID_STEP=NAV_STEP;
+  NAV_ZO=NAV_O;GRID_O=NAV_O;GRID_STEP=NAV_STEP;
   navGrid=null;navForColliders=-1;challenge.reachableCells=null;challenge.reachableFor=-1;
   minimapCache={w:null,cx:0,cz:0,r:0,canvas:null};
   buildSafeVisuals();
@@ -19735,10 +19752,12 @@ function resetAreaRun(){
 var runMode="story";
 var runSaveReady=false,runSaveTainted=false,runSavePhase="entry",runSaveLast="",runSaveFailure=false;
 function runStorage(){try{return window.localStorage}catch(_){return null}}
-function readRun(){return RunSave.read(runStorage(),runMode)}
+function readRun(){return runMode==="maze"?{status:"empty"}:RunSave.read(runStorage(),runMode)}
 function refreshRunTitle(){
   for(const btn of document.querySelectorAll("#runMode button")){btn.setAttribute("aria-pressed",String(btn.dataset.mode===runMode));btn.disabled=booting;}
   const saved=readRun(),btn=$("btnContinueWorld"),label=$("runSaveStatus");
+ const maze=runMode==="maze";btn.hidden=maze;$("selDensity").hidden=maze;document.querySelector('label[for="selDensity"]').hidden=maze;
+ if(maze){label.textContent="北東へ続く迷宮　1歩ごと新しい敵Lv +1% ／ 最高 "+(MazeWorld.readBest().overall?.kills||0)+"体";return;}
   btn.disabled=saved.status!=="ok";
   if(saved.status==="ok"){
     const r=saved.value, names={samurai:"侍",gun:"レンジャー",ninja:"忍者",onmyo:"陰陽師"};
@@ -19747,6 +19766,7 @@ function refreshRunTitle(){
   }else label.textContent=saved.status==="empty"?"セーブデータなし":"セーブデータを読み込めません";
 }
 function saveRun(force=false,destination=challenge.areaIndex){
+ if(runMode==="maze")return;
   if(Ultimate.u.batch||!runSaveReady||runSaveTainted||DEBUG_MODE||!hunt||!challenge.active||(!force&&booting))return;
   if(!["playing","paused","countdown"].includes(game.mode))return;
   if(challenge.life<=0&&!challenge.revivesLeft&&runSavePhase!=="backFall")return;
@@ -19768,7 +19788,7 @@ function saveRun(force=false,destination=challenge.areaIndex){
 }
 function clearRun(){
   Ultimate.reset();
-  if(runSaveReady&&!runSaveTainted&&!DEBUG_MODE){
+  if(runMode!=="maze"&&runSaveReady&&!runSaveTainted&&!DEBUG_MODE){
     RunSave.clear(runStorage(),runMode);
   }
   runSaveReady=false;runSaveLast="";
@@ -19793,6 +19813,7 @@ function restoreRun(r){
 function startWorld(saved=null){if(booting)return;booting=true;for(const b of document.querySelectorAll("#runMode button"))b.disabled=true;performance.mark("start-tap");
   runSaveReady=false;runSaveTainted=DEBUG_MODE;runSavePhase="entry";runSaveLast="";runSaveFailure=false;
   newHunt();FieldTools.reset();lastImpact=-1;resetAreaRun();
+ if(runMode==="maze")hunt.maze=MazeWorld.create();
   if(saved){restoreRun(saved);weapon.autoFire=false;}
   startGame("world",1,
     {flow:"challenge",areaMode:true,worldMode:true,
@@ -19830,14 +19851,14 @@ function startGame(mapKey,level,opts){
     await phase(Math.max(1,Math.floor(28*finished/31)),"素材");await startup;if(bootError)throw bootError;
 
     if(challenge.active)endChallenge();
-    if(!preparedMap||W?.mapRuntime)await loadMap("world");preparedMap=false;
+    if(MazeWorld.active())await MazeWorld.setup();else if(!preparedMap||W?.mapRuntime)await loadMap("world");preparedMap=false;
     game.safeStepped=[];
     var spawns=pickSpawns();
     player.x=spawns.player.x;player.z=spawns.player.z;
     player.yaw=Math.atan2(player.x,player.z);player.pitch=settings.levelLook?0:0.025;
     player.x=W.playerSpawns[0].x;player.z=W.playerSpawns[0].z;
     var _gs=W.ghostSpawns[0]||{x:0,z:-40};
-    player.yaw=Math.atan2(-(_gs.x-player.x),-(_gs.z-player.z));
+    player.yaw=MazeWorld.active()?-Math.PI/4:Math.atan2(-(_gs.x-player.x),-(_gs.z-player.z));
     player.pitch=0.03;
     player.groundH=groundHeightAt(player.x,player.z);
     player.crouch=false;player.light=false;
@@ -19852,12 +19873,12 @@ function startGame(mapKey,level,opts){
     ghost.pauseTimer=0;ghost.displayLostTimer=0;
     ghost.slowTimer=0;ghost.rediscoverTimer=0;
     const saved=opts.runRestore;
-    await initChallenge(opts.density,{
+    await initChallenge(MazeWorld.active()?"normal":opts.density,{
       areaMode:true,worldMode:true,areaIndex:0,keepRun:!!saved});
     const destination=runMode==="arena"?ARENA_INDEX:roadArea();
-    for(const g of challenge.ghosts)releaseChallengeRender(g);
+    if(!MazeWorld.active()){for(const g of challenge.ghosts)releaseChallengeRender(g);
     prepareBattleRoster();
-    await loadDestination(destination);assignChallengeRender(true);
+    await loadDestination(destination);}assignChallengeRender(true);
     if((saved?.area==="back"||saved?.area==="arena")&&Number.isFinite(saved.life)){challenge.life=saved.phase==="backFall"?0:Math.min(challenge.lifeMax,Math.max(1,saved.life));updateLifeUI();}
     if(saved?.phase==="blessing"){
       if(runMode==="arena")hunt.pending=['arena'];
@@ -19893,10 +19914,11 @@ function startGame(mapKey,level,opts){
     game.mode="countdown";
     game.lastCountTime=performance.now();game.countTimer=3.2;game.countShown=4;
     $("countdown").classList.add("on");
-    runSaveReady=true;saveRun();
-  })().catch(issue);
+    runSaveReady=!MazeWorld.active();saveRun();
+  })().catch(e=>{if(MazeWorld.active()){booting=false;hunt.maze.ended=true;game.mode="title";$("front").hidden=false;$("loading").classList.remove("on");showScreen("titleScreen");refreshRunTitle()}issue(e)});
 }
 function endGame(won){
+ const mazeResult=MazeWorld.active()?MazeWorld.finish():null;
  resetJump();
   clearRun();
   resetStageCues();resetCombatFeedback();
@@ -19909,7 +19931,8 @@ function endGame(won){
   $("vignette").style.opacity=0;$("darken").style.opacity=0;
   if(challenge.active)endChallenge();
   $("resultBox").className="overlayInner endBox lose challengeResult";
-  $("resultTitle").textContent=Math.floor(game.liveSeconds??game.elapsed)+"秒";
+  $("resultTitle").textContent=mazeResult?"討伐 "+mazeResult.kills+"体":Math.floor(game.liveSeconds??game.elapsed)+"秒";
+  $("mazeResult").hidden=!mazeResult;if(mazeResult)$("mazeResult").textContent=mazeResult.steps+"歩 ／ 生存 "+mazeResult.seconds+"秒 ／ 最高 "+(MazeWorld.readBest().overall?.kills||0)+"体"+(mazeResult.saveFailed?"（保存不可）":"");
   $("deathBanner").classList.remove("show");$("btnRetry").textContent="再挑戦";
   $("btnResultTitle").textContent="戻る";
   showScreen("resultScreen");
@@ -20133,10 +20156,10 @@ function bindPress(id,fn){
 
 bindPress("btnPause",function(){pauseGame();});
 $("btnResume").addEventListener("click",resumeGame);
-$("btnPauseTitle").addEventListener("click",toTitle);
+$("btnPauseTitle").addEventListener("click",()=>{if(MazeWorld.active()&&!hunt.maze.ended){if(confirm("迷宮の挑戦を終了しますか？")){document.body.classList.remove("paused");endGame(false)}}else toTitle()});
 $("leaveBack").onclick=()=>{if(game.mode==="paused"&&hunt.backActive&&challenge.life>0&&!booting)leaveBackForRoad()};
 $("btnRetry").addEventListener("click",function(){
-  startWorld();});
+  if(MazeWorld.active())MazeWorld.retry();startWorld();});
 $("btnResultTitle").addEventListener("click",toTitle);
 
 function enterFromTitle(saved){
@@ -20696,7 +20719,7 @@ function frame(ts){
         $("countdown").classList.remove("on");
         game.mode="playing";beginStageMusic();performance.mark("play-ready");
         console.info("Boot stages",JSON.stringify([53,76,88,97,100].map(x=>Math.round(performance.measure("stage"+x,"start-tap","boot"+x).duration))));console.info("Start ms",performance.measure("input-ready","start-tap","play-ready").duration);
-        restOfWorld();showAreaBanner(challenge.areaIndex);sndBeep(true);
+        if(!MazeWorld.active())restOfWorld();showAreaBanner(challenge.areaIndex);sndBeep(true);
         if(runSavePhase==="entry"&&hunt.backActive&&hunt.backCleared)finishBack();
         else if(runSavePhase==="blessing")offerBlessing();
         else if(runSavePhase==="crossroads"){pauseGame();$("pauseScreen").classList.remove("on");crossroads();}
@@ -20717,6 +20740,7 @@ function frame(ts){
       if(game.chaseWarnT>0)game.chaseWarnT-=dt;
       if(game.grace>0)game.grace-=dt;
       updatePlayer(dt);
+      MazeWorld.active()&&MazeWorld.step();
       dist=updateChallenge(dt);resolveEnemyBodies();FieldTools.tick(dt);
       game.threatX=ghost.x;game.threatZ=ghost.z;
       if(game.mode==="playing"){
@@ -21435,6 +21459,7 @@ function portalPoint(){
  }
 }
 function callReinforcement(a){
+ if(MazeWorld.active())return;
  if(hunt.backActive||runMode==="arena")return;
  const {x,z}=a;
  if(Math.hypot(x-player.x,z-player.z)<3||pointBlocked(x,z,.6,true))return;
@@ -21451,6 +21476,7 @@ function callReinforcement(a){
  assignChallengeRender(true);sndScreamCall(e,e.distNow);
 }
 function godSummon(a){
+ if(MazeWorld.active())return;
  if(hunt.backActive||runMode==="arena")return;
  const g=a.g;
  const base=hunt.seeds.find(e=>e.areaIdx===challenge.areaIndex&&!e.isBoss);
@@ -22540,7 +22566,7 @@ function showRoster(open){
    btn.setAttribute('aria-pressed',String(btn.dataset.job===selectedHero));
 }
 function switchHero(next){
- if(runMode==='arena'||game.mode!=='paused'||!challenge.active||challenge.life<=0||hunt.pending.length||!Object.hasOwn(jobNames,next))return;
+ if(runMode==='maze'||runMode==='arena'||game.mode!=='paused'||!challenge.active||challenge.life<=0||hunt.pending.length||!Object.hasOwn(jobNames,next))return;
  if(next===selectedHero){showRoster(false);return}
  const fraction=challenge.life/challenge.lifeMax;
  const reserves=hunt.armies??={};
@@ -22571,7 +22597,7 @@ $('heroRoster').onclick=e=>{const b=e.target.closest('button[data-job]');if(b)sw
 function routeMenu(){
  showRoster(false);showPauseStats(true);
  let mid=challenge.areaIndex===6;
- $('rankControls').hidden=true;$('swapHero').hidden=mid;
+ $('rankControls').hidden=true;$('swapHero').hidden=mid||MazeWorld.active();
  if(mid){
    $('rankDown').disabled=challenge.arenaRank===0;
    $('rankUp').disabled=challenge.arenaRank>=(challenge.rankBest||0);
@@ -22590,7 +22616,8 @@ function routeMenu(){
  const job=HuntRules.jobs[selectedHero];
  $('techInfo').textContent=job.summon+'　'+armyOrderName()+'　'+shikiAliveCount()+' / '+SHIKI_MAX;
  $('techInfo').hidden=false;
- $('runInfo').textContent=mid?'修羅界　ランク '+(challenge.arenaRank+1):hunt.backActive?routeName()+'　裏'+hunt.back.depth:'第'+(hunt.chapter+1)+'面　'+routeName();
+ $('btnPauseTitle').textContent=MazeWorld.active()?"挑戦を終える":"タイトルへ戻る";
+ $('runInfo').textContent=MazeWorld.active()?"迷宮　討伐 "+weapon.kills+"体 ／ "+hunt.maze.steps+"歩 ("+Math.floor(hunt.maze.meters)+"m) ／ 次の敵 Lv "+MazeWorld.levelText(hunt.maze.next):mid?'修羅界　ランク '+(challenge.arenaRank+1):hunt.backActive?routeName()+'　裏'+hunt.back.depth:'第'+(hunt.chapter+1)+'面　'+routeName();
 }
 function crossroads(){
  runSavePhase="crossroads";saveRun();
@@ -22663,9 +22690,10 @@ function syncHunt(){
  $('btnJump').classList.toggle('airUnavailable',blocked||hunt.rootUntil>game.elapsed);
  let target=$('target'),active=b&&!b.dead;
  const location=$('battleLocation');
- const loc=mid?'ランク '+(challenge.arenaRank+1):'第'+(battleChapter()+1)+'面 '+routeName()+(hunt.backActive?' 裏'+hunt.back.depth:'');
+ const loc=MazeWorld.active()?"迷宮　討伐 "+weapon.kills+"体":mid?'ランク '+(challenge.arenaRank+1):'第'+(battleChapter()+1)+'面 '+routeName()+(hunt.backActive?' 裏'+hunt.back.depth:'');
  if(location.textContent!==loc)location.textContent=loc;
- if(mid&&hunt.arena?.gate)guideTo(hunt.arena.gate,'次へ');
+ if(MazeWorld.active()){const q=MazeWorld.guide(),angle=q?player.yaw-Math.atan2(player.x-q.x,player.z-q.z):0;target.innerHTML=hunt.maze.steps+"歩　次の敵 Lv "+MazeWorld.levelText(hunt.maze.next)+'　<b style="transform:rotate('+angle+'rad)">▲</b>';}
+ else if(mid&&hunt.arena?.gate)guideTo(hunt.arena.gate,'次へ');
  else if(!active)target.textContent='制圧済み';
  else guideTo(b,mid?'主　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank)):'主');
  function guideTo(o,label){
@@ -22684,7 +22712,7 @@ function syncHunt(){
  let focus=hunt.lastHit&&!hunt.lastHit.dead&&t-hunt.hitAt<2.5?hunt.lastHit:null;
  let hp=$('enemyHealth');hp.hidden=!focus;hp.classList.toggle('boss',!!focus?.isBoss);
  if(focus){
-   const label=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+fmtNum(focus.monsterLevel||1)+'　'+Math.ceil(focus.hp/focus.maxHp*100)+'%';
+   const label=(focus.variant==='hunter'?'先駆けの':focus.variant==='echo'?'異形の':'')+kindOf(focus).name+'　Lv '+(focus.mazeLevel?MazeWorld.levelText(focus.mazeLevel):fmtNum(focus.monsterLevel||1))+'　'+Math.ceil(focus.hp/focus.maxHp*100)+'%';
    if($('enemyName').textContent!==label)$('enemyName').textContent=label;
    $('enemyBar').style.width=(focus.hp/focus.maxHp*100)+'%';
  }

@@ -185,11 +185,12 @@ const Ultimate=(()=>{
  let mapBase=null,point=null,ptr=null,mapRot=false;
  function paint(){
    const c=el('ultimateMapCanvas'),ctx=c.getContext('2d');ctx.drawImage(mapBase,0,0);
-   if(point){ctx.strokeStyle='#ff9370';ctx.fillStyle='#ff432b44';ctx.lineWidth=2;ctx.beginPath();ctx.arc(point.u*c.width,point.v*c.height,25*c.width/(2*mapHalf()),0,Math.PI*2);ctx.fill();ctx.stroke()}
+   if(point){ctx.strokeStyle='#ff9370';ctx.fillStyle='#ff432b44';ctx.lineWidth=2;ctx.beginPath();ctx.arc(point.u*c.width,point.v*c.height,25*c.width/(2*((typeof MazeWorld!=="undefined"&&MazeWorld.active())?80:mapHalf())),0,Math.PI*2);ctx.fill();ctx.stroke()}
  }
  function openMap(){
    clearHeldInput();u.map=true;mapRot=view.rotated;game.mode='paused';clockState.last=0;
    const c=el('ultimateMapCanvas');mapBase=document.createElement('canvas');mapBase.width=c.width;mapBase.height=c.height;
+   if((typeof MazeWorld!=="undefined"&&MazeWorld.active())){MazeWorld.drawMap(mapBase,true);point=null;ptr=null;el('ultimateTarget').hidden=false;paint();return;}
    const ctx=mapBase.getContext('2d'),h=mapHalf(),s=c.width/(2*h),m=v=>(v+h)*s;
    ctx.fillStyle='#14202c';ctx.fillRect(0,0,c.width,c.height);ctx.fillStyle='#7190a366';
    for(const col of W.colliders||[]){
@@ -213,7 +214,7 @@ const Ultimate=(()=>{
    return view.rotated?{u:(p.x-r.top)/r.height,v:(p.y-(window.innerWidth-r.right))/r.width}:{u:(p.x-r.left)/r.width,v:(p.y-r.top)/r.height};
  }
  function inside(p){return p.u>=0&&p.u<=1&&p.v>=0&&p.v<=1;}
- function blast(p){const h=mapHalf(),x=(p.u*2-1)*h,z=(p.v*2-1)*h;closeMap();if(!ready())return;
+ function blast(p){const maze=(typeof MazeWorld!=="undefined"&&MazeWorld.active()),h=maze?80:mapHalf(),x=(p.u*2-1)*h+(maze?player.x:0),z=(p.v*2-1)*h+(maze?player.z:0);closeMap();if(!ready()||(maze&&!MazeWorld.contains(x,z)))return;
    spend();beam(x,groundHeightAt(x,z)+40,z,x,groundHeightAt(x,z),z,0xffedcd,.6,.4);ring(x,z,25,0xff8040,1);startCloud(x,z);batch(targets(x,z,25),finite(hero.level*U().blastPower),'ultBlast',x,z,true);}
  function activate(){
    if(!ready())return;

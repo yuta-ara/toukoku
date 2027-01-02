@@ -47,7 +47,7 @@
     let data;try{data=JSON.parse(raw)}catch(_){return {status:'invalid'};}
     const value=validate(data);return value?{status:'ok',value}:{status:'invalid'};
   }
-  function read(storage,mode='story'){
+  function read(storage,mode='story'){if(mode==='maze')return {status:'empty'};
     try{
       const fresh=readKey(storage,keyFor(mode));
       if(mode==='arena'){if(fresh.status!=='empty'||storage.getItem('toukoku.arena.v3.migrated'))return fresh;return readKey(storage,'toukoku.run.arena.v2')}
@@ -61,11 +61,11 @@
       return {status:'ok',value};
     }catch(_){return {status:'unavailable'};}
   }
-  function write(storage,s,mode=s.mode||'story'){
+  function write(storage,s,mode=s.mode||'story'){if(mode==='maze')return false;
     const value=validate(s);if(!value||value.v!==(mode==='arena'?3:2)||value.mode!==mode)return false;
     try{storage.setItem(keyFor(mode),JSON.stringify(value));if(mode==='story')storage.setItem(KEY+'.migrated','1');else storage.setItem('toukoku.arena.v3.migrated','1');return true;}catch(_){return false;}
   }
-  function clear(storage,mode='story'){try{if(mode==='story')storage.setItem(KEY+'.migrated','1');else storage.setItem('toukoku.arena.v3.migrated','1');storage.removeItem(keyFor(mode));return true;}catch(_){return false;}}
+  function clear(storage,mode='story'){if(mode==='maze')return false;try{if(mode==='story')storage.setItem(KEY+'.migrated','1');else storage.setItem('toukoku.arena.v3.migrated','1');storage.removeItem(keyFor(mode));return true;}catch(_){return false;}}
   const api={KEY,boons,validate,read,write,clear};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;
   else root.RunSave=api;
