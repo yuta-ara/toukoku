@@ -26,3 +26,17 @@ const store={getItem(){throw Error('maze touched seed')},setItem(){throw Error('
 assert.equal(RunSave.read(store,'maze').status,'empty');assert.equal(RunSave.write(store,{mode:'maze'},'maze'),false);assert.equal(RunSave.clear(store,'maze'),false);
 const kit=require('../assets/maze/kit-v2.json');assert.equal(Object.keys(kit.parts).length,28);for(const p of Object.values(kit.parts)){assert(p.positions.length>0&&p.indices.length>0);assert(p.indices.every(i=>i>=0&&i<p.positions.length/3))}
 console.log('Maze V2: 1000 reachable curved layers, 100 bosses/10000 spawns, all 35 species, growth, blessing odds, save isolation, Sculta kit PASS');
+
+// The generic culler must measure distance from each actual maze chunk, not
+// the origin of its world-coordinate geometry. Exercise its real implementation.
+const vm=require('node:vm');
+const cull=game.slice(game.indexOf('function updateLampBudget(force,nowMs)'),game.indexOf('function applyAutoQuality(stage)'));
+assert(world.includes('Object.assign(c.group.userData,{_cullX:c.x,_cullZ:c.z,_cullR:Math.hypot(16,16)+8})'));
+const makeChunk=(x,z)=>({position:{x:0,z:0},userData:{_cullX:x,_cullZ:z,_cullR:Math.hypot(16,16)+8},visible:true});
+const near=makeChunk(144,-144),far=makeChunk(16,-16);
+const ctx={W:{lampLights:[],mapRuntime:{},group:{children:[near,far]}},player:{x:145,z:-145},camera:{position:{x:145,z:-145}},game:{mode:'playing',mapKey:'maze'},MAPS:{maze:{fog:[0,0,54]}},scene:{fog:{far:54}},qualityProfile:()=>({cullPad:5,fog:1}),lampBudgetCount:()=>2,lampBudgetAt:0,perfCounters:{lampCullCalls:0,lampCullChildren:0},perfStats:{lastFrameMs:0},Math};
+vm.runInNewContext(cull+'\nupdateLampBudget(true,1000)',ctx);
+assert.equal(near.visible,true);assert.equal(far.visible,false);
+ctx.player={x:16,z:-16};vm.runInNewContext('updateLampBudget(true,2000)',ctx);
+assert.equal(near.visible,false);assert.equal(far.visible,true);
+console.log('Maze far-chunk visibility regression PASS');

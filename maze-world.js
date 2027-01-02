@@ -35,7 +35,11 @@ const MazeWorld=(()=>{
  }
  function renderLayer(s){
   const p=s.layout, chunks=new Map();
-  function batch(x,z,i){const id=R.key(Math.floor(x/32),Math.floor(z/32));let c=chunks.get(id);if(!c){c={x:Math.floor(x/32)*32+16,z:Math.floor(z/32)*32+16,parts:new Map(),group:new THREE.Group()};chunks.set(id,c)}if(!c.parts.has(i))c.parts.set(i,{floor:[],wall:[],roof:[],uvF:[],uvW:[],uvR:[],props:[]});return c.parts.get(i)}
+  function batch(x,z,i){const id=R.key(Math.floor(x/32),Math.floor(z/32));let c=chunks.get(id);if(!c){c={x:Math.floor(x/32)*32+16,z:Math.floor(z/32)*32+16,parts:new Map(),group:new THREE.Group()};
+   // Vertices are in world coordinates, so the group's position is (0,0,0).
+   // Give the shared distance culler the actual chunk centre and a radius
+   // covering its square plus the largest protruding Sculta decoration.
+   Object.assign(c.group.userData,{_cullX:c.x,_cullZ:c.z,_cullR:Math.hypot(16,16)+8});chunks.set(id,c)}if(!c.parts.has(i))c.parts.set(i,{floor:[],wall:[],roof:[],uvF:[],uvW:[],uvR:[],props:[]});return c.parts.get(i)}
   function tri(arr,uv,a,b,c,wall=false){const useX=Math.max(Math.abs(a[0]-b[0]),Math.abs(a[0]-c[0]))>=Math.max(Math.abs(a[2]-b[2]),Math.abs(a[2]-c[2]));for(const v of [a,b,c]){arr.push(...v);uv.push(wall?(useX?v[0]:v[2])*.25:v[0]*.25,wall?v[1]*.24:v[2]*.25)}}
   function height(x,z,i){return (i===0||i===5?7.8:8.5)+1.1*Math.sin(x*.23+z*.19)+.65*Math.sin(z*.61)}
   L.meshCells(p,(poly,edges,x,z)=>{const i=p.theme(x,z),b=batch(x,z,i);for(let j=1;j<poly.length-1;j++){const v=q=>[q[0],0,q[1]];tri(b.floor,b.uvF,v(poly[0]),v(poly[j]),v(poly[j+1]));if(i!==1&&i!==4&&!(i===2&&Math.sin(x*.18)*Math.cos(z*.18)>.25)){const roof=q=>[q[0],height(q[0],q[1],i),q[1]];tri(b.roof,b.uvR,roof(poly[0]),roof(poly[j+1]),roof(poly[j]))}}
@@ -54,7 +58,7 @@ const MazeWorld=(()=>{
   const aura=new THREE.Mesh(new THREE.PlaneGeometry(4.3,5.3),new THREE.MeshBasicMaterial({color:0xff482b,transparent:true,opacity:.28,side:THREE.DoubleSide,depthWrite:false}));aura.position.set(p.exit.x,2.7,p.exit.z);aura.rotation.y=-Math.PI/4;W.group.add(aura);
   const light=new THREE.PointLight(0xff4422,30,15,2);light.position.set(p.exit.x,3,p.exit.z);W.group.add(light);
  }
- function refreshWindow(){const s=state();for(const c of s.chunks.values())c.group.visible=Math.hypot(c.x-player.x,c.z-player.z)<100;s.lastCell=R.key(Math.floor(player.x/32),Math.floor(player.z/32))}
+ function refreshWindow(){const s=state();s.lastCell=R.key(Math.floor(player.x/32),Math.floor(player.z/32));updateLampBudget(true)}
  async function setup(){
   await loadKit();const s=state(),p=L.generate(s.seed,s.layer),mat=await materials(p);newWorld();s.layout=p;s.mat=mat;s.slots=new Map(p.slots.map(q=>[q.id,q]));s.spawnAt=s.layer===1?0:game.elapsed;
   W.worldR=210;W.shape='square';W.mapRuntime={definition:{id:'maze',name:'迷宮',size:416,designSize:416},areaIndex:0,layers:[],links:[],surface:{half:208,contains,heightAt:()=>0,slopeMultiplier:()=>1,canWalk:(x,z,nx,nz,r=0)=>p.line(x,z,nx,nz,r),wallBlocked:(x,z)=>!contains(x,z),canSee:(x,z,nx,nz)=>p.line(x,z,nx,nz)}};
@@ -62,7 +66,7 @@ const MazeWorld=(()=>{
   W.colHashFor=navForColliders=challenge.reachableFor=-1;navGrid=null;challenge.reachableCells=null;minimapCache={};shikiSafeCells.clear();
   W.playerSpawns=[p.start];W.ghostSpawns=[p.slots[0]||p.exit];player.x=p.start.x;player.z=p.start.z;
   MAPS.maze={...MAPS.world,name:'迷宮',bg:0x25262a,fog:[0x46454b,15,54],hemiSky:0xc3c6ce,hemiGround:0x6c5951,hemiInt:2.0,moon:0xd2deee,moonInt:.6,weather:'dark'};
-  game.mapKey='maze';renderLayer(s);refreshWindow();applyEnv('maze');buildSafeVisuals();updateLampBudget(true);
+  game.mapKey='maze';renderLayer(s);applyEnv('maze');buildSafeVisuals();refreshWindow();
   s.localLight=new THREE.PointLight(0xffbc88,15,12,2);W.group.add(s.localLight);
  }
  function retire(g){hideTelegraph(g);releaseChallengeRender(g);g.dead=true;g.mazeRetired=true;if(hunt.lastHit===g)hunt.lastHit=null}
