@@ -2,7 +2,7 @@
 import json, os, pathlib, subprocess, tempfile
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 SRC=ROOT/'tools/maze-assets/src'
-OUT=ROOT/'assets/maze/kit-v1.json'
+OUT=ROOT/'assets/maze/kit-v2.json'
 cli=os.environ.get('SCULTA','sculta')
 parts={}
 for src in sorted(SRC.glob('*.sculta')):
@@ -18,5 +18,5 @@ for src in sorted(SRC.glob('*.sculta')):
     for k in range(1,len(inds)-1): faces.extend([inds[0],inds[k],inds[k+1]])
   base=min(v[2] for v in vs)
   parts[src.stem]={'positions':[round(n,5) for x,y,z in vs for n in (x,z-base,-y)],'indices':faces}
-OUT.write_text(json.dumps({'version':1,'sculta':'0.6.0','parts':parts},separators=(',',':')))
+OUT.write_text(json.dumps({'version':2,'sculta':'0.6.0','parts':parts},separators=(',',':')))
 print(OUT,OUT.stat().st_size)

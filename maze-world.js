@@ -1,19 +1,17 @@
-/* Maze runtime. The navigation window follows the logical position; world-space
-   coordinates stay stable so existing weapon/ally trajectories survive streaming. */
+/* Maze V2: deterministic finite layers, streamed visual chunks, stable encounter IDs. */
 const MazeWorld=(()=>{
- const R=MazeRules, BEST='toukoku.maze.best.v1';
- let kit=null, retry=null, serial=0;
+ const R=MazeRules,L=MazeLayout,BEST='toukoku.maze.best.v2';
+ let kit=null,retry=null,serial=0;
  const active=()=>runMode==='maze'&&!!hunt?.maze;
  const state=()=>hunt.maze;
- const cell=(x,z)=>[Math.floor(x/32),Math.floor(-z/32)];
- const levelText=l=>l.log<16?l.value.toLocaleString("ja-JP"):l.log<240?fmtNum(l.value):(10**(l.log%1)).toFixed(2)+'×10^'+Math.floor(l.log);
- function readBest(){try{const b=JSON.parse(localStorage.getItem(BEST)||'null');if(b?.v===1&&b.byJob&&(!b.overall||Number.isSafeInteger(b.overall.kills)))return b}catch{}return {v:1,overall:null,byJob:{}}}
- function create(){const seed=retry??new Uint32Array(1).map(()=>Math.floor(Math.random()*4294967296))[0];retry=null;
-  return {id:++serial,seed,meters:0,steps:0,next:R.levelFor(0),maxK:0,revision:0,chunks:new Map(),slots:new Map(),ended:false,serial:0,render:null,spawnAt:0}};
- function contains(x,z,r=0){if(!active())return false;const s=state(),d=Math.max(0,r);for(const [dx,dz] of [[0,0],[d,0],[-d,0],[0,d],[0,-d]]){const [i,j]=cell(x+dx,z+dz);if(!s.chunks.has(R.key(i,j))||i+j<Math.max(0,s.maxK-4))return false}return true}
- function clampX(x){return clamp(x,NAV_O+1,NAV_O+(NAV_NX-1)*NAV_STEP-1)}
- function clampZ(z){return clamp(z,NAV_ZO+1,NAV_ZO+(NAV_NZ-1)*NAV_STEP-1)}
- async function loadKit(){if(kit)return kit;const data=await fetch('assets/maze/kit-v1.json').then(r=>{if(!r.ok)throw Error('迷宮の素材を読み込めません');return r.json()});
+ const levelText=l=>l.log<16?l.value.toLocaleString('ja-JP'):(10**(l.log%1)).toFixed(2)+'×10^'+Math.floor(l.log);
+ function readBest(){try{const b=JSON.parse(localStorage.getItem(BEST)||'null');if(b?.v===2&&b.byJob)return b}catch{}return {v:2,overall:null,byJob:{}}}
+ function create(){const seed=retry??Math.floor(Math.random()*4294967296);retry=null;return {id:++serial,seed,layer:1,xp:0,heroLevel:R.heroLevel(0),meters:0,steps:0,next:R.levelFor(0),serial:0,ended:false,slots:new Map(),spawnAt:0,transition:false}}
+ const contains=(x,z,r=0)=>!!state()?.layout?.contains(x,z,r);
+ const clampX=x=>clamp(x,state().layout.minX,state().layout.maxX);
+ const clampZ=z=>clamp(z,state().layout.minZ,state().layout.maxZ);
+ function entryYaw(){const p=state().layout,q=p.main.find(q=>L.dist(q,p.start)>6)||p.exit;return Math.atan2(p.start.x-q.x,p.start.z-q.z)}
+ async function loadKit(){if(kit)return kit;const data=await fetch('assets/maze/kit-v2.json').then(r=>{if(!r.ok)throw Error('迷宮の素材を読み込めません');return r.json()});
   kit={};for(const [name,p] of Object.entries(data.parts)){
    const base=new THREE.BufferGeometry();base.setAttribute('position',new THREE.Float32BufferAttribute(p.positions,3));base.setIndex(p.indices);const g=base.toNonIndexed();base.dispose();g.computeVertexNormals();
    const pos=g.attributes.position,normal=g.attributes.normal,uv=[],colors=[];for(let i=0;i<pos.count;i++){const y=pos.getY(i),x=pos.getX(i),z=pos.getZ(i);if(Math.abs(normal.getY(i))>.6)uv.push(x/3,z/3);else uv.push((Math.abs(normal.getX(i))>.6?z:x)/2,y/2);
@@ -21,85 +19,105 @@ const MazeWorld=(()=>{
    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.userData.shared=true;kit[name]=g
   }return kit
  }
- function retire(g){hideTelegraph(g);releaseChallengeRender(g);g.dead=true;g.mazeRetired=true;if(hunt.lastHit===g)hunt.lastHit=null}
- function refreshWindow(){
-  const s=state(),next=R.windowFor(s.maxK),wanted=new Set(next.map(c=>c.key));
-  for(const [k,c] of s.chunks)if(!wanted.has(k)){s.chunks.delete(k);for(const slot of c.slots){if(slot.g&&!slot.g.dead){if(Math.hypot(slot.g.x-player.x,slot.g.z-player.z)>64)retire(slot.g);else {slot.orphan=true;continue}}s.slots.delete(slot.id)}}
-  for(const c of next)if(!s.chunks.has(c.key)){const p=R.planChunk(s.seed,c.i,c.j);s.chunks.set(c.key,p);for(const slot of p.slots)s.slots.set(slot.id,slot)}
-  if(s.render){W.group.remove(s.render);s.render.traverse(o=>{if(o.isInstancedMesh)o.dispose?.()})}
-  s.render=new THREE.Group();W.group.add(s.render);W.colliders.length=0;
-  const batches=new Map(),pose=new THREE.Object3D();
-  function part(name,x,z,rot=0,y=0,sx=1,sy=1,sz=1){const d=Math.hypot(x-player.x,z-player.z);if(d>115)return;if(d>75){if(name.startsWith('arch'))name='arch-low';else if(name.startsWith('wall'))name='wall-low';else if(!['floor','ceiling'].includes(name))return;}if(!batches.has(name))batches.set(name,[]);pose.position.set(x,y,z);pose.rotation.set(0,rot,0);pose.scale.set(sx,sy,sz);pose.updateMatrix();batches.get(name).push(pose.matrix.clone())}
-  s.lamps=[];const edges=new Map();for(const c of s.chunks.values()){if(c.k<Math.max(0,s.maxK-4))continue;
-   const x=c.i*32+16,z=-c.j*32-16;part('floor',x,z,0,-.06,32,.12,32);for(let a=0;a<4;a++)for(let b=0;b<4;b++)if(R.draw(s.seed,c.id+'roof'+a+','+b)>.25)part('ceiling',c.i*32+a*8+4,-c.j*32-b*8-4,0,7.25,8,.24,8);
-   for(const e of c.edges){const open=e.open&&(!e.neighbor||(s.chunks.has(e.neighbor)&&e.neighborK>=Math.max(0,s.maxK-4)));edges.set(e.id,{...e,open})}
-  }
-  for(const e of edges.values()){
-   const rot=e.v==='V'?Math.PI/2:0,x=e.x,z=-e.n,variant=R.draw(s.seed,e.id+'mesh');
-   const collider=(offset,w,depth,height)=>addCollider(x+Math.cos(rot)*offset,z-Math.sin(rot)*offset,w,depth,{ry:rot,bottomY:0,topY:height});
-   if(e.open){part('arch'+Math.floor(variant*3),x,z,rot);collider(-3.5,1,.8,7.2);collider(3.5,1,.8,7.2);
-    // The overhead lintel blocks high projectiles but never walking bodies.
-    addCollider(x,z,6,.8,{ry:rot,bottomY:4.5,topY:7.2});
-    if(variant>.45){const px=x+Math.cos(rot)*3.47+Math.sin(rot)*.66,pz=z-Math.sin(rot)*3.47+Math.cos(rot)*.66;part('lantern'+(variant>.77?1:0),px,pz,rot,1.8);part('ember',px,pz,rot,2.20,.22,.28,.22);s.lamps.push({x:px,z:pz})}
-   }else{part('wall'+Math.floor(variant*4),x,z,rot);collider(0,8,.6,5.6);
-    if(variant>.68)part('pier'+(variant>.85?1:0),x,z,rot,0,1,1,1);
-    if(variant<.12){const px=x+Math.sin(rot)*.72,pz=z+Math.cos(rot)*.72;part('rubble'+Math.floor(variant*25),px,pz,rot);addCollider(px,pz,1.5,.8,{ry:rot,topY:1,bottomY:0})}
+
+ // Every region uses its own ground, walls, Sculta objects and light colour.
+ const themes=[
+ ['苔の洞窟','ch04_ground_moss_lava','ch04_wall_wind_cave','cave-spire','cave-boulder',0x899b77,0x99c59a,0x82b76d],
+ ['水没した祭殿','ch08_ground_black_water','ch10_ground_stone_floor','temple-column','temple-altar',0x7c9e9f,0x8cb5c4,0x8be2e8],
+ ['焼けた神社','ch07_ground_stone_pavement','common_wall_dark_wood','shrine-post','shrine-gate',0x9f8374,0xb48e80,0xff8b38],
+ ['廃工場','ch06_ground_cracked_pavement','ch02_wall_factory_concrete','factory-frame','factory-block',0xaaa49a,0xa4a8a1,0xa9d6dc],
+ ['白い霊廟','ch10_ground_stone_floor','ch10_wall_white_plaster','mausoleum-stele','mausoleum-coffin',0xb8b3a9,0xd3cebf,0xe8d6b5],
+ ['赤黒い裂け目','ch11_ground_arena_stone','ch11_wall_tunnel_red','rift-fang','rift-slab',0xa77b77,0xa06d6d,0xff4b44]
+ ];
+ async function materials(p){
+  const tex=async name=>{let t=await new THREE.TextureLoader().loadAsync('assets/map-textures/'+name+'.webp');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=2;return t};
+  const m={};await Promise.all(p.themes.map(async i=>{const t=themes[i],[f,w]=await Promise.all([tex(t[1]),tex(t[2])]);m[i]={floor:new THREE.MeshLambertMaterial({map:f,color:t[5],side:THREE.DoubleSide}),wall:new THREE.MeshLambertMaterial({map:w,color:t[6],side:THREE.DoubleSide}),prop:new THREE.MeshLambertMaterial({map:w,color:t[6],vertexColors:true})}}));return m
+ }
+ function renderLayer(s){
+  const p=s.layout, chunks=new Map();
+  function batch(x,z,i){const id=R.key(Math.floor(x/32),Math.floor(z/32));let c=chunks.get(id);if(!c){c={x:Math.floor(x/32)*32+16,z:Math.floor(z/32)*32+16,parts:new Map(),group:new THREE.Group()};chunks.set(id,c)}if(!c.parts.has(i))c.parts.set(i,{floor:[],wall:[],roof:[],uvF:[],uvW:[],uvR:[],props:[]});return c.parts.get(i)}
+  function tri(arr,uv,a,b,c,wall=false){const useX=Math.max(Math.abs(a[0]-b[0]),Math.abs(a[0]-c[0]))>=Math.max(Math.abs(a[2]-b[2]),Math.abs(a[2]-c[2]));for(const v of [a,b,c]){arr.push(...v);uv.push(wall?(useX?v[0]:v[2])*.25:v[0]*.25,wall?v[1]*.24:v[2]*.25)}}
+  function height(x,z,i){return (i===0||i===5?7.8:8.5)+1.1*Math.sin(x*.23+z*.19)+.65*Math.sin(z*.61)}
+  L.meshCells(p,(poly,edges,x,z)=>{const i=p.theme(x,z),b=batch(x,z,i);for(let j=1;j<poly.length-1;j++){const v=q=>[q[0],0,q[1]];tri(b.floor,b.uvF,v(poly[0]),v(poly[j]),v(poly[j+1]));if(i!==1&&i!==4&&!(i===2&&Math.sin(x*.18)*Math.cos(z*.18)>.25)){const roof=q=>[q[0],height(q[0],q[1],i),q[1]];tri(b.roof,b.uvR,roof(poly[0]),roof(poly[j+1]),roof(poly[j]))}}
+   if(edges.length===2){const [a,c]=edges,ha=height(a[0],a[1],i),hc=height(c[0],c[1],i),v=(q,y)=>[q[0],y,q[1]];tri(b.wall,b.uvW,v(a,0),v(c,0),v(c,hc),true);tri(b.wall,b.uvW,v(a,0),v(c,hc),v(a,ha),true);
+    if(R.draw(s.seed,s.layer+'/prop/'+x+'/'+z)<.035){const mx=(a[0]+c[0])/2,mz=(a[1]+c[1])/2,ang=Math.atan2(c[1]-a[1],c[0]-a[0]);const nx=Math.sin(ang),nz=-Math.cos(ang),sign=p.value(mx+nx,mz+nz)>0?-1:1,px=mx+nx*.6*sign,pz=mz+nz*.6*sign;const variant=R.draw(s.seed,'part'+x+','+z)>.5?3:4;b.props.push({name:themes[i][variant],x:px,z:pz,ry:-ang,scale:.65+R.draw(s.seed,'scale'+x+','+z)*.6});}
    }
+  });
+  const mesh=(a,uv,m)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(a,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();return new THREE.Mesh(g,m)};
+  const pose=new THREE.Object3D();
+  for(const c of chunks.values()){
+   for(const [i,b] of c.parts){const m=s.mat[i];if(b.floor.length)c.group.add(mesh(b.floor,b.uvF,m.floor));if(b.wall.length)c.group.add(mesh(b.wall,b.uvW,m.wall));if(b.roof.length)c.group.add(mesh(b.roof,b.uvR,m.wall));for(const name of new Set(b.props.map(p=>p.name))){const ps=b.props.filter(p=>p.name===name),inst=new THREE.InstancedMesh(kit[name],m.prop,ps.length);ps.forEach((p,j)=>{pose.position.set(p.x,0,p.z);pose.rotation.set(0,p.ry,0);pose.scale.setScalar(p.scale);pose.updateMatrix();inst.setMatrixAt(j,pose.matrix)});inst.computeBoundingSphere();c.group.add(inst)}}c.parts.clear();W.group.add(c.group)
   }
-  for(const [name,matrices] of batches){const geo=s.geo[name]||kit[name],mat=s.mat[name==='floor'?'floor':name==='ceiling'?'ceiling':name==='ember'?'ember':'stone'];const m=new THREE.InstancedMesh(geo,mat,matrices.length);matrices.forEach((a,i)=>m.setMatrixAt(i,a));m.instanceMatrix.needsUpdate=true;m.computeBoundingSphere();m.receiveShadow=name==='floor';m.castShadow=false;s.render.add(m)}
-  // Keep coordinate systems independent for the northward and eastward axes.
-  const center=s.maxK*16;NAV_STEP=2;NAV_O=Math.floor((center-208)/2)*2;NAV_ZO=Math.floor((-center-208)/2)*2;NAV_NX=NAV_NZ=209;GRID_O=NAV_O;GRID_STEP=NAV_STEP;
-  W.colHashFor=navForColliders=challenge.reachableFor=-1;navGrid=null;challenge.reachableCells=null;minimapCache={};shikiSafeCells.clear();
-  for(const g of challenge.ghosts){g.path=null;g._losAt=null}
-  s.revision++
+  s.chunks=chunks;
+  // The exit is a unique red portal, not an ordinary decorative arch.
+  const gate=new THREE.Mesh(kit['shrine-gate'],new THREE.MeshLambertMaterial({color:0xc44a39,emissive:0x3d0703}));gate.position.set(p.exit.x,0,p.exit.z);gate.rotation.y=-Math.PI/4;gate.scale.set(1.25,1.25,1.25);W.group.add(gate);
+  const aura=new THREE.Mesh(new THREE.PlaneGeometry(4.3,5.3),new THREE.MeshBasicMaterial({color:0xff482b,transparent:true,opacity:.28,side:THREE.DoubleSide,depthWrite:false}));aura.position.set(p.exit.x,2.7,p.exit.z);aura.rotation.y=-Math.PI/4;W.group.add(aura);
+  const light=new THREE.PointLight(0xff4422,30,15,2);light.position.set(p.exit.x,3,p.exit.z);W.group.add(light);
  }
+ function refreshWindow(){const s=state();for(const c of s.chunks.values())c.group.visible=Math.hypot(c.x-player.x,c.z-player.z)<100;s.lastCell=R.key(Math.floor(player.x/32),Math.floor(player.z/32))}
  async function setup(){
-  await loadKit();newWorld();const s=state();W.worldR=210;W.shape='square';W.mapRuntime={definition:{id:'maze',name:'迷宮',size:416,designSize:416},areaIndex:0,layers:[],links:[],surface:{half:208,contains,heightAt:()=>0,slopeMultiplier:()=>1,canWalk:(x,z,nx,nz,r=0)=>contains(nx,nz,r),wallBlocked:(x,z)=>!contains(x,z),canSee:(x,z,nx,nz)=>contains(nx,nz)}};
-  const tex=async path=>{const t=await new THREE.TextureLoader().loadAsync(path);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=2;return t};
-  const [stone,floor]=await Promise.all([tex('assets/map-textures/ch01_wall_moss_concrete.webp'),tex('assets/map-textures/ch07_ground_stone_pavement.webp')]);
-  floor.repeat.set(8,8);
-  s.mat={stone:new THREE.MeshLambertMaterial({color:0x9f9994,map:stone,vertexColors:true}),floor:new THREE.MeshLambertMaterial({color:0x827a70,map:floor}),ceiling:new THREE.MeshLambertMaterial({color:0x63594d,map:stone}),ember:new THREE.MeshBasicMaterial({color:0xff6330})};
-  s.geo={floor:new THREE.BoxGeometry(1,1,1),ceiling:new THREE.BoxGeometry(1,1,1),ember:new THREE.BoxGeometry(1,1,1)};
-  W.playerSpawns=[{x:4,z:-4}];W.ghostSpawns=[{x:12,z:-4}];
-  MAPS.maze={...MAPS.world,name:'迷宮',bg:0x30373e,fog:[0x3d464b,14,48],hemiSky:0xadb9c5,hemiGround:0x51443c,hemiInt:1.75,moon:0xc1d8ef,moonInt:.6,weather:'dark'};
-  game.mapKey='maze';player.x=4;player.z=-4;s.lastCell='0,0';s.lights=Array.from({length:2},()=>{const l=new THREE.PointLight(0xff8c42,15,8,2);l.castShadow=false;W.group.add(l);return l});refreshWindow();applyEnv('maze');buildSafeVisuals();updateLampBudget(true);
+  await loadKit();const s=state(),p=L.generate(s.seed,s.layer),mat=await materials(p);newWorld();s.layout=p;s.mat=mat;s.slots=new Map(p.slots.map(q=>[q.id,q]));s.spawnAt=s.layer===1?0:game.elapsed;
+  W.worldR=210;W.shape='square';W.mapRuntime={definition:{id:'maze',name:'迷宮',size:416,designSize:416},areaIndex:0,layers:[],links:[],surface:{half:208,contains,heightAt:()=>0,slopeMultiplier:()=>1,canWalk:(x,z,nx,nz,r=0)=>p.line(x,z,nx,nz,r),wallBlocked:(x,z)=>!contains(x,z),canSee:(x,z,nx,nz)=>p.line(x,z,nx,nz)}};
+  NAV_STEP=2;NAV_O=Math.floor(p.minX/2)*2;NAV_ZO=Math.floor(p.minZ/2)*2;NAV_NX=Math.ceil((p.maxX-NAV_O)/2)+1;NAV_NZ=Math.ceil((p.maxZ-NAV_ZO)/2)+1;GRID_O=NAV_O;GRID_STEP=NAV_STEP;
+  W.colHashFor=navForColliders=challenge.reachableFor=-1;navGrid=null;challenge.reachableCells=null;minimapCache={};shikiSafeCells.clear();
+  W.playerSpawns=[p.start];W.ghostSpawns=[p.slots[0]||p.exit];player.x=p.start.x;player.z=p.start.z;
+  MAPS.maze={...MAPS.world,name:'迷宮',bg:0x25262a,fog:[0x46454b,15,54],hemiSky:0xc3c6ce,hemiGround:0x6c5951,hemiInt:2.0,moon:0xd2deee,moonInt:.6,weather:'dark'};
+  game.mapKey='maze';renderLayer(s);refreshWindow();applyEnv('maze');buildSafeVisuals();updateLampBudget(true);
+  s.localLight=new THREE.PointLight(0xffbc88,15,12,2);W.group.add(s.localLight);
  }
- function spawn(slot,steps){const s=state(),x=slot.x,z=slot.z,i=s.serial++,gs=1;
+ function retire(g){hideTelegraph(g);releaseChallengeRender(g);g.dead=true;g.mazeRetired=true;if(hunt.lastHit===g)hunt.lastHit=null}
+ function spawn(slot,steps){const s=state(),x=slot.x,z=slot.z,i=slot.number??s.serial++,gs=1;
   const g={gt:GHOST_TYPES[i%9],obj:null,parts:null,renderKind:null,renderSlot:null,x,z,ry:R.draw(s.seed,slot.id+'ry')*6.28,homeX:x,homeZ:z,district:'迷宮',state:'wander',awareness:0,tx:x,tz:z,lastX:x,lastZ:z,lastAgo:99,clueAgo:99,seesNow:false,phase:0,stepT:0,hp:7,maxHp:7,dead:false,deadT:0,respawnT:0,staggerT:0,powerMul:1,respawnCount:0,wanderT:10,wanderToward:false,speedNow:0,patrolPauseT:.2,cueT:3,flankT:0,flankSide:i%2?1:-1,searchQueue:null,searchBuilt:false,searchPauseT:0,hideCheckT:0,stuckT:0,stuckX:x,stuckZ:z,sizeVar:gs,scaleX:gs,scaleY:gs,distNow:dist2d(x,z,player.x,player.z),index:i,areaIdx:0,mazeSlot:slot.id,mazeSpawnSteps:steps};
-  applyKindToGhost(g,slot.kind);if(slot.saved){g.hp=slot.saved.hp;g.x=slot.saved.x;g.z=slot.saved.z}
+  if(!slot.spec){slot.number=i;slot.spec=R.enemy(s.seed,i)}
+  g.profile=HuntRules.enemies[slot.spec.profile];g.mazeProfile=true;g.mazeSlot=slot.id;
+  applyKindToGhost(g,slot.spec.boss?"areaBoss":g.profile.family);if(slot.saved){g.hp=slot.saved.hp;g.x=slot.saved.x;g.z=slot.saved.z}
   slot.g=g;slot.status='live';challenge.ghosts.push(g);pickChallengeWanderTarget(g);
  }
- function initial(){const s=state();hunt.world=challenge.ghosts;hunt.seeds=[];challengeReachableCells();for(const slot of s.chunks.get('0,0').slots)spawn(slot,0);game.ghostCount=challenge.ghosts.length;assignChallengeRender(true)}
+
+ function initial(){const s=state();hunt.world=challenge.ghosts;hunt.seeds=[];challengeReachableCells();let n=0;for(const slot of s.slots.values()){if(n>=6)break;if(!isReachableGround(slot.x,slot.z)||dist2d(slot.x,slot.z,player.x,player.z)>28)continue;spawn(slot,s.steps);n++}game.ghostCount=challenge.ghosts.length;assignChallengeRender(true)}
  function addTravel(m){if(active()&&!state().ended&&game.mode==='playing')state().meters+=Math.max(0,m)}
  function step(){
-  if(!active()||state().ended)return;const s=state(),steps=R.stepsFor(s.meters);
-  if(steps!==s.steps){s.steps=steps;s.next=R.levelFor(steps)}
-  const [i,j]=cell(player.x,player.z),cellKey=R.key(i,j);if(cellKey!==s.lastCell){s.lastCell=cellKey;s.maxK=Math.max(s.maxK,i+j);refreshWindow();challengeReachableCells()}
+  if(!active()||state().ended||state().transition)return;const s=state(),steps=R.stepsFor(s.meters);if(steps!==s.steps){s.steps=steps;s.next=R.levelFor(steps)}
+  const id=R.key(Math.floor(player.x/32),Math.floor(player.z/32));if(id!==s.lastCell)refreshWindow();
+  s.localLight.position.set(player.x,3.2,player.z);s.localLight.color.setHex(themes[s.layout.theme(player.x,player.z)][7]);
   for(let k=challenge.ghosts.length-1;k>=0;k--){const g=challenge.ghosts[k],slot=s.slots.get(g.mazeSlot),d=dist2d(player.x,player.z,g.x,g.z);
-   if(g.dead&&(g.deadT<=0||g.mazeRetired)){releaseChallengeRender(g);challenge.ghosts.splice(k,1);if(slot){slot.g=null;if(slot.orphan)s.slots.delete(slot.id)}continue}
-   if(!g.dead&&!contains(g.x,g.z,.2)){retire(g);if(slot)slot.status='retired';continue}
-   if(!g.dead&&d>64&&g.state!=='chase'){if(slot?.orphan)s.slots.delete(slot.id);else if(slot){slot.saved={hp:g.hp,x:g.x,z:g.z,steps:g.mazeSpawnSteps};slot.status='sleep';slot.x=g.x;slot.z=g.z;slot.g=null}retire(g);challenge.ghosts.splice(k,1)}
+   if(g.dead&&(g.deadT<=0||g.mazeRetired)){releaseChallengeRender(g);challenge.ghosts.splice(k,1);if(slot)slot.g=null;continue}
+   if(!g.dead&&d>62&&g.state!=='chase'&&slot){slot.saved={hp:g.hp,x:g.x,z:g.z,steps:g.mazeSpawnSteps};slot.status='sleep';slot.x=g.x;slot.z=g.z;slot.g=null;retire(g);challenge.ghosts.splice(k,1)}
   }
-  if(s.steps>0&&game.elapsed>=s.spawnAt){s.spawnAt=game.elapsed+.12;let available=Math.min(2,R.MAX_ACTIVE-challenge.ghosts.length);
-   const candidates=[...s.slots.values()].filter(slot=>slot.status==='new'||slot.status==='sleep').sort((a,b)=>Math.hypot(a.x-player.x,a.z-player.z)-Math.hypot(b.x-player.x,b.z-player.z));
-   for(const slot of candidates){if(available<=0)break;const d=dist2d(slot.x,slot.z,player.x,player.z);if(d<12||d>(slot.status==='sleep'?48:30)||!contains(slot.x,slot.z,.8)||pointBlocked(slot.x,slot.z,.8,true)||!isReachableGround(slot.x,slot.z)||challenge.ghosts.some(g=>!g.dead&&dist2d(g.x,g.z,slot.x,slot.z)<2.4))continue;
-    if(slot.status==='new'&&enemyInViewPoint(slot.x,slot.z)&&!slot.warn){slot.warn=game.elapsed+1;spawnHitBurst(slot.x,0.65,slot.z,9);notifyHunt('怪異が現れる',.8);continue}
-    if(slot.warn&&game.elapsed<slot.warn)continue;
-    spawn(slot,slot.saved?.steps??s.steps);available--
-   }
-  }
+  if(game.elapsed>=s.spawnAt){s.spawnAt=game.elapsed+.25;let available=Math.min(2,R.MAX_ACTIVE-challenge.ghosts.length);const candidates=[...s.slots.values()].filter(q=>q.status==='new'||q.status==='sleep').sort((a,b)=>L.dist(a,player)-L.dist(b,player));
+   for(const slot of candidates){if(available<=0)break;const d=L.dist(slot,player);if(d<12||d>(slot.status==='sleep'?45:29)||!contains(slot.x,slot.z,1.5)||!isReachableGround(slot.x,slot.z)||challenge.ghosts.some(g=>!g.dead&&L.dist(g,slot)<3))continue;
+    if(slot.status==='new'&&hasLOS(player.x,player.z,slot.x,slot.z)&&!slot.warn){slot.warn=game.elapsed+.8;spawnHitBurst(slot.x,.65,slot.z,9);continue}if(slot.warn&&game.elapsed<slot.warn)continue;spawn(slot,slot.saved?.steps??s.steps);available--
+   }}
   game.ghostCount=challenge.ghosts.length;
-  if(game.elapsed>=(s.lightAt||0)){s.lightAt=game.elapsed+.2;const near=s.lamps.slice().sort((a,b)=>dist2d(a.x,a.z,player.x,player.z)-dist2d(b.x,b.z,player.x,player.z));s.lights.forEach((l,i)=>{const p=near[i];l.visible=!!p&&dist2d(p.x,p.z,player.x,player.z)<14;if(p)l.position.set(p.x,2.3,p.z)})}
+  if(L.dist(player,s.layout.exit)<2.5)openGate();
  }
- function enemyInViewPoint(x,z){const dx=x-player.x,dz=z-player.z,yaw=camYawNow();return (-Math.sin(yaw)*dx-Math.cos(yaw)*dz)>Math.hypot(dx,dz)*.65&&hasLOS(player.x,player.z,x,z)}
- function killed(g){const slot=state().slots.get(g.mazeSlot);if(slot){slot.status='killed';if(R.draw(state().seed,slot.id+'heal')<.15)spawnSupplyDrop(g.x,g.z,'heal')}}
- function finish(){const s=state();if(s.ended)return s.result;s.ended=true;const r={kills:weapon.kills,steps:s.steps,seconds:Math.floor(game.liveSeconds||0),seed:s.seed,job:selectedHero,generatorVersion:1,endedAt:Date.now()};s.result=r;const b=readBest();if(!DEBUG_MODE&&!runSaveTainted){if(!b.overall||r.kills>b.overall.kills)b.overall=r;if(!b.byJob[r.job]||r.kills>b.byJob[r.job].kills)b.byJob[r.job]=r;try{localStorage.setItem(BEST,JSON.stringify(b))}catch{r.saveFailed=true}}return r}
- function guide(){const s=state(),[i,j]=cell(player.x,player.z),p=s.chunks.get(R.key(i,j));if(!p)return null;const a=clamp(Math.floor((player.x-i*32)/8),0,3),b=clamp(Math.floor((-player.z-j*32)/8),0,3),start=b*4+a,paths=new Map([[start,[]]]),queue=[start];
-  for(let k=0;k<queue.length;k++){const cur=queue[k];for(const e of p.edges)if(e.open&&e.a!=null&&(e.a===cur||e.b===cur)){const n=e.a===cur?e.b:e.a;if(!paths.has(n)){paths.set(n,[...paths.get(cur),n]);queue.push(n)}}}
-  let chosen=null;for(const e of p.edges)if(e.open&&e.neighborK===p.k+1){const room=e.v==='V'?Math.floor((e.n-j*32)/8)*4+3:12+Math.floor((e.x-i*32)/8);const path=paths.get(room);if(path&&(!chosen||path.length<chosen.path.length))chosen={e,path}}
-  if(!chosen)return null;const {e,path}=chosen;return path.length?{x:i*32+(path[0]%4)*8+4,z:-(j*32+Math.floor(path[0]/4)*8+4),exit:e}:{x:e.x+(e.v==='V'?1:0),z:-e.n-(e.v==='H'?1:0),exit:e};
+ function damageScale(g){return 10**clamp(state().heroLevel.shift-g.mazeLevel.shift,-300,280)}
+ function attackFor(g){return Math.min(1e300,g.profile.atk*(g.isBoss?10:1)*10**clamp(g.mazeLevel.log-state().heroLevel.shift,-300,290))}
+ function killed(g){const s=state(),slot=s.slots.get(g.mazeSlot);if(!slot||slot.status==='killed')return;slot.status='killed';const god=g.profile.family==='god',label=slot.id+'/';
+  const chance=R.blessingChance(enemyDropChance(g),FieldTools.odds(god,0,false).p);
+  if(R.draw(s.seed,label+'blessing')<chance){const b=DROP_BOONS[Math.floor(R.draw(s.seed,label+'boon')*DROP_BOONS.length)];takeSupply(b.key);challenge.dropsPicked++}
+  if(R.draw(s.seed,label+'heal')<.15)spawnSupplyDrop(g.x,g.z,'heal');
+  const ratio=challenge.life/challenge.lifeMax;s.xp+=R.xpFor(g.isBoss,god);s.heroLevel=R.heroLevel(s.xp);hero.xp=s.xp%10;hero.level=s.heroLevel.value;challenge.lifeMax=heroLifeMax();challenge.life=Math.min(challenge.lifeMax,ratio*challenge.lifeMax);
+  for(const sh of _shikiList){const r=sh.hp/sh.maxHp;sh.maxHp=shikiLife(null,sh.form);sh.hp=r*sh.maxHp}for(const e of challenge.ghosts)if(e.mazeProfile)e.atkValue=attackFor(e);weapon.level=weaponLevel();updateHeroUI(true);updateWeaponUI();
  }
- function drawMap(cv,wide=minimapZoom){const c=cv.getContext('2d'),S=cv.width||168,r=wide?80:35,scale=S/(2*r),mx=x=>S/2+(x-player.x)*scale,mz=z=>S/2+(z-player.z)*scale;c.clearRect(0,0,S,S);c.fillStyle='#0c1217';c.fillRect(0,0,S,S);c.fillStyle='#293138';for(const ch of state().chunks.values())if(ch.k>=state().maxK-4)c.fillRect(mx(ch.i*32),mz(-(ch.j+1)*32),32*scale,32*scale);
-  c.fillStyle='#a9a294';for(const w of W.colliders)if(w.bottomY<2)c.fillRect(mx(w.x1),mz(w.z1),Math.max(1,(w.x2-w.x1)*scale),Math.max(1,(w.z2-w.z1)*scale));c.fillStyle='#d96257';for(const g of challenge.ghosts)if(!g.dead){c.beginPath();c.arc(mx(g.x),mz(g.z),2,0,6.29);c.fill()}c.save();c.translate(S/2,S/2);c.rotate(-player.yaw);c.fillStyle='#f5edce';c.beginPath();c.moveTo(0,-6);c.lineTo(4,4);c.lineTo(-4,4);c.fill();c.restore();c.fillStyle='#ff9e55';c.font='bold 12px sans-serif';c.fillText('北東 ↗',S-51,15);const q=guide();if(q){c.fillStyle='#ff9e55';c.beginPath();c.arc(mx(q.exit.x),mz(-q.exit.n),3,0,7);c.fill()}}
- return {active,state,create,setup,contains,clampX,clampZ,initial,addTravel,step,killed,finish,readBest,levelText,drawMap,guide,retry:()=>{retry=state().seed}};
+ function openGate(){const s=state();if(s.transition||game.mode!=='playing')return;s.transition=true;clearHeldInput();game.mode='paused';document.body.classList.add('paused');bgmPause();$('mazeGateLayer').textContent='第'+s.layer+'層 到達　討伐 '+weapon.kills+'体';showScreen('mazeGateScreen')}
+ async function descend(){const s=state();if(!s.transition||s.loading)return;s.loading=true;$('mazeDive').disabled=true;
+  try{const god=Ultimate.god();clearHeldInput();eraseArt();clearOrbs();clearRain();clearHealDrops();resetCombatFeedback();challengeGear.projectiles=[];hidePaper();if(bladeEchoes)bladeEchoes.length=0;for(const w of bladeWaves||[]){w.live=w.root.visible=false;w.hit.clear()}for(const g of challenge.ghosts)retire(g);challenge.ghosts.length=0;challenge.boss=null;challenge.bosses=[];hunt.lastHit=null;hunt.artQueue=[];hunt.rootUntil=0;hunt.nextArt=game.elapsed+4;_shikiStrikeQueue.clear();s.layer++;await setup();
+   for(const sh of _shikiList){setShikiTarget(sh,null);sh.pending=null;sh.healTarget=null;sh.x=player.x;sh.z=player.z;sh.vx=sh.vz=0;resetShikiRoute(sh);placeShikiNearHero(sh,camYawNow())}
+   if(god){god.x=player.x;god.z=player.z;resetShikiRoute(god);Ultimate.u.world=W}
+   player.velX=player.velZ=0;player.yaw=entryYaw();player.groundH=0;game.camYawSm=null;resetJump();challenge.invulnT=3;buildNavGrid();initial();s.transition=false;s.loading=false;$('mazeDive').disabled=false;resumeGame()
+  }catch(e){s.loading=false;s.transition=false;$('mazeDive').disabled=false;issue(e);endGame(false)}
+ }
+ function escape(){const s=state();if(!s.transition||s.loading)return;s.escaped=true;document.body.classList.remove('paused');endGame(true)}
+ function finish(){const s=state();if(s.ended)return s.result;s.ended=true;const r={kills:weapon.kills,steps:s.steps,layers:s.layer,escaped:!!s.escaped,level:levelText(s.heroLevel),seconds:Math.floor(game.liveSeconds||0),seed:s.seed,job:selectedHero,generatorVersion:2,endedAt:Date.now()};s.result=r;const b=readBest();if(!DEBUG_MODE&&!runSaveTainted){if(!b.overall||r.kills>b.overall.kills)b.overall=r;if(!b.byJob[r.job]||r.kills>b.byJob[r.job].kills)b.byJob[r.job]=r;try{localStorage.setItem(BEST,JSON.stringify(b))}catch{r.saveFailed=true}}return r}
+ function guide(){const p=state().layout;if(!p||!navGrid)return null;if(p.line(player.x,player.z,p.exit.x,p.exit.z,.4))return p.exit;
+  // Cache the reverse BFS on the same ground grid used by enemy navigation.
+  if(!p.guideGrid){const end=navNearestFree(navIndex(p.exit.x,p.exit.z)),n=NAV_NX*NAV_NZ,next=new Int32Array(n).fill(-1),queue=[end];next[end]=end;for(let i=0;i<queue.length;i++){const k=queue[i],x=k%NAV_NX,z=Math.floor(k/NAV_NX);for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const a=x+dx,b=z+dz,q=b*NAV_NX+a;if(a<0||b<0||a>=NAV_NX||b>=NAV_NZ||next[q]>=0||navGrid[q])continue;const v=navCellXY(k),w=navCellXY(q);if(!p.line(v.x,v.z,w.x,w.z,.4))continue;next[q]=k;queue.push(q)}}p.guideGrid=next}
+  let k=navNearestFree(navIndex(player.x,player.z)),best=null;for(let n=0;n<5;n++){const q=p.guideGrid[k];if(q<0||q===k)break;const v=navCellXY(q);if(!p.line(player.x,player.z,v.x,v.z,.3))break;best=v;k=q}return best||navCellXY(k)
+ }
+ function drawMap(cv,wide=minimapZoom){const c=cv.getContext('2d'),S=cv.width||168,r=wide?80:35,scale=S/(2*r),mx=x=>S/2+(x-player.x)*scale,mz=z=>S/2+(z-player.z)*scale,p=state().layout;c.fillStyle='#0c1217';c.fillRect(0,0,S,S);if(!p)return;
+  c.lineCap='round';c.lineJoin='round';c.strokeStyle='#788278';for(const path of p.paths){for(let j=1;j<path.length;j++){c.lineWidth=2*path[j].r*scale;c.beginPath();c.moveTo(mx(path[j-1].x),mz(path[j-1].z));c.lineTo(mx(path[j].x),mz(path[j].z));c.stroke()}}c.fillStyle='#788278';for(const q of p.rooms){c.beginPath();c.ellipse(mx(q.x),mz(q.z),q.rx*scale,q.rz*scale,0,0,7);c.fill()}
+  for(const g of challenge.ghosts)if(!g.dead){c.fillStyle=g.isBoss?'#ffd063':g.profile.family==='god'?'#e4c5ff':'#e96257';c.beginPath();c.arc(mx(g.x),mz(g.z),g.isBoss?3:2,0,7);c.fill()}c.save();c.translate(S/2,S/2);c.rotate(-player.yaw);c.fillStyle='#f5edce';c.beginPath();c.moveTo(0,-6);c.lineTo(4,4);c.lineTo(-4,4);c.fill();c.restore();c.fillStyle='#ff7750';c.beginPath();c.arc(clamp(mx(p.exit.x),4,S-4),clamp(mz(p.exit.z),4,S-4),4,0,7);c.fill();c.font='bold 11px sans-serif';c.fillText('第'+state().layer+'層',6,13)
+ }
+ return {active,state,create,setup,contains,clampX,clampZ,initial,addTravel,step,killed,finish,readBest,levelText,drawMap,guide,descend,escape,entryYaw,damageScale,attackFor,retry:()=>{retry=state().seed}};
 })();

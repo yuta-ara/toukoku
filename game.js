@@ -1827,8 +1827,8 @@ function challengeRawSeconds(){
     (challenge.bonusSec||0);}
 function weaponLevel(){return arrowCount();}
 function updateHeroUI(pulse){
- const maze=MazeWorld.active();$("xpFill").parentElement.hidden=maze;$("reviveNum").hidden=maze;$("xpNum").hidden=maze;
- if(maze){$("weaponLv").textContent="Lv 99,999 固定";$("xpNum").textContent="";updateHeroUI._key=null;return;}
+ const maze=MazeWorld.active();$("xpFill").parentElement.hidden=false;$("reviveNum").hidden=maze;$("xpNum").hidden=false;
+ if(maze){const m=MazeWorld.state();$("weaponLv").textContent="Lv "+MazeWorld.levelText(m.heroLevel);$("xpNum").textContent="撃破経験値 "+m.xp;$("xpFill").style.width=(m.xp%10*10)+"%";updateHeroUI._key=null;updateLifeUI();return;}
   const level=hero.exact?.level??hero.level;
   if(updateHeroUI._costLevel!==level){
     updateHeroUI._need=xpNeed(level);
@@ -2481,7 +2481,7 @@ var SPECIES_VIS={
 function applyKindToGhost(g,kindId,keepTier){
   var k=CHALLENGE_KINDS[kindId]||CHALLENGE_KINDS.normal;
   if(!k.bossKind){
-    const profile=g.arenaSlot!=null?g.profile:g.profile?.family===kindId&&g.profile.rank===HuntRules.cycleRank(battleCycle(g.areaIdx))?g.profile:HuntRules.profileForFamily(kindId,battleCycle(g.areaIdx));
+    const profile=(g.arenaSlot!=null||g.mazeProfile)?g.profile:g.profile?.family===kindId&&g.profile.rank===HuntRules.cycleRank(battleCycle(g.areaIdx))?g.profile:HuntRules.profileForFamily(kindId,battleCycle(g.areaIdx));
     g.profile=profile;
     const form=HuntRules.enemies.filter(e=>e.family===kindId).indexOf(profile);
     const extras=[{}, {sash:true}, {armor:true}, {pauldron:true}, {hump:true,sash:true}][form];
@@ -2531,7 +2531,7 @@ function applyKindToGhost(g,kindId,keepTier){
        the boss's. The arena boss rotates kinds by rank. */
     var ai2=(g.areaIdx==null||g.areaIdx<0)?
       (challenge.areaIndex||0):g.areaIdx;
-    g.bossKindId=g.arenaSlot!=null?g.profile.family:ai2===ARENA_INDEX?
+    g.bossKindId=(g.arenaSlot!=null||g.mazeProfile)?g.profile.family:ai2===ARENA_INDEX?
       AREA_KIND[(challenge.arenaRank||0)%6]:
       (extraRoad()?.kind||AREA_KIND[clamp(ai2,0,5)]);
     var main=CHALLENGE_KINDS[g.bossKindId];
@@ -2544,7 +2544,7 @@ function applyKindToGhost(g,kindId,keepTier){
      "mouth","mouthW","armBase","armChase","shoulderW",
      "shoulderDropL","shoulderDropR","dressW"].forEach(
       function(f){if(main[f]!=null)merged[f]=main[f];});
-    if(g.arenaSlot!=null)merged.name=g.profile.name+"の主";
+    if(g.arenaSlot!=null||g.mazeProfile)merged.name=g.profile.name+"の主";
     g.kindDef=merged;
   }
   if(g.areaIdx==null||g.areaIdx<0)
@@ -2559,12 +2559,12 @@ function applyKindToGhost(g,kindId,keepTier){
   g.mazeLevel=MazeWorld.active()?MazeRules.levelFor(g.mazeSpawnSteps||0):null;
   g.monsterLevel=g.mazeLevel?g.mazeLevel.value:hunt?.backActive&&g.areaIdx!==6?backLevel():HuntRules.enemyLevel(n,challenge.arenaRank,g.areaIdx===6);
   g.powerMul=g.monsterLevel;
-  if(k.bossKind&&g.arenaSlot==null)
+  if(k.bossKind&&g.arenaSlot==null&&!g.mazeProfile)
     g.profile=HuntRules.profileForFamily(g.bossKindId||"normal",battleCycle(g.areaIdx));
   const spec=HuntRules.stats(g.profile,g.monsterLevel,k.bossKind);
   g.statScale=g.monsterLevel>=1e300?1e10:1;
   g.maxHp=g.statScale===1?spec.hp:Math.round(g.profile.hp*(g.monsterLevel/g.statScale)*(k.bossKind?10:1));
-  g.atkValue=spec.atk;
+  g.atkValue=g.mazeProfile?MazeWorld.attackFor(g):spec.atk;
   g.variant=(!g.isBoss&&g.areaIdx!==6&&n>=1&&g.index%(n>=5?4:7)===2)?(n>=2&&Math.floor(g.index/4)%2?'echo':'hunter'):'';
   g.exposed=0;
   if(g.variant)g.maxHp=Math.min(Number.MAX_VALUE,Math.round(g.maxHp*1.22));
@@ -6051,7 +6051,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     hunt.lastHit=g;hunt.hitAt=game.elapsed;
   }
   if(!allied)hunt.heroHitAt=game.elapsed;
-  const oldHp=g.hp;g.hp=Math.max(0,g.hp-dmg/(g.statScale||1)*(g.mazeLevel?.shift?10**(-g.mazeLevel.shift):1));if(g.hp<oldHp)Ultimate.hit(source);weapon.hits++;
+  const oldHp=g.hp;g.hp=Math.max(0,g.hp-dmg/(g.statScale||1)*(g.mazeLevel?MazeWorld.damageScale(g):1));if(g.hp<oldHp)Ultimate.hit(source);weapon.hits++;
   recordCombatHit(g,style,attackId,hitX,hitY??hitAimY(g),hitZ);
   /* the boss at half life turns: a roar, fire gathering
      sooner and oftener, harder hits. The warning itself
@@ -6087,7 +6087,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     challenge.kindKills=challenge.kindKills||{};
     recordKill(g);
     challenge.lastTargetXp=paid;
-    if(g.isBoss){challenge.lastBossXp=paid;if((runMode!=="arena"&&!hunt.backActive)||g===challenge.boss)showKillBanner(kd0);}
+    if(g.isBoss){challenge.lastBossXp=paid;if(!MazeWorld.active()&&((runMode!=="arena"&&!hunt.backActive)||g===challenge.boss))showKillBanner(kd0);}
     if(kd0.strong)challenge.strongKills=
       (challenge.strongKills||0)+1;
     challenge.bonusSec=(challenge.bonusSec||0)+bonus;
@@ -6101,7 +6101,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
     challenge.lastKillClock=kClock;
     challenge.lastXpGain=paid;
     challenge.lastStealthMul=challenge.lastStreakMul=1;
-    if(g.isBoss&&challenge.areaMode){
+    if(g.isBoss&&challenge.areaMode&&!MazeWorld.active()){
       challenge.bossDown=true;challenge.bossKilledNow=true;
       spawnEnemyDrop(g.x,g.z,false,dropVisible);
       spawnEnemyDrop(g.x+1.6,g.z,false,dropVisible);
@@ -18820,7 +18820,7 @@ function updateHUD(dist,time){
 
 /* ================= flow ================= */
 var SCREENS=["titleScreen","settingsScreen",
-             "pauseScreen","resultScreen"];
+             "pauseScreen","resultScreen","mazeGateScreen"];
 function showScreen(id){
   SCREENS.forEach(function(s){$(s).classList.toggle("on",s===id);});
   /* title is first-person (katana hand in frame); her figure
@@ -19757,7 +19757,7 @@ function refreshRunTitle(){
   for(const btn of document.querySelectorAll("#runMode button")){btn.setAttribute("aria-pressed",String(btn.dataset.mode===runMode));btn.disabled=booting;}
   const saved=readRun(),btn=$("btnContinueWorld"),label=$("runSaveStatus");
  const maze=runMode==="maze";btn.hidden=maze;$("selDensity").hidden=maze;document.querySelector('label[for="selDensity"]').hidden=maze;
- if(maze){label.textContent="北東へ続く迷宮　1歩ごと新しい敵Lv +1% ／ 最高 "+(MazeWorld.readBest().overall?.kills||0)+"体";return;}
+ if(maze){label.textContent="倒して成長し、朱の門を目指せ　1歩ごと敵Lv +1% ／ 最高 "+(MazeWorld.readBest().overall?.kills||0)+"体";return;}
   btn.disabled=saved.status!=="ok";
   if(saved.status==="ok"){
     const r=saved.value, names={samurai:"侍",gun:"レンジャー",ninja:"忍者",onmyo:"陰陽師"};
@@ -19858,7 +19858,7 @@ function startGame(mapKey,level,opts){
     player.yaw=Math.atan2(player.x,player.z);player.pitch=settings.levelLook?0:0.025;
     player.x=W.playerSpawns[0].x;player.z=W.playerSpawns[0].z;
     var _gs=W.ghostSpawns[0]||{x:0,z:-40};
-    player.yaw=MazeWorld.active()?-Math.PI/4:Math.atan2(-(_gs.x-player.x),-(_gs.z-player.z));
+    player.yaw=MazeWorld.active()?MazeWorld.entryYaw():Math.atan2(-(_gs.x-player.x),-(_gs.z-player.z));
     player.pitch=0.03;
     player.groundH=groundHeightAt(player.x,player.z);
     player.crouch=false;player.light=false;
@@ -19932,7 +19932,7 @@ function endGame(won){
   if(challenge.active)endChallenge();
   $("resultBox").className="overlayInner endBox lose challengeResult";
   $("resultTitle").textContent=mazeResult?"討伐 "+mazeResult.kills+"体":Math.floor(game.liveSeconds??game.elapsed)+"秒";
-  $("mazeResult").hidden=!mazeResult;if(mazeResult)$("mazeResult").textContent=mazeResult.steps+"歩 ／ 生存 "+mazeResult.seconds+"秒 ／ 最高 "+(MazeWorld.readBest().overall?.kills||0)+"体"+(mazeResult.saveFailed?"（保存不可）":"");
+  $("mazeResult").hidden=!mazeResult;if(mazeResult)$("mazeResult").textContent=(mazeResult.escaped?"脱出成功 ／ ":"")+"第"+mazeResult.layers+"層 ／ Lv "+mazeResult.level+" ／ "+mazeResult.steps+"歩 ／ 生存 "+mazeResult.seconds+"秒 ／ 最高 "+(MazeWorld.readBest().overall?.kills||0)+"体"+(mazeResult.saveFailed?"（保存不可）":"");
   $("deathBanner").classList.remove("show");$("btnRetry").textContent="再挑戦";
   $("btnResultTitle").textContent="戻る";
   showScreen("resultScreen");
@@ -20156,6 +20156,7 @@ function bindPress(id,fn){
 
 bindPress("btnPause",function(){pauseGame();});
 $("btnResume").addEventListener("click",resumeGame);
+$("mazeDive").addEventListener("click",()=>MazeWorld.descend());$("mazeEscape").addEventListener("click",()=>MazeWorld.escape());
 $("btnPauseTitle").addEventListener("click",()=>{if(MazeWorld.active()&&!hunt.maze.ended){if(confirm("迷宮の挑戦を終了しますか？")){document.body.classList.remove("paused");endGame(false)}}else toTitle()});
 $("leaveBack").onclick=()=>{if(game.mode==="paused"&&hunt.backActive&&challenge.life>0&&!booting)leaveBackForRoad()};
 $("btnRetry").addEventListener("click",function(){
@@ -21433,7 +21434,7 @@ function weightedPick(list,weightOf){
  return list[list.length-1];
 }
 function artChoices(g,n){
- const list=g.isBoss?HuntRules.enemies.filter(p=>p.rank===HuntRules.cycleRank(battleCycle(g.areaIdx))&&!p.arenaOnly):[g.profile];
+ const list=g.mazeProfile?[g.profile]:g.isBoss?HuntRules.enemies.filter(p=>p.rank===HuntRules.cycleRank(battleCycle(g.areaIdx))&&!p.arenaOnly):[g.profile];
  let pool=list.filter(p=>p&&p.stage<=n&&p.unlock<=n&&
    ((p.art!=='bind'&&p.art!=='kanashibari')||game.elapsed>=(hunt.bindReady||0))&&
    (p.art!=='gather'||game.elapsed>=(hunt.gatherReady||0))&&
@@ -21974,13 +21975,13 @@ function tryArt(n,now){
       instead of a fixed signature art, with no stage/unlock
       gate; any other boss that drew a god profile does too */
    const godCaster=g.profile?.family==='god'||g.bossKindId==='god';
-   const choices=godCaster?[]:artChoices(g,n).filter(p=>!(hunt.backActive||runMode==='arena')||!['call','godcall'].includes(p.art));
+   const choices=godCaster?[]:artChoices(g,n).filter(p=>!(hunt.backActive||runMode==='arena'||MazeWorld.active())||!['call','godcall'].includes(p.art));
    if(!godCaster&&!choices.length)continue;
    let spec=godCaster?godArtSpec(g):g.isBoss?
      weightedPick(choices,c=>bossArtWeight(g,c,bossCrowd)):
      choices[Math.floor(Math.random()*choices.length)];
    if(!godCaster&&spec.family==='god')spec=godArtSpec(g);
-   if((hunt.backActive||runMode==='arena')&&['call','godcall'].includes(spec.art))continue;
+   if((hunt.backActive||runMode==='arena'||MazeWorld.active())&&['call','godcall'].includes(spec.art))continue;
    hunt.artQueue.push({g,spec,tgt:artTargetFor(g,spec)});
  }
 }
@@ -22031,7 +22032,7 @@ function startQueuedArts(n,now){
  }
 }
 function updateArt(){
- const now=game.elapsed,n=challenge.areaIndex===6?1+challenge.arenaRank:stageNo();
+ const now=game.elapsed,n=MazeWorld.active()?10:challenge.areaIndex===6?1+challenge.arenaRank:stageNo();
  if(hunt.pending.length||hunt.backCleared||game.mode!=='playing'){eraseArt();return}
  if(n<2&&!challenge.ghosts.some(g=>!g.dead&&
    (g.profile?.family==='god'||g.bossKindId==='god'))){
@@ -22690,9 +22691,9 @@ function syncHunt(){
  $('btnJump').classList.toggle('airUnavailable',blocked||hunt.rootUntil>game.elapsed);
  let target=$('target'),active=b&&!b.dead;
  const location=$('battleLocation');
- const loc=MazeWorld.active()?"迷宮　討伐 "+weapon.kills+"体":mid?'ランク '+(challenge.arenaRank+1):'第'+(battleChapter()+1)+'面 '+routeName()+(hunt.backActive?' 裏'+hunt.back.depth:'');
+ const loc=MazeWorld.active()?"第"+hunt.maze.layer+"層　討伐 "+weapon.kills+"体":mid?'ランク '+(challenge.arenaRank+1):'第'+(battleChapter()+1)+'面 '+routeName()+(hunt.backActive?' 裏'+hunt.back.depth:'');
  if(location.textContent!==loc)location.textContent=loc;
- if(MazeWorld.active()){const q=MazeWorld.guide(),angle=q?player.yaw-Math.atan2(player.x-q.x,player.z-q.z):0;target.innerHTML=hunt.maze.steps+"歩　次の敵 Lv "+MazeWorld.levelText(hunt.maze.next)+'　<b style="transform:rotate('+angle+'rad)">▲</b>';}
+ if(MazeWorld.active()){const q=MazeWorld.guide(),angle=q?player.yaw-Math.atan2(player.x-q.x,player.z-q.z):0;target.innerHTML=hunt.maze.steps+"歩　朱の門へ　敵 Lv "+MazeWorld.levelText(hunt.maze.next)+'　<b style="transform:rotate('+angle+'rad)">▲</b>';}
  else if(mid&&hunt.arena?.gate)guideTo(hunt.arena.gate,'次へ');
  else if(!active)target.textContent='制圧済み';
  else guideTo(b,mid?'主　敵 Lv '+fmtNum(HuntRules.arenaLevel(stageNo()-1,challenge.arenaRank)):'主');
