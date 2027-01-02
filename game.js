@@ -1828,7 +1828,7 @@ function challengeRawSeconds(){
 function weaponLevel(){return arrowCount();}
 function updateHeroUI(pulse){
  const maze=MazeWorld.active();$("xpFill").parentElement.hidden=false;$("reviveNum").hidden=maze;$("xpNum").hidden=false;
- if(maze){const m=MazeWorld.state();$("weaponLv").textContent="Lv "+MazeWorld.levelText(m.heroLevel);$("xpNum").textContent="撃破経験値 "+m.xp;$("xpFill").style.width=(m.xp%10*10)+"%";updateHeroUI._key=null;updateLifeUI();return;}
+
   const level=hero.exact?.level??hero.level;
   if(updateHeroUI._costLevel!==level){
     updateHeroUI._need=xpNeed(level);
@@ -1860,7 +1860,6 @@ function resetHero(){
 var _levelSndAt=0;
 function xpCostLevels(L,n){return HuntRules.levelCost(L,n)}
 function gainXp(amount){
-  if(MazeWorld.active())return;
   if(!(amount>0)||(typeof amount!=="bigint"&&!Number.isFinite(amount)))return;
   const before=BigInt(hero.exact?.level??hero.level);
   const total=BigInt(hero.exact?.xp??hero.xp)+(typeof amount==="bigint"?amount:BigInt(Math.floor(amount)));
@@ -2568,7 +2567,8 @@ function applyKindToGhost(g,kindId,keepTier){
   g.variant=(!g.isBoss&&g.areaIdx!==6&&n>=1&&g.index%(n>=5?4:7)===2)?(n>=2&&Math.floor(g.index/4)%2?'echo':'hunter'):'';
   g.exposed=0;
   if(g.variant)g.maxHp=Math.min(Number.MAX_VALUE,Math.round(g.maxHp*1.22));
-  g.xpValue=MazeWorld.active()?0:HuntRules.yieldXp(n,challenge.arenaRank,g.areaIdx===6,g.isBoss,g.isBoss?50:HuntRules.xpWeight(g.profile,n+1,g.areaIdx===6,g.reinforcement),g.monsterLevel);
+  const xpLevel=g.mazeLevel?.shift?BigInt(Math.round(g.monsterLevel))*10n**BigInt(g.mazeLevel.shift):g.monsterLevel;
+  g.xpValue=HuntRules.yieldXp(n,challenge.arenaRank,g.areaIdx===6,g.isBoss,g.isBoss?50:HuntRules.xpWeight(g.profile,n+1,g.areaIdx===6||g.mazeProfile,g.reinforcement),xpLevel);
   g.hp=g.maxHp;
   g.speedBase=g.isBoss?1:HuntRules.speedScale(g.monsterLevel);
   g.bossCd=2.5;g.lungeCd=2;g.lungeT=0;g.flameChargeT=0;
@@ -6068,7 +6068,7 @@ function damageChallengeGhost(g,dmg,byKatana,knockMul,fromX,fromZ,source="melee"
   showHpGauge(g);
   // Feedback is aggregated once after physics; no remote camera impulses.
   if(g.hp<=0){
-    const paid=MazeWorld.active()?0:temporaryXp(g.xpValue),dropVisible=enemyVisibleInFrame(g);
+    const paid=temporaryXp(g.xpValue),dropVisible=enemyVisibleInFrame(g);
     deathVoice(g);
     hideTelegraph(g);g.atkPhase=0;g.dead=true;g.deadT=0.8;
     // Only the training boss starts a clock. All other dead enemies wait.

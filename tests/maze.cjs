@@ -1,7 +1,19 @@
 const assert=require('node:assert/strict'),R=require('../maze-rules'),L=require('../maze-layout'),RunSave=require('../run-save');
 for(const [steps,lv] of [[0,99999],[1,100999],[2,102009],[10,110461],[100,270479],[232,1005899],[500,14477132],[1000,2095894605]])assert.equal(R.levelFor(steps).value,lv);
 assert.equal(R.stepsFor(.79),0);assert.equal(R.stepsFor(.8),1);assert.equal(R.stepsFor(2.4),3);
-assert.equal(R.heroLevel(100).value,259372);assert.equal(R.heroLevel(0).value,99999);assert.equal(R.xpFor(true,false),50);assert.equal(R.xpFor(false,true),30);
+// Both ordinary modes and the maze use the same level-squared XP and cost curve.
+const H=require('../rules'),lv=R.levelFor(0).value,profile=H.enemies.find(e=>e.name==='白装束');
+const weight=H.xpWeight(profile,10,true,false),xp=H.yieldXp(0,0,false,false,weight,lv);
+assert.equal(xp,Math.round(weight*lv*lv/4));
+assert.equal(H.yieldXp(0,0,false,false,weight,BigInt(lv)),BigInt(xp));
+const first=H.awardXp(lv,BigInt(xp));assert(first.level>=BigInt(lv));assert(first.xp<H.xpCost(first.level));
+assert.equal(H.yieldXp(0,0,false,true,50,10n**300n),50n*10n**600n/4n);
+const game=require('node:fs').readFileSync(require.resolve('../game.js'),'utf8'),world=require('node:fs').readFileSync(require.resolve('../maze-world.js'),'utf8');
+assert(!game.includes('if(MazeWorld.active())return;\n  if(!(amount>0)'));
+assert(game.includes('const paid=temporaryXp(g.xpValue)'));
+assert(game.includes('gainXp(paid);'));
+assert(!world.includes('R.heroLevel(')&&!world.includes('R.xpFor('));
+console.log('Maze shared XP:',lv,'->',String(first.level),'remaining XP',String(first.xp));
 assert(Number.isFinite(R.levelFor(99999).value));assert(Math.abs(R.blessingChance(.12,.001)-.0012)<1e-12);assert.equal(R.blessingChance(1,.05),.5);
 const seen=new Set();let bosses=0;for(let i=0;i<10000;i++){const e=R.enemy(123,i);seen.add(e.profile);bosses+=e.boss;if(i%100===99)assert.equal(bosses,(i+1)/100)}assert.equal(seen.size,35);
 for(let seed=0;seed<100;seed++)for(let layer=1;layer<=10;layer++){

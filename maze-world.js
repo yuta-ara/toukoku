@@ -6,7 +6,7 @@ const MazeWorld=(()=>{
  const state=()=>hunt.maze;
  const levelText=l=>l.log<16?l.value.toLocaleString('ja-JP'):(10**(l.log%1)).toFixed(2)+'×10^'+Math.floor(l.log);
  function readBest(){try{const b=JSON.parse(localStorage.getItem(BEST)||'null');if(b?.v===2&&b.byJob)return b}catch{}return {v:2,overall:null,byJob:{}}}
- function create(){const seed=retry??Math.floor(Math.random()*4294967296);retry=null;return {id:++serial,seed,layer:1,xp:0,heroLevel:R.heroLevel(0),meters:0,steps:0,next:R.levelFor(0),serial:0,ended:false,slots:new Map(),spawnAt:0,transition:false}}
+ function create(){const seed=retry??Math.floor(Math.random()*4294967296);retry=null;return {id:++serial,seed,layer:1,meters:0,steps:0,next:R.levelFor(0),serial:0,ended:false,slots:new Map(),spawnAt:0,transition:false}}
  const contains=(x,z,r=0)=>!!state()?.layout?.contains(x,z,r);
  const clampX=x=>clamp(x,state().layout.minX,state().layout.maxX);
  const clampZ=z=>clamp(z,state().layout.minZ,state().layout.maxZ);
@@ -91,14 +91,13 @@ const MazeWorld=(()=>{
   game.ghostCount=challenge.ghosts.length;
   if(L.dist(player,s.layout.exit)<2.5)openGate();
  }
- function damageScale(g){return 10**clamp(state().heroLevel.shift-g.mazeLevel.shift,-300,280)}
- function attackFor(g){return Math.min(1e300,g.profile.atk*(g.isBoss?10:1)*10**clamp(g.mazeLevel.log-state().heroLevel.shift,-300,290))}
+ function damageScale(g){return 10**clamp(-g.mazeLevel.shift,-300,280)}
+ function attackFor(g){return Math.min(1e300,g.profile.atk*(g.isBoss?10:1)*10**clamp(g.mazeLevel.log,-300,290))}
  function killed(g){const s=state(),slot=s.slots.get(g.mazeSlot);if(!slot||slot.status==='killed')return;slot.status='killed';const god=g.profile.family==='god',label=slot.id+'/';
   const chance=R.blessingChance(enemyDropChance(g),FieldTools.odds(god,0,false).p);
   if(R.draw(s.seed,label+'blessing')<chance){const b=DROP_BOONS[Math.floor(R.draw(s.seed,label+'boon')*DROP_BOONS.length)];takeSupply(b.key);challenge.dropsPicked++}
   if(R.draw(s.seed,label+'heal')<.15)spawnSupplyDrop(g.x,g.z,'heal');
-  const ratio=challenge.life/challenge.lifeMax;s.xp+=R.xpFor(g.isBoss,god);s.heroLevel=R.heroLevel(s.xp);hero.xp=s.xp%10;hero.level=s.heroLevel.value;challenge.lifeMax=heroLifeMax();challenge.life=Math.min(challenge.lifeMax,ratio*challenge.lifeMax);
-  for(const sh of _shikiList){const r=sh.hp/sh.maxHp;sh.maxHp=shikiLife(null,sh.form);sh.hp=r*sh.maxHp}for(const e of challenge.ghosts)if(e.mazeProfile)e.atkValue=attackFor(e);weapon.level=weaponLevel();updateHeroUI(true);updateWeaponUI();
+
  }
  function openGate(){const s=state();if(s.transition||game.mode!=='playing')return;s.transition=true;clearHeldInput();game.mode='paused';document.body.classList.add('paused');bgmPause();$('mazeGateLayer').textContent='第'+s.layer+'層 到達　討伐 '+weapon.kills+'体';showScreen('mazeGateScreen')}
  async function descend(){const s=state();if(!s.transition||s.loading)return;s.loading=true;$('mazeDive').disabled=true;
@@ -109,7 +108,7 @@ const MazeWorld=(()=>{
   }catch(e){s.loading=false;s.transition=false;$('mazeDive').disabled=false;issue(e);endGame(false)}
  }
  function escape(){const s=state();if(!s.transition||s.loading)return;s.escaped=true;document.body.classList.remove('paused');endGame(true)}
- function finish(){const s=state();if(s.ended)return s.result;s.ended=true;const r={kills:weapon.kills,steps:s.steps,layers:s.layer,escaped:!!s.escaped,level:levelText(s.heroLevel),seconds:Math.floor(game.liveSeconds||0),seed:s.seed,job:selectedHero,generatorVersion:2,endedAt:Date.now()};s.result=r;const b=readBest();if(!DEBUG_MODE&&!runSaveTainted){if(!b.overall||r.kills>b.overall.kills)b.overall=r;if(!b.byJob[r.job]||r.kills>b.byJob[r.job].kills)b.byJob[r.job]=r;try{localStorage.setItem(BEST,JSON.stringify(b))}catch{r.saveFailed=true}}return r}
+ function finish(){const s=state();if(s.ended)return s.result;s.ended=true;const r={kills:weapon.kills,steps:s.steps,layers:s.layer,escaped:!!s.escaped,level:hero.exact?String(hero.exact.level):hero.level.toLocaleString("ja-JP"),seconds:Math.floor(game.liveSeconds||0),seed:s.seed,job:selectedHero,generatorVersion:2,endedAt:Date.now()};s.result=r;const b=readBest();if(!DEBUG_MODE&&!runSaveTainted){if(!b.overall||r.kills>b.overall.kills)b.overall=r;if(!b.byJob[r.job]||r.kills>b.byJob[r.job].kills)b.byJob[r.job]=r;try{localStorage.setItem(BEST,JSON.stringify(b))}catch{r.saveFailed=true}}return r}
  function guide(){const p=state().layout;if(!p||!navGrid)return null;if(p.line(player.x,player.z,p.exit.x,p.exit.z,.4))return p.exit;
   // Cache the reverse BFS on the same ground grid used by enemy navigation.
   if(!p.guideGrid){const end=navNearestFree(navIndex(p.exit.x,p.exit.z)),n=NAV_NX*NAV_NZ,next=new Int32Array(n).fill(-1),queue=[end];next[end]=end;for(let i=0;i<queue.length;i++){const k=queue[i],x=k%NAV_NX,z=Math.floor(k/NAV_NX);for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const a=x+dx,b=z+dz,q=b*NAV_NX+a;if(a<0||b<0||a>=NAV_NX||b>=NAV_NZ||next[q]>=0||navGrid[q])continue;const v=navCellXY(k),w=navCellXY(q);if(!p.line(v.x,v.z,w.x,w.z,.4))continue;next[q]=k;queue.push(q)}}p.guideGrid=next}

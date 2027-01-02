@@ -262,8 +262,8 @@ const HuntRules=(()=>{
  function yieldXp(n,rank,arena,boss,weight,levelOverride){
    const level=levelOverride??(arena?arenaFactor(rank):enemyLevel(n,rank,false));
    const value=boss?50:weight;
-   if(level<1e150)return Math.max(1,Math.round(value*level*level/4));
-   const e=BigInt(Math.round(level)),w=BigInt(Math.round(value*1000000));
+   if(typeof level!=='bigint'&&level<1e150)return Math.max(1,Math.round(value*level*level/4));
+   const e=typeof level==='bigint'?level:BigInt(Math.round(level)),w=BigInt(Math.round(value*1000000));
    return (e*e*w+2000000n)/4000000n;
  }
  // Companion counts grow by +1 per 100 levels, capped at 999.
